@@ -113,15 +113,27 @@ MAPS AND SCIENTIFIC DATA
     Heliora: the light was separated from the background
   Coastlines, borders   Public domain  Resources/Earth/earth_land.png, earth_lines.png
     Made with Natural Earth, 1:50m land, lakes, coastline and borders
+  Heights of Earth      Public domain  Resources/Relief/earth.png
+    ETOPO 2022, 60 arc-second ice surface, NOAA National Centers for
+    Environmental Information. Resampled for Heliora
+  Heights of Mars       Public domain  Resources/Relief/mars.png
+    MOLA MEGDR, NASA Goddard Space Flight Center and the Planetary Data System.
+    Resampled for Heliora
+  Heights of the Moon   Public domain  Resources/Relief/moon.png
+    LOLA LDEM, NASA Goddard Space Flight Center and the Planetary Data System.
+    Resampled for Heliora
+  Names of landmarks    Public domain
+    Gazetteer of Planetary Nomenclature, USGS Astrogeology Science Center for
+    the International Astronomical Union
   Planet positions
     Approximate orbital elements by E. M. Standish and J. G. Williams, NASA Jet
     Propulsion Laboratory. Moon positions in 2549 are illustrative
 
-NASA and Natural Earth do not endorse Heliora.
+NASA, NOAA, the USGS and Natural Earth do not endorse Heliora.
 
 
 HELIORA
 
-The ship, planet and moon surfaces other than Earth's maps, shaders, sounds and
+The ship, planet and moon surfaces other than these maps, shaders, sounds and
 icon were made for Heliora. ISV Meridian is an original design in the tradition
 of faceted lifting bodies. Heliora is not connected with any film or studio.

@@ -99,14 +99,15 @@ final class FlightTests: XCTestCase {
         XCTAssertEqual(sim.altitude, 412, accuracy: 5); XCTAssertLessThan(sim.orbit.eccentricity, 0.002)
     }
     func testPauseStopsTime() { let sim = Simulation(), t = sim.time; sim.isPaused = true; run(sim, seconds: 1); XCTAssertEqual(sim.time, t) }
-    func testCrossingAnUnsafePeriapsisReturnsToOrbit() {
+    /// Since 1.2.0 the lift engines catch the ship over real ground instead of moving it back to orbit.
+    func testFallingToTheGroundIsCaught() {
         let sim = Simulation()
         var save = sim.saved
         save.ship.local.velocity *= 0.6
         sim.restore(save); sim.requestedWarp = 50
         run(sim, seconds: 60)
-        XCTAssertGreaterThan(sim.altitude, 0); XCTAssertTrue(sim.orbit.isBound)
-        XCTAssertTrue(sim.drainEvents().contains(.safeOrbitRestored(.earth)))
+        XCTAssertGreaterThan(sim.readings.clearance, 0); XCTAssertTrue(sim.orbit.isBound)
+        XCTAssertTrue(sim.drainEvents().contains(.hardContact(.earth)))
     }
     func testThermalModelSettlesAtEquilibrium() {
         let ship = ShipSpecification(), goal = ThermalModel.equilibrium(throttle: 1, ship: ship)

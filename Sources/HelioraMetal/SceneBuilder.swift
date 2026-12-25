@@ -13,13 +13,15 @@ public struct RenderOptions: Hashable, Sendable {
     public var showBelt = true
     public var showSwarm = true
     public var showMarkers = true
+    /// Names of places near the ground.
+    public var showBeacons = true
     /// Ice jets and auroras.
     public var showEffects = true
     public init() {}
 }
 
 public struct SceneLabel: Identifiable, Sendable {
-    public enum Style: Sendable { case planet, moon, sun, ship, target, node, apsis, swarm, contact, hostile, lagrange }
+    public enum Style: Sendable { case planet, moon, sun, ship, target, node, apsis, swarm, contact, hostile, lagrange, landmark }
     public var id: String
     public var text: String
     /// 0...1 from the top left.
@@ -47,6 +49,18 @@ public struct RenderScene {
     var plumes: [PlumeInstance] = []
     var comets: [CometInstance] = []
     var auroras: [AuroraInstance] = []
+    /// Bodies whose ground is fading in. They are drawn without depth, so the ground can cover them.
+    var underlay: [SphereInstance] = []
+    var terrain: TerrainScene?
+    /// Air around the camera, the ice of Saturn's rings, and the glow of air on entry.
+    var air: AirScene?
+    var ice: IceScene?
+    var plasma: PlasmaData?
+    var dustRings: [SphereInstance] = []
+    /// How many sprites lie beyond the air.
+    var farSprites = 0
+    /// Landing gear at its present angle.
+    var gear: [HullVertex] = []
     var showsShip = false
     var showsSky = true
     public var labels: [SceneLabel] = []
@@ -146,13 +160,20 @@ public final class SceneBuilder {
         let turn = body.orientation(at: time)
         var s = look.instance(center: center.float, radius: Float(radius), orientation: turn, sun: direction.float, time: Float(clock), ring: body.ring)
         if let sky { SkyEffects.shade(&s, body.id, in: sky) }
+        let figure = body.figure
+        if figure.flattening > 0 {
+            // Flattened planets are drawn from their equator, and ring sizes follow it.
+            let grow = Float(figure.equatorial / body.radius)
+            s.center.w *= grow; s.ring.x /= grow; s.ring.y /= grow; s.ground.w = Float(figure.flattening)
+        }
+        if let g = LandformList.shared.ranges[body.id] { s.ground = SIMD4(Float(g.lowerBound), Float(g.count), Float(body.radius), s.ground.w) }
         if scene.options.showEffects, pixels > 7 {
             if let a = SkyEffects.aurora(body.id, center: center, radius: radius, orientation: turn, sun: direction) { scene.auroras.append(a) }
             scene.plumes += SkyEffects.jets(body.id, center: center, scale: radius / body.radius, orientation: turn, sun: direction)
         }
         scene.spheres.append(s)
         if look.air != nil { scene.airs.append(s) }
-        if body.ring != nil { scene.rings.append(s) }
+        if let ring = body.ring { if ring.kind == .dust { scene.dustRings.append(s) } else { scene.rings.append(s) } }
     }
 
     private func sort(_ scene: inout RenderScene) {
@@ -174,7 +195,19 @@ public final class SceneBuilder {
 
     // MARK: Flight
 
+    /// The camera for a rig, kept above the ground.
     public static func flightPose(_ rig: CameraRig, simulation sim: Simulation) -> CameraPose {
+        var pose = openPose(rig, simulation: sim)
+        guard let field = HeightField.of(sim.ship.reference) else { return pose }
+        let center = sim.ephemeris[sim.ship.reference].position, arm = pose.position - center, r = arm.length
+        guard r - field.body.radius < field.range.upperBound + 5 else { return pose }
+        let d = arm / r, over = r - field.body.radius - field.height(field.body.orientation(at: sim.time).inverse.act(d))
+        if over < 0.0022 { pose.position += d * (0.0022 - over) }
+        pose.near = 0.0004
+        return pose
+    }
+
+    private static func openPose(_ rig: CameraRig, simulation sim: Simulation) -> CameraPose {
         let ship = sim.shipState.position, q = sim.ship.attitude, metres = rig.distance / 1000
         func swing(_ x: Vec3, _ y: Vec3, _ z: Vec3) -> Vec3 { x * cos(rig.pitch) * cos(rig.yaw) + y * cos(rig.pitch) * sin(rig.yaw) + z * sin(rig.pitch) }
         switch rig.preset {
@@ -188,6 +221,11 @@ public final class SceneBuilder {
         case .cockpit:
             let look = simd_quatd(angle: rig.yaw, axis: [0, 0, 1]) * simd_quatd(angle: rig.pitch, axis: [0, 1, 0])
             return CameraPose(position: ship + q.act([0.012, 0, 0.0036]), forward: (q * look).act([1, 0, 0]), up: q.act([0, 0, 1]), fieldOfView: rig.fieldOfView, near: 0.002)
+        case .surface:
+            // Around the ship over the local horizon. It turns with the ground, so the view of a parked ship stands still.
+            let up = sim.ship.local.position.normalizedOrZero, pole = Catalog.body(sim.ship.reference).pole, flat = pole - up * pole.dot(up)
+            let north = flat.length > 1e-6 ? flat.normalizedOrZero : up.anyPerpendicular, out = swing(north, up.cross(north), up)
+            return CameraPose(position: ship + out * metres, forward: up * 0.05 - out, up: up, fieldOfView: rig.fieldOfView, near: 0.002)
         case .planet, .target:
             let id = rig.preset == .planet ? sim.ship.reference : sim.target
             let to = (sim.ephemeris[id].position - ship).normalizedOrZero, y = to.anyPerpendicular, z = to.cross(y)
@@ -205,6 +243,7 @@ public final class SceneBuilder {
         for (i, body) in Catalog.bodies.enumerated() {
             let center = eph.states[i].position - camera
             add(body, center: center, radius: body.radius, sun: -eph.states[i].position, time: sim.time, clock: clock, to: &scene, size: size, brightness: 1.25, sky: eph)
+            if body.id == reference { addGround(body, center: center, sim, to: &scene); addAir(body, center: center, sim, clock: clock, to: &scene) }
             if body.kind == .comet { addComet(body.id, center: center, scale: 1, eph, to: &scene, size: size) }
             guard options.showMarkers, body.id != reference, let p = pose.project(center, aspect: aspect), !isCovered(center, eph, camera: camera, except: body.id) else { continue }
             let near = body.kind == .asteroid || body.kind == .comet ? body.id == sim.target || center.length < Astro.au * 0.5 : body.parent == nil || body.parent == .sol || body.parent == reference || body.parent == Catalog.body(reference).parent || body.id == sim.target
@@ -221,6 +260,7 @@ public final class SceneBuilder {
             for p in swarmPositions { scene.sprites.append(SpriteInstance(position: SIMD4((Vec3(p) * Astro.au - camera).float, 2.6 * scale), color: SIMD4(SIMD3(1.0, 0.70, 0.26) * 0.55, 0))) }
         }
 
+        scene.farSprites = scene.sprites.count
         // Ship.
         let q = sim.ship.attitude, m: Float = 0.001, x = q.act([1, 0, 0]).float, y = q.act([0, 1, 0]).float, z = q.act([0, 0, 1]).float
         scene.showsShip = rig.preset != .cockpit || custom != nil
@@ -237,14 +277,99 @@ public final class SceneBuilder {
         scene.frame.planetColor = SIMD4(look.tint * lit, 0)
         if scene.showsShip { addPlumes(sim, origin: ship - camera, axes: (x, y, z), to: &scene) }
 
-        if options.showOrbits { addFlightOrbits(sim, camera: camera, scale: scale, to: &scene) }
-        if options.showTrajectory { addShipOrbit(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
+        if scene.showsShip, sim.surface.gearExtension > 0.01 { scene.gear = MeridianMesh.gear(extension: Float(sim.surface.gearExtension)) }
+        let isLow = sim.readings.regime == .nearGround || sim.readings.regime == .landed
+        if scene.showsShip, scene.terrain != nil, isLow || sim.readings.clearance < 0.4 { scene.terrain!.ship = scene.terrain!.anchor.orientation.inverse.act(ship - camera) }
+
+        addSurroundings(sim, camera: camera, to: &scene)
+
+        // Orbit lines belong to space. Inside the air they only clutter the sky.
+        let isAirborne = isLow || scene.ice != nil || (scene.air?.opacity ?? 0) > 0.6
+        if options.showOrbits, !isAirborne { addFlightOrbits(sim, camera: camera, scale: scale, to: &scene) }
+        if options.showTrajectory, !isAirborne { addShipOrbit(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
         if options.showMarkers {
             addMarkers(sim, camera: camera, aspect: aspect, scale: scale, to: &scene)
             addContacts(sim, camera: camera, aspect: aspect, scale: scale, to: &scene)
         }
+        if options.showBeacons, options.showMarkers { addBeacons(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
         sort(&scene)
         return scene
+    }
+
+    /// Named places in sight, and the spot the ship is landing on.
+    private func addBeacons(_ sim: Simulation, camera: Vec3, aspect: Double, scale: Float, to scene: inout RenderScene) {
+        guard let t = scene.terrain, let field = HeightField.of(t.anchor.body) else { return }
+        let r = field.body.radius, away = t.anchor.camera.length, horizon = sqrt(max(away * away - r * r, 0)) + sqrt(max(pow(r + field.range.upperBound, 2) - r * r, 0)) * 0.5
+        func mark(_ id: String, _ text: String, _ d: Vec3, lift: Double, _ color: SIMD3<Float>, size: Float) {
+            let p = t.anchor.orientation.act(d * (r + field.height(d) + lift) - t.anchor.camera), far = p.length
+            guard far < horizon, let s = scene.pose.project(p, aspect: aspect) else { return }
+            scene.sprites.append(SpriteInstance(position: SIMD4(p.float, size * scale), color: SIMD4(color, 1)))
+            scene.labels.append(SceneLabel(id: id, text: "\(text) · \(Readout.distance(far))", point: s, offset: -0.016, style: .landmark, body: nil))
+        }
+        if case .land(let site)? = sim.surface.assist { mark("site", "Landing site", site.direction, lift: 0.004, [0.4, 1.3, 0.6], size: 13) }
+        guard t.anchor.clearance < 600 else { return }
+        for l in Landmark.on(t.anchor.body) where !sim.surface.isLanded || (SurfacePoint(l).direction - t.anchor.camera.normalizedOrZero).length * r > 0.5 { mark(l.id, l.name, SurfacePoint(l).direction, lift: min(0.4, 0.02 * t.anchor.clearance + 0.02), [1.2, 0.85, 0.32], size: 7) }
+    }
+
+    /// Height of the camera, in radii, where the ground starts to show and where it stands alone.
+    static func groundBand(_ body: Body) -> (far: Double, near: Double) { body.radius < 300 ? (0.6, 0.3) : (0.05, 0.026) }
+
+    /// Real ground for the body under the ship, once the camera is low enough to see it.
+    private func addGround(_ body: Body, center: Vec3, _ sim: Simulation, to scene: inout RenderScene) {
+        guard let field = HeightField.of(body.id), let sphere = scene.spheres.last else { return }
+        let q = body.orientation(at: sim.time), camera = q.inverse.act(-center), altitude = camera.length - body.radius, band = SceneBuilder.groundBand(body)
+        guard altitude < band.far * body.radius else { return }
+        let opacity = 1 - TerrainFade.smooth(band.near, band.far, altitude / body.radius), anchor = RenderAnchor(body: body.id, camera: camera, orientation: q, clearance: altitude - field.height(camera.normalizedOrZero), opacity: opacity)
+        let here = sim.ephemeris[body.id].position, light = Eclipse.sunlight(at: scene.pose.position, in: sim.ephemeris)
+        scene.terrain = TerrainScene(anchor: anchor, sphere: sphere, sun: q.inverse.act(-here).normalizedOrZero, sunlight: light.by == body.id ? 1 : light.view.share)
+        scene.spheres.removeLast()
+        if opacity < 1 { scene.underlay = [sphere] }
+    }
+
+    /// The sky and clouds of the body under the camera. They take over from the thin shell that is drawn from far away.
+    private func addAir(_ body: Body, center: Vec3, _ sim: Simulation, clock: Double, to scene: inout RenderScene) {
+        let here = sim.ephemeris[body.id].position, light = Eclipse.sunlight(at: scene.pose.position, in: sim.ephemeris), q = body.orientation(at: sim.time), arm = -center
+        guard SkyOptics.of(body.id) != nil, arm.length < body.radius * 1.2 else { return }
+        let ground = HeightField.of(body.id)?.height(q.inverse.act(arm).normalizedOrZero) ?? 0
+        guard let air = AirScene(body.id, camera: arm, orientation: q, sun: (-here).normalizedOrZero, share: light.by == nil || light.by == body.id ? 1 : light.view.share, sunRadius: asin(min(1, Catalog.body(.sol).radius / max(here.length, 1))), clock: clock, near: Float(scene.pose.near), ground: ground) else { return }
+        scene.air = air
+        let left = Float(1 - air.opacity)
+        if let i = scene.airs.lastIndex(where: { SIMD3($0.center.x, $0.center.y, $0.center.z) == center.float }) { if left < 0.01 { scene.airs.remove(at: i) } else { scene.airs[i].air.w *= left; scene.airs[i].airShape.z *= left; scene.airs[i].haze.w *= left } }
+        // A bright sky drowns the stars.
+        let sky = air.light(at: Double(air.frame.up.w)).sky, fade = 1 - Float(air.opacity) * (1 - exp(-(sky.x * 0.2 + sky.y * 0.7 + sky.z * 0.1) * 260))
+        // Northern lights need a dark sky, and they stay near the poles.
+        let height = Double(air.frame.sun.x * air.frame.up.x + air.frame.sun.y * air.frame.up.y + air.frame.sun.z * air.frame.up.z), polar = abs(q.inverse.act(arm).normalizedOrZero.z)
+        if height > -0.07 || polar < 0.6 { scene.auroras.removeAll { SIMD3($0.center.x, $0.center.y, $0.center.z) == center.float } }
+        scene.frame.options.y *= fade
+        for i in 0..<min(stars.count, scene.sprites.count) { scene.sprites[i].color *= SIMD4(fade, fade, fade, 1) }
+    }
+
+    /// Light on the ship from the sky, the glow of entry and the ice of the rings.
+    private func addSurroundings(_ sim: Simulation, camera: Vec3, to scene: inout RenderScene) {
+        let ship = sim.shipState.position, id = sim.ship.reference, body = Catalog.body(id), center = sim.ephemeris[id].position
+        scene.frame.adapt = SIMD4(0.22, 0.85, 1.35, 1)
+        if scene.terrain != nil || scene.air != nil { let near = Float(max(scene.terrain?.anchor.opacity ?? 0, scene.air?.opacity ?? 0)); scene.frame.adapt = SIMD4(0.22 + 0.48 * near, 0.85 - 0.42 * near, 1.35 + 1.65 * near, 1) }
+        if let air = scene.air {
+            let arm = ship - center, l = air.light(at: arm.length - body.figure.radius(body.orientation(at: sim.time).inverse.act(arm).normalizedOrZero)), k = Float(air.opacity)
+            scene.frame.shipSun = SIMD4(simd_mix([1, 0.965, 0.91], l.sun, SIMD3(repeating: k)), 0); scene.frame.shipSky = SIMD4((l.sky * 0.5 + SIMD3(repeating: (l.sky.x + l.sky.y + l.sky.z) / 6)) * k * 0.8, k)
+        }
+        let heat = sim.readings.heating
+        if heat > 0.02, scene.showsShip {
+            let turning = (body.pole * (2 * .pi / max(body.dayLength, 1))).cross(ship - center), flow = (sim.ship.local.velocity - turning).normalizedOrZero, level = Float(min(1, pow(heat / 1.1, 0.55)))
+            let local = sim.ship.attitude.inverse.act(flow), front = abs(local.x) * 0.034 + abs(local.y) * 0.018 + abs(local.z) * 0.007, tone = SceneBuilder.entryColor(id)
+            scene.frame.flow = SIMD4(flow.float, level)
+            scene.plasma = PlasmaData(nose: SIMD4((ship - camera + flow * front).float, 0.30), back: SIMD4((-flow).float, 0.021), color: SIMD4(tone.cool, level * level * 0.62), shape: SIMD4(tone.hot, 3.7))
+        }
+        if let ice = IceScene(planet: id, camera: camera - center, sun: (-camera).normalizedOrZero, share: Eclipse.sunlight(at: camera, in: sim.ephemeris).view.share, time: sim.time) { scene.ice = ice; scene.frame.flow.w = -1 }
+    }
+    /// Glow of the shocked gas by what the air is made of.
+    static func entryColor(_ id: BodyID) -> (cool: SIMD3<Float>, hot: SIMD3<Float>) {
+        switch id {
+        case .mars, .venus: ([0.62, 0.50, 1.15], [0.95, 0.92, 1.1])
+        case .jupiter, .saturn, .uranus, .neptune: ([1.15, 0.40, 0.72], [1.2, 0.88, 0.95])
+        case .titan, .pluto, .triton: ([0.70, 0.42, 1.2], [1.0, 0.85, 1.15])
+        default: ([1.35, 0.44, 0.16], [1.3, 0.96, 0.72])
+        }
     }
 
     private func apparent(_ radius: Double, _ distance: Double, _ pose: CameraPose) -> Double { min(0.6, radius / max(distance, radius) / tan(pose.fieldOfView.radians / 2) / 2) }

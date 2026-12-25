@@ -12,38 +12,44 @@ public enum SimulationEvent: Hashable, Sendable {
     case radiatorsMoving(out: Bool), thermalWarning, thermalCritical, heatShutdown, heatRestored
     case compartmentDamaged(Compartment, CompartmentCondition), compartmentSealed(Compartment, Bool), compartmentRepaired(Compartment), sparesEmpty
     case trackAcquired(UUID), trackLocked(UUID), trackLost(UUID)
+    case gearMoving(down: Bool), gearDamaged
+    /// Speed into the ground in m/s.
+    case touchdown(Double)
+    case landed(BodyID), liftOff(BodyID), hardContact(BodyID), deckFloor(BodyID)
+    case enteredAtmosphere(BodyID), leftAtmosphere(BodyID), airframeStress
+    case assistEngaged(String), assistEnded, orbitReached(BodyID)
     case shotFired(WeaponKind), shotHit(UUID), shotMissed(UUID), contactDisabled(UUID)
 }
 
 /// The whole flight simulation. Not thread-safe: one owner steps it, normally the render loop.
 public final class Simulation {
     public private(set) var time: SimulationTime
-    public private(set) var ephemeris: EphemerisSnapshot
-    public private(set) var ship: ShipState
+    public internal(set) var ephemeris: EphemerisSnapshot
+    public internal(set) var ship: ShipState
     public let specification: ShipSpecification
 
     public var input = FlightInput()
     public var hold = AttitudeHold.stabilize
     public private(set) var target: BodyID = .moon
     public private(set) var node: ManeuverNode?
-    public private(set) var transfer: TorchTransfer?
-    public private(set) var isBurningNode = false
+    public internal(set) var transfer: TorchTransfer?
+    public internal(set) var isBurningNode = false
     public private(set) var executeNodeArmed = false
     /// Warp the pilot asked for, and the warp actually in use near a gravity well.
     public var requestedWarp = 1.0 { didSet { requestedWarp = requestedWarp.clamped(1, Simulation.warpSteps.last!) } }
     public private(set) var effectiveWarp = 1.0
     public var isPaused = false
     /// Thrust and RCS acceleration applied in the last step, in km/s².
-    public private(set) var properAcceleration = 0.0
-    public private(set) var rcsActivity = Vec3.zero
-    public private(set) var rotationActivity = Vec3.zero
+    public internal(set) var properAcceleration = 0.0
+    public internal(set) var rcsActivity = Vec3.zero
+    public internal(set) var rotationActivity = Vec3.zero
 
     /// Everything that happened since the last drain. Extensions and audio both read it.
     public private(set) var pendingEvents: [SimulationEvent] = []
     public let extensions = ExtensionHost()
 
     /// Heat, damage, sensors and contacts.
-    public private(set) var systems = FlightSystems()
+    public internal(set) var systems = FlightSystems()
     /// The ship with its damage applied. It equals the specification while the ship is whole.
     public private(set) var performance: ShipSpecification
     /// The latest commands and what became of them, oldest first.
@@ -51,10 +57,17 @@ public final class Simulation {
     public private(set) var recording: FlightRecording?
     private var queue = CommandQueue()
 
+    /// Landing gear, touchdown and lift assists.
+    public internal(set) var surface = SurfaceState()
+    /// Instruments for flight near a body.
+    public internal(set) var readings = SurfaceReadings()
+    /// Push of the lift engines in ship axes, from 0 to 1.
+    public internal(set) var liftOutput = Vec3.zero
+
     private var nodeRemaining: Vec3?
     private var warnedHot = false
     /// Throttle after the heat limit, as used in the last step.
-    public private(set) var usedThrottle = 0.0
+    public internal(set) var usedThrottle = 0.0
 
     public static let warpSteps: [Double] = [1, 5, 10, 50, 100, 1000, 10_000, 100_000]
 
@@ -129,6 +142,9 @@ public final class Simulation {
         case .throttle(let t):
             guard transfer == nil else { return .refused("The autopilot has the drive.") }
             guard t.isFinite else { return .refused("That throttle setting is not a number.") }
+            guard !surface.isLanded || t <= 0 else { return .refused("Take off first.") }
+            // Opening the main drive hands the ship back to the pilot.
+            if surface.assist != nil, t > 0 { surface.assist = nil; liftOutput = .zero; emit(.assistEnded) }
             setThrottle(t)
         case .hold(let h):
             guard transfer == nil else { return .refused("The autopilot is steering.") }
@@ -138,12 +154,15 @@ public final class Simulation {
         case .warp(let w): requestedWarp = w.isFinite ? w : 1
         case .pause(let p): isPaused = p
         case .plan(let n): plan(n)
+        case .gear, .hover, .land, .takeOff, .ascend, .placeOver, .placeOnGround, .placeInRings: return applySurface(command)
         case .executeNode:
+            guard !surface.isLanded, surface.assist == nil else { return .refused("Climb to orbit first.") }
             guard node != nil else { return .refused("Plan a burn first on Maneuver Planner.") }
             guard performance.maxThrust > 0 else { return .refused("The drive is out of action.") }
             executeNode()
         case .transfer(let id):
             guard id != ship.reference else { return .refused("The ship is already at \(id.name).") }
+            guard !surface.isLanded, surface.assist == nil else { return .refused("Climb to orbit first.") }
             guard deltaVRemaining > 60 else { return .refused("Not enough propellant. Refuel on Ship Engineering.") }
             guard performance.maxThrust > specification.maxThrust * 0.1, systems.thermal.state != .shutdown else { return .refused("The drive is out of action. See Ship Engineering.") }
             isPaused = false
@@ -161,6 +180,7 @@ public final class Simulation {
             let base: BodyID = id.isLunar ? .earth : .sol, point = LagrangePoints.state(of: id, in: ephemeris), earth = ephemeris[.earth].position
             ship = ShipState(local: point - ephemeris[base], reference: base, attitude: .looking(along: (earth - point.position).normalizedOrZero, up: Vec3(0, 0, 1)), propellant: ship.propellant)
             transfer = nil
+            surface = SurfaceState(); liftOutput = .zero
             plan(nil)
             hold = .stabilize
             systems.sensors.clear(); systems.shots = []; systems.selected = nil
@@ -250,7 +270,7 @@ public final class Simulation {
         if systems.selected == id { systems.selected = nil; if hold == .contact { hold = .stabilize } }
     }
 
-    private func refreshPerformance() {
+    func refreshPerformance() {
         let before = performance.maxThrust
         performance = systems.performance(of: specification)
         if performance.maxThrust <= 0, executeNodeArmed, !isBurningNode { plan(nil); hold = .stabilize }
@@ -264,7 +284,7 @@ public final class Simulation {
     }
 
     /// Lets a hit in ship axes do its damage.
-    private func strike(_ hit: ImpactReport, direction: Vec3) {
+    func strike(_ hit: ImpactReport, direction: Vec3) {
         var hit = hit
         if hit.roll == nil { hit.roll = systems.roll() }
         for (c, now) in systems.damage.absorb(hit, direction: direction, roll: hit.roll!) { emit(.compartmentDamaged(c, now)) }
@@ -418,11 +438,13 @@ public final class Simulation {
         let propellant = refuel ? specification.propellantCapacity : ship.propellant
         ship = Simulation.parked(at: id, altitude: altitude, ephemeris: ephemeris, propellant: propellant)
         transfer = nil
+        surface = SurfaceState(); liftOutput = .zero
         plan(nil)
         hold = .stabilize
     }
+    func clearContacts() { systems.sensors.clear(); systems.shots = []; systems.selected = nil }
 
-    public func refuel() { ship.propellant = specification.propellantCapacity }
+    public func refuel() { ship.propellant = specification.propellantCapacity; surface.gearHealth = 1 }
     public func setAttitude(_ q: simd_quatd) { ship.attitude = q.normalized; ship.angularVelocity = .zero }
 
     public func setTime(_ t: SimulationTime) { time = t; ephemeris = EphemerisSnapshot(time: t) }
@@ -435,6 +457,7 @@ public final class Simulation {
         target = save.target
         // A 1.0.0 save has no systems. It carries on as the Free Flight it was.
         systems = save.systems ?? FlightSystems()
+        surface = save.surface ?? SurfaceState(); liftOutput = .zero
         input = FlightInput(); queue = CommandQueue()
         transfer = nil
         plan(nil)
@@ -442,17 +465,18 @@ public final class Simulation {
         refreshPerformance()
         pendingEvents.removeAll()
     }
-    public var saved: SavedFlight { SavedFlight(time: time, ship: ship, target: target, systems: systems) }
+    public var saved: SavedFlight { SavedFlight(time: time, ship: ship, target: target, systems: systems, surface: surface == SurfaceState() ? nil : surface) }
 
     public var snapshot: SimulationSnapshot {
         SimulationSnapshot(time: time, ship: ship, target: target, systems: systems, input: input, hold: hold, node: node, transfer: transfer, isBurningNode: isBurningNode, executeNodeArmed: executeNodeArmed,
-                           requestedWarp: requestedWarp, effectiveWarp: effectiveWarp, isPaused: isPaused, nodeRemaining: nodeRemaining, warnedHot: warnedHot)
+                           requestedWarp: requestedWarp, effectiveWarp: effectiveWarp, isPaused: isPaused, nodeRemaining: nodeRemaining, warnedHot: warnedHot, surface: surface == SurfaceState() ? nil : surface)
     }
     public convenience init(snapshot s: SimulationSnapshot, specification: ShipSpecification = .init()) {
         self.init(time: s.time, specification: specification)
         ship = s.ship; target = s.target; systems = s.systems; input = s.input; hold = s.hold; node = s.node; transfer = s.transfer
         isBurningNode = s.isBurningNode; executeNodeArmed = s.executeNodeArmed; requestedWarp = s.requestedWarp; effectiveWarp = s.effectiveWarp; isPaused = s.isPaused
         nodeRemaining = s.nodeRemaining; warnedHot = s.warnedHot
+        surface = s.surface ?? SurfaceState()
         performance = systems.performance(of: specification)
     }
 
@@ -494,6 +518,7 @@ public final class Simulation {
 
     /// Highest warp that still resolves the local gravity, a running burn, and the next event.
     public func safeWarp(frame: Double) -> Double {
+        if let near = surfaceWarp(frame: frame) { return near }
         let r = ship.local.position.length, mu = Catalog.body(ship.reference).mu
         let dynamical = sqrt(r * r * r / mu)
         var limit = 0.2 * dynamical / frame
@@ -520,6 +545,7 @@ public final class Simulation {
             left -= substep(limit: left)
         }
         stepSystems(since: start)
+        updateReadings()
         extensions.step(seconds: dt, simulation: self) { self.apply($0) }
     }
 
@@ -537,6 +563,7 @@ public final class Simulation {
     }
 
     private func substep(limit: Double) -> Double {
+        if let used = surfaceStep(limit: limit) { return used }
         let mu = Catalog.body(ship.reference).mu, r = ship.local.position.length
         let dynamical = sqrt(r * r * r / mu)
         let powered = ship.throttle > 0 || transfer != nil || executeNodeArmed || !input.isIdle
@@ -558,6 +585,13 @@ public final class Simulation {
         let thrust = thrustAcceleration(seconds: h)
         integrate(thrust, seconds: h, coasting: coasting)
 
+        finishStep(seconds: h)
+        protectHull()
+        return h
+    }
+
+    /// Heat, clock and frame at the end of a step.
+    func finishStep(seconds h: Double) {
         if systems.rules.hasSystems { stepThermal(seconds: h, throttle: usedThrottle) } else {
             ship.radiatorTemperature = ThermalModel.step(temperature: ship.radiatorTemperature, throttle: ship.throttle, seconds: h, ship: specification)
             if radiatorLoad > 0.95, !warnedHot { warnedHot = true; emit(.radiatorOverheat) } else if radiatorLoad < 0.8 { warnedHot = false }
@@ -565,8 +599,6 @@ public final class Simulation {
         time = time + h
         ephemeris = EphemerisSnapshot(time: time)
         updateReference()
-        protectHull()
-        return h
     }
 
     private func startBurn(_ n: ManeuverNode) {
@@ -576,7 +608,7 @@ public final class Simulation {
         emit(.nodeBurnStarted)
     }
 
-    private func gravity(at local: Vec3, bodies: [StateVector], reference: Int) -> Vec3 {
+    func gravity(at local: Vec3, bodies: [StateVector], reference: Int) -> Vec3 {
         let r = local.length
         var g = -Catalog.bodies[reference].mu / (r * r * r) * local
         let origin = bodies[reference].position, point = origin + local
@@ -589,7 +621,7 @@ public final class Simulation {
     }
 
     /// Fourth-order step of the n-body field. The reference body's own motion is removed, so small orbits keep their precision.
-    private func integrate(_ thrust: Vec3, seconds h: Double, coasting: Bool) {
+    func integrate(_ thrust: Vec3, seconds h: Double, coasting: Bool) {
         let ref = Catalog.position(of: ship.reference), s = ship.local
         if coasting, h > 1, tidalRatio(ref) < 1e-6 {
             ship.local = Kepler.propagate(s, mu: Catalog.bodies[ref].mu, seconds: h)
@@ -657,7 +689,7 @@ public final class Simulation {
         }
     }
 
-    private func steer(seconds h: Double) {
+    func steer(seconds h: Double) {
         var wanted = holdDirection()
         if let t = transfer { wanted = transferDirection(t, seconds: h) }
         rotationActivity = .zero
@@ -756,7 +788,7 @@ public final class Simulation {
         if t.phase != before { emit(.transferPhase(t.phase)) }
     }
 
-    private func thrustAcceleration(seconds h: Double) -> Vec3 {
+    func thrustAcceleration(seconds h: Double) -> Vec3 {
         var total = Vec3.zero
         let mass = specification.dryMass + ship.propellant, most = max(performance.acceleration(propellant: ship.propellant), 1e-12)
 
@@ -809,7 +841,7 @@ public final class Simulation {
         emit(.nodeBurnComplete)
     }
 
-    private func emit(_ event: SimulationEvent) {
+    func emit(_ event: SimulationEvent) {
         if pendingEvents.count < 256 { pendingEvents.append(event) }
         extensions.broadcast(event)
     }
@@ -821,5 +853,7 @@ public struct SavedFlight: Codable, Hashable, Sendable {
     public var target: BodyID
     /// Missing in 1.0.0 saves, which open as Free Flight.
     public var systems: FlightSystems?
-    public init(time: SimulationTime, ship: ShipState, target: BodyID, systems: FlightSystems? = nil) { self.time = time; self.ship = ship; self.target = target; self.systems = systems }
+    /// Only written near the ground. Older versions do not know it.
+    public var surface: SurfaceState?
+    public init(time: SimulationTime, ship: ShipState, target: BodyID, systems: FlightSystems? = nil, surface: SurfaceState? = nil) { self.time = time; self.ship = ship; self.target = target; self.systems = systems; self.surface = surface }
 }

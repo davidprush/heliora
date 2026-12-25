@@ -116,7 +116,7 @@ struct LabelCanvas: View {
         }
         .accessibilityHidden(true)
     }
-    private func rank(_ l: SceneLabel) -> Int { switch l.style { case .target, .node, .hostile: 0; case .sun, .planet: 1; case .ship, .contact: 2; case .apsis: 3; case .swarm, .lagrange: 4; case .moon: 5 } }
+    private func rank(_ l: SceneLabel) -> Int { switch l.style { case .target, .node, .hostile, .landmark: 0; case .sun, .planet: 1; case .ship, .contact: 2; case .apsis: 3; case .swarm, .lagrange: 4; case .moon: 5 } }
     private func color(_ l: SceneLabel) -> Color {
         switch l.style {
         case .target, .node, .swarm: Theme.gold
@@ -124,6 +124,7 @@ struct LabelCanvas: View {
         case .sun: Color(red: 1, green: 0.86, blue: 0.58)
         case .planet: .white.opacity(0.95)
         case .moon: .white.opacity(0.62)
+        case .landmark: Color(red: 1.0, green: 0.84, blue: 0.50)
         case .lagrange: Color(red: 0.80, green: 0.76, blue: 1.0)
         case .contact: Color(red: 0.60, green: 0.92, blue: 0.80)
         case .hostile: Color(red: 1.0, green: 0.55, blue: 0.48)

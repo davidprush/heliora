@@ -22,10 +22,11 @@ struct FlightHUD: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
-                    Button { model.showsCatalog = true } label: { pill("Catalog", on: model.showsCatalog) }.buttonStyle(.plain)
-                    Button { model.showsCatalog = false } label: { pill("Instruments", on: !model.showsCatalog) }.buttonStyle(.plain)
+                    Button { model.showsCatalog = true; model.showsSurface = false } label: { pill("Catalog", on: model.showsCatalog && !model.showsSurface) }.buttonStyle(.plain)
+                    Button { model.showsCatalog = false; model.showsSurface = false } label: { pill("Instruments", on: !model.showsCatalog && !model.showsSurface) }.buttonStyle(.plain)
+                    Button { model.showsSurface = true } label: { pill("Surface", on: model.showsSurface) }.buttonStyle(.plain)
                 }
-                if model.showsCatalog { CatalogDrawer(model: model, t: t); FlightStrip(t: t) } else {
+                if model.showsSurface { SurfacePanel(model: model, t: t) } else if model.showsCatalog { CatalogDrawer(model: model, t: t); FlightStrip(t: t) } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Caption("6-DOF navball")
                     Navball(t: t).frame(width: 150, height: 150).frame(maxWidth: .infinity)
@@ -49,18 +50,18 @@ struct FlightHUD: View {
                 controls(t)
             }.frame(maxWidth: .infinity)
             VStack(spacing: 10) {
-                if !t.rules.hasSystems { TelescopeCard(model: model, t: t) }
+                if t.readings.regime != .space { SurfaceCard(model: model, t: t) } else if !t.rules.hasSystems { TelescopeCard(model: model, t: t) }
                 shipCard(t)
                 if t.rules.hasSystems { contactsCard(t) }
                 Spacer(minLength: 0)
-                if t.transfer == nil, t.node == nil || t.rules.hasSystems { orbitCard(t) }
+                if t.transfer == nil, t.readings.regime == .space, t.node == nil || t.rules.hasSystems { orbitCard(t) }
             }.frame(width: 248)
         }
         .environment(\.colorScheme, .dark)
     }
 
     private func pill(_ text: String, on: Bool) -> some View {
-        Text(text).font(.system(size: 11, weight: .semibold)).padding(.horizontal, 10).padding(.vertical, 5).foregroundStyle(on ? .white : .white.opacity(0.75))
+        Text(text).font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize().padding(.horizontal, 9).padding(.vertical, 5).foregroundStyle(on ? .white : .white.opacity(0.75))
             .background(Capsule().fill(on ? Theme.accent : Color.black.opacity(0.55))).overlay(Capsule().strokeBorder(.white.opacity(on ? 0 : 0.18))).contentShape(Capsule())
     }
 
@@ -240,7 +241,7 @@ struct FlightHUD: View {
             }
             Divider()
             HStack(spacing: 5) {
-                keys(["W", "A", "S", "D", "Q", "E"], "turn"); keys(["⇧", "⌃"], "throttle"); keys(["␣"], "SAS"); keys(["⇥"], "target"); keys([",", "."], "warp"); keys(["C"], "camera")
+                keys(["W", "A", "S", "D", "Q", "E"], "turn"); keys(["⇧", "⌃"], "throttle"); if t.readings.regime == .space { keys(["␣"], "SAS"); keys(["⇥"], "target"); keys([",", "."], "warp") }; keys(["C"], "camera"); if t.readings.regime != .space { keys(["Y"], "gear"); keys(["M"], "hover"); keys(["8"], "land") }
                 Spacer(minLength: 0)
                 if let c = model.controllerName { Label(c, systemImage: "gamecontroller.fill").font(.system(size: 11)).foregroundStyle(Theme.green).lineLimit(1) }
             }

@@ -50,6 +50,20 @@ final class AudioTests: XCTestCase {
         for (e, c) in [(SimulationEvent.thermalWarning, Chime.heatWarning), (.thermalCritical, .heatCritical), (.heatShutdown, .heatShutdown), (.compartmentDamaged(.tanks, .critical), .hullAlert), (.compartmentRepaired(.tanks), .repaired), (.trackAcquired(id), .contact), (.trackLocked(id), .contactLock), (.trackLost(id), .contactLost)] { XCTAssertEqual(Soundscape.chime(for: e), c) }
         XCTAssertEqual(Soundscape.effect(for: .shotFired(.railgun)), .railgun); XCTAssertEqual(Soundscape.effect(for: .compartmentDamaged(.tanks, .lost)), .impact); XCTAssertNil(Soundscape.effect(for: .thermalWarning))
     }
+    func testAirMakesSoundOnlyWhereThereIsAir() {
+        for v in [WindVoice(), EntryVoice()] as [any Voice] {
+            XCTAssertLessThan(loudness(render(v, SoundLevels(throttle: 1))), 1e-4)
+            let s = render(v, SoundLevels(wind: 1, entry: 1))
+            XCTAssertGreaterThan(loudness(s), 0.02); XCTAssertTrue(s.allSatisfy { $0.isFinite && abs($0) <= 1 })
+        }
+        XCTAssertGreaterThan(loudness(render(WindVoice(), SoundLevels(wind: 0.9))), loudness(render(WindVoice(), SoundLevels(wind: 0.2))))
+        XCTAssertEqual(Soundscape.air(pressure: 0, heating: 0).wind, 0); XCTAssertEqual(Soundscape.air(pressure: 0, heating: 0).entry, 0)
+        XCTAssertGreaterThan(Soundscape.air(pressure: 10, heating: 0).wind, Soundscape.air(pressure: 1, heating: 0).wind)
+        XCTAssertEqual(Soundscape.effect(for: .touchdown(1)), .touchdown)
+        var a = AudioSettings()
+        a.mode = .vacuum
+        XCTAssertGreaterThan(a.gain(.air), 0)
+    }
     func testVacuumSilencesOutsideSounds() {
         var a = AudioSettings()
         XCTAssertGreaterThan(a.gain(.exterior), 0)

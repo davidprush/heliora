@@ -6,24 +6,24 @@ Status, Dec 25, 2026: the **Simulation Enhancement Track is active**. The 2.0.0 
 
 On Dec 25, 2026, David P. Rush approved the Simulation Enhancement Plan. Heliora is to be judged on orbital physics, light, scale and visual fidelity. The game design in Sections 1 to 9 is kept in full, because it may be picked up again, but nothing in it is next.
 
-### The three phases
-
-Each phase ends in its own checked DMG and a desk test.
+### The four phases
+Each phase ends in its own checked DMG and a desk test. On Dec 25, 2026 the ground, skies and rings moved ahead of astrodynamics.
 
 | Phase | Content | Done when |
 | --- | --- | --- |
 | **Sim 1. Light and an expanded Solar System** (built, awaiting its desk test) | Free Flight by default. Ceres, Vesta, 1P/Halley, 2P/Encke, 67P/Churyumov–Gerasimenko and seven Lagrange points. Eclipses with umbra and penumbra, soft ring shadows, plumes and auroras. The optical telescope and the events list | Free Flight shows no combat clutter, the new bodies can be visited, a predicted eclipse is visible on the shadowed body at the predicted time, and the M1 frame budget holds |
-| Sim 2. Astrodynamics | 3D burn handles, porkchop plot, gravity assists, full orbital elements and ground track, J2, optional radiation pressure, drag and entry heating, docking with three fictional stations, flyby probes | A porkchop choice flies the matching Lambert transfer, a gravity assist can be planned and flown, a docking succeeds, and recordings still replay identically |
-| Sim 3. Tours and discovery | Fact cards, four exploration scenarios, science overlays, cockpit overlay and the unattended Showcase Tour | The tour runs unattended and resets itself, and the four scenarios load |
+| **Sim 2. Real ground, skies and rings** (1.2.0, built, awaiting its desk test) | Measured heights for Earth, Mars and the Moon and made ground elsewhere, landings, hover and low flight, 74 landmarks, the surface camera, air drag and entry heating, layered skies, volumetric clouds, entry glow, flattened giants, Saturn's rings down to single lumps of ice, Jupiter's backlit rings, wind and entry sound | The ship lands and stays put, a landing replays identically, and every scene holds 60 frames a second at 2560×1600 on an M1 |
+| Sim 3. Astrodynamics | 3D burn handles, porkchop plot, gravity assists, full orbital elements and ground track, J2, optional radiation pressure, docking with three fictional stations, flyby probes | A porkchop choice flies the matching Lambert transfer, a gravity assist can be planned and flown, a docking succeeds, and recordings still replay identically |
+| Sim 4. Tours and discovery | Fact cards, four exploration scenarios, science overlays, cockpit overlay and the unattended Showcase Tour | The tour runs unattended and resets itself, and the four scenarios load |
 
 ### Defaults, locked Dec 25, 2026
 
 | # | Question | Decision |
 | --- | --- | --- |
 | S1 | Where does the track start? | From Milestone 1, with new flights in Free Flight. Its physics and recordings stay, and combat clutter stays off |
-| S2 | How is the work split? | The three phases above, each with a checked DMG |
+| S2 | How is the work split? | The four phases above, each with a checked DMG |
 | S3 | What joins the catalog first? | Ceres, Vesta, Halley and a few periodic comets, and the Lagrange points. The 21 moons stay |
-| S4 | How far does gravity go in Sim 1? | The third-body fourth-order Runge–Kutta model stays as it is. J2, radiation pressure, drag and entry heating belong to Sim 2 |
+| S4 | How far does gravity go in Sim 1? | The third-body fourth-order Runge–Kutta model stays as it is. Drag and entry heating belong to Sim 2, J2 and radiation pressure to Sim 3 |
 | S5 | What is the Showcase Tour? | Twelve minutes, unattended, exploration only: Earth at night, Earthrise, a lunar flyby, Mars, Saturn's rings, the Enceladus and Europa plumes, and a close pass of the Sun |
 | S6 | What happens to combat and co-op? | Parked, not deleted. `Staging200` stays compiled, unregistered and invisible in Free Flight |
 

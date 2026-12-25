@@ -11,8 +11,11 @@ public struct SoundLevels: Hashable, Sendable {
     public var heat: Float = 0
     /// Radiator motors, 0 to 1.
     public var servo: Float = 0
-    public init(throttle: Float = 0, thrusters: Float = 0, proximity: Float = 0, heat: Float = 0, servo: Float = 0) {
-        self.throttle = throttle; self.thrusters = thrusters; self.proximity = proximity; self.heat = heat; self.servo = servo
+    /// Push of the air on the hull, 0 to 1, and the glow of entry, 0 to 1. Both are zero without air.
+    public var wind: Float = 0
+    public var entry: Float = 0
+    public init(throttle: Float = 0, thrusters: Float = 0, proximity: Float = 0, heat: Float = 0, servo: Float = 0, wind: Float = 0, entry: Float = 0) {
+        self.throttle = throttle; self.thrusters = thrusters; self.proximity = proximity; self.heat = heat; self.servo = servo; self.wind = wind; self.entry = entry
     }
 }
 
@@ -169,8 +172,43 @@ public final class ServoVoice: Voice {
     }
 }
 
+/// Air that streams past the hull: a broad rush with slow gusts and a whistle at the edges.
+public final class WindVoice: Voice {
+    private var noise = NoiseSource(seed: 1201), rush = Filter(), whistle = Filter(), level: Float = 0, clock: Float = 0
+    public init() {}
+    public func render(into out: UnsafeMutableBufferPointer<Float>, sampleRate: Float, levels: SoundLevels) {
+        let target = min(1, max(0, levels.wind)), glide = 1 - exp(-1 / (0.35 * sampleRate))
+        for i in out.indices {
+            level += (target - level) * glide
+            guard level > 1e-5 else { out[i] = 0; continue }
+            clock += 1 / sampleRate; if clock > 1000 { clock -= 1000 }
+            let gust = 0.80 + 0.12 * sin(clock * 2.3) + 0.08 * sin(clock * 5.9 + 1.3), n = noise.next()
+            let broad = rush.step(n, cutoff: (160 + 1500 * level) * gust, rate: sampleRate, resonance: 0.9), high = whistle.step(n, cutoff: 900 + 1900 * level * gust, rate: sampleRate, resonance: 0.18).band
+            out[i] = tanh((broad.low * 1.5 + broad.band * 0.35 + high * 0.10 * level) * gust) * level * 0.62
+        }
+    }
+}
+
+/// The roar of entry: a deep shudder under a crackle of hot gas.
+public final class EntryVoice: Voice {
+    private var noise = NoiseSource(seed: 4099), deep = Filter(), roar = Filter(), spark = Filter(), level: Float = 0, phase: Float = 0, crackle: Float = 0
+    public init() {}
+    public func render(into out: UnsafeMutableBufferPointer<Float>, sampleRate: Float, levels: SoundLevels) {
+        let target = min(1, max(0, levels.entry)), glide = 1 - exp(-1 / (0.5 * sampleRate)), fall = exp(-1 / (0.012 * sampleRate))
+        for i in out.indices {
+            level += (target - level) * glide
+            guard level > 1e-5 else { out[i] = 0; continue }
+            let n = noise.next()
+            phase += (23 + 11 * level) / sampleRate; if phase >= 1 { phase -= 1 }
+            crackle *= fall; if n > 0.9992 - 0.0008 * level { crackle = 1 }
+            let shake = 1 + 0.22 * sin(2 * .pi * phase), low = deep.step(n, cutoff: 95 + 60 * level, rate: sampleRate, resonance: 0.55).low, mid = roar.step(n, cutoff: 420 + 700 * level, rate: sampleRate, resonance: 1).band, hot = spark.step(n * crackle, cutoff: 3200, rate: sampleRate, resonance: 0.8).band
+            out[i] = tanh((low * 2.9 + mid * 0.42) * shake + hot * 0.55) * level * 0.78
+        }
+    }
+}
+
 /// Short, heavy sounds that travel through the hull.
-public enum HullEffect: String, CaseIterable, Sendable { case impact, laser, railgun, clamp }
+public enum HullEffect: String, CaseIterable, Sendable { case impact, laser, railgun, clamp, touchdown }
 
 /// Plays hull effects from filtered noise and falling tones.
 public final class HullVoice: Voice {
@@ -187,6 +225,8 @@ public final class HullVoice: Voice {
         case .laser: (2400, 640, 5, 0.16, 0.10, 3200, 0.16)
         case .railgun: (210, 28, 7, 0.75, 0.55, 1700, 0.55)
         case .clamp: (170, 90, 14, 0.40, 0.35, 700, 0.12)
+        // Legs take up the weight: a low thump and gravel.
+        case .touchdown: (92, 30, 6, 0.62, 0.48, 520, 0.34)
         }
     }
     public func render(into out: UnsafeMutableBufferPointer<Float>, sampleRate: Float, levels: SoundLevels) {

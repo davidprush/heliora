@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import HelioraCore
 import ImageIO
 import Metal
 import simd
@@ -33,13 +34,16 @@ public enum Resources {
         throw RendererError.missingResource(path)
     }
 
+    /// The shader files form one library. Later files use what earlier ones define.
+    public static let shaderFiles = ["TerrainField", "Heliora", "Atmosphere", "Rings", "Terrain"]
+
     /// The compiled library from the app, or one compiled now from the bundled source.
     public static func library(device: MTLDevice) throws -> MTLLibrary {
         if let u = try? url("Heliora.metallib"), let library = try? device.makeLibrary(URL: u) { return library }
         return try compile(device: device)
     }
     public static func compile(device: MTLDevice) throws -> MTLLibrary {
-        let source = try String(contentsOf: url("Shaders/Heliora.metal"), encoding: .utf8), options = MTLCompileOptions()
+        let source = try shaderFiles.map { try String(contentsOf: url("Shaders/\($0).metal"), encoding: .utf8) }.joined(separator: "\n"), options = MTLCompileOptions()
         options.languageVersion = .version3_2
         do { return try device.makeLibrary(source: source, options: options) } catch { throw RendererError.shader(error.localizedDescription) }
     }
@@ -82,6 +86,21 @@ enum Textures {
         }
         t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: data, bytesPerRow: w * bytes)
         guard let c = queue.makeCommandBuffer(), let blit = c.makeBlitCommandEncoder() else { throw RendererError.texture(paths[0]) }
+        blit.generateMipmaps(for: t)
+        blit.endEncoding()
+        c.commit()
+        return t
+    }
+
+    /// Heights of a measured world in km.
+    static func relief(_ id: BodyID, device: MTLDevice, queue: MTLCommandQueue) throws -> MTLTexture {
+        guard let m = ReliefMap.of(id) else { throw RendererError.missingResource("Relief/\(id.rawValue).png") }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: m.width, height: m.height, mipmapped: true)
+        d.usage = .shaderRead; d.storageMode = .shared
+        guard let t = device.makeTexture(descriptor: d) else { throw RendererError.texture("relief") }
+        let data = m.samples.map { Float16((Float($0) - 32768) / 1000) }
+        t.replace(region: MTLRegionMake2D(0, 0, m.width, m.height), mipmapLevel: 0, withBytes: data, bytesPerRow: m.width * 2)
+        guard let c = queue.makeCommandBuffer(), let blit = c.makeBlitCommandEncoder() else { throw RendererError.texture("relief") }
         blit.generateMipmaps(for: t)
         blit.endEncoding()
         c.commit()

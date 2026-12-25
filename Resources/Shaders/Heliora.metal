@@ -1,7 +1,5 @@
 // Heliora renderer. Every surface is procedural except the Earth, which uses public-domain map data.
 // Positions are relative to the camera, so single precision is enough from the hull to the Kuiper belt.
-#include <metal_stdlib>
-using namespace metal;
 
 struct Frame {
     float4x4 viewProjection;
@@ -16,6 +14,9 @@ struct Frame {
     float4 shipState;               // throttle, radiator heat, metres to km, bloom
     float4 panelsPort;              // working share of each port radiator panel; w: how far all panels are out
     float4 panelsStarboard;         // the same for starboard; w: sunlight that reaches the ship
+    float4 flow;                    // direction of the ship through the air; w: entry heat, or -1 inside the rings
+    float4 shipSun, shipSky;        // colour of sunlight at the ship and light from the sky around it; w: 1 in air
+    float4 adapt;                   // eye adaptation: strength, least, most, share of the way in this frame
 };
 
 struct Sphere {
@@ -29,6 +30,7 @@ struct Sphere {
     float4 ring;                    // inner, outer, opacity, kind
     float4 disc;                    // the Sun's angular radius, body radius / Sun distance, bodies in the way, light bent through an atmosphere
     float4 occluders[4];            // bodies in the way: centre and radius in radii of this one
+    float4 ground;                  // landforms of this body: first and count; radius in km; w: how much the poles are flattened
 };
 
 // MARK: - Shadows
@@ -246,39 +248,54 @@ static Surface rocky(constant Sphere &s, float3 n, texture3d<float> t, float pix
     return o;
 }
 
-static Surface moonSurface(constant Sphere &s, float3 n, texture3d<float> t, float pixel) {
-    // Near side is -x: maria gather there, with bright young craters in the south.
-    Surface o = rocky(s, n, t, pixel, 3.1);
-    float3 q = float3(-n.x, -n.y, n.z);
-    float2 seas[7] = { float2(-0.30, 0.55), float2(0.30, 0.45), float2(0.50, 0.15), float2(0.72, 0.28), float2(-0.75, 0.25), float2(-0.55, -0.35), float2(0.62, -0.08) };
-    float sizes[7] = { 0.36, 0.24, 0.22, 0.13, 0.42, 0.22, 0.18 };
-    float maria = 0, w = fbm(t, n * 4.5, 4, 0.55).w;
-    for (int i = 0; i < 7; i++) { float d = length(q.yz - seas[i]) + w * 0.16; maria = max(maria, 1 - smoothstep(sizes[i] * 0.72, sizes[i] * 1.05, d)); }
-    maria *= smoothstep(0.05, 0.4, q.x);
-    float3 tycho = normalize(float3(0.72, -0.12, -0.68)); float d = distance(q, tycho), a = atan2(dot(q, float3(0, 1, 0.2)) + 0.25, q.x - tycho.x);
-    float rays = exp(-d * 2.6) * (0.35 + 0.65 * pow(saturate(0.5 + 0.9 * noise(t, float3(a * 5, 2, 9)).w), 2.0));
-    o.albedo = mix(o.albedo, o.albedo * float3(0.42, 0.43, 0.46), maria * 0.85) + rays * 0.20 + exp(-d * d * 900) * 0.25;
-    o.slope *= 1 - 0.65 * maria;
+/// Height in km of a measured map, and its slope for each radius.
+static float4 mapRelief(texture2d<float> map, float3 n, float pixel, float km) {
+    float2 size = float2(map.get_width(), map.get_height()), uv = float2(atan2(n.y, n.x) / (2 * M_PI_F) + 0.5, acos(clamp(n.z, -1.0, 1.0)) / M_PI_F);
+    float across = max(length(n.xy), 0.03), lod = max(0.0, log2(pixel * size.y / M_PI_F)), grid = exp2(lod); float2 e = grid / size;
+    float l = map.sample(mapSampler, uv - float2(e.x, 0), level(lod)).r, r = map.sample(mapSampler, uv + float2(e.x, 0), level(lod)).r, u = map.sample(mapSampler, uv - float2(0, e.y), level(lod)).r, d = map.sample(mapSampler, uv + float2(0, e.y), level(lod)).r;
+    float3 east = float3(-n.y, n.x, 0) / max(length(n.xy), 1e-4), north = cross(n, east); float step_ = 2 * grid * M_PI_F / size.y * km;
+    return float4((east * (r - l) / across + north * (u - d)) / step_, map.sample(mapSampler, uv, level(lod)).r);
+}
+static float3 place(float latitude, float longitude) { float a = latitude * M_PI_F / 180, b = longitude * M_PI_F / 180; return float3(cos(a) * cos(b), cos(a) * sin(b), sin(a)); }
+
+static Surface moonSurface(constant Sphere &s, float3 n, texture3d<float> t, float pixel, texture2d<float> map) {
+    // The near side is +x. Maria are the low plains inside the great near-side basins: latitude, longitude, radius in degrees.
+    const float3 seas[20] = { float3(33, -16, 20), float3(28, 17.5, 12), float3(8.5, 31, 15), float3(17, 59, 9), float3(-8, 51, 13), float3(-15.2, 35.5, 6.5), float3(-21, -17, 12), float3(-24, -38.6, 7.5), float3(20, -57, 19), float3(4, -48, 17), float3(-10, -23, 7), float3(13, 3.6, 5), float3(57, -20, 9), float3(56, 5, 8), float3(56, 27, 8), float3(7, -31, 9), float3(-19, -93, 5), float3(27, 148, 4.5), float3(45, -50, 12), float3(-3, -10, 6) };
+    Surface o = rocky(s, n, t, pixel, 3.1); float4 h = mapRelief(map, n, pixel, 1737.4), w = fbm(t, n * 6.5, 4, 0.55); float maria = 0;
+    for (int i = 0; i < 20; i++) { float d = distance(n, place(seas[i].x, seas[i].y)) + w.w * 0.09, r = seas[i].z * M_PI_F / 180; maria = max(maria, 1 - smoothstep(r * 0.88, r * 1.10, d)); }
+    maria *= smoothstep(-0.55, -1.25, h.w + 0.5 * w.w);
+    // Bright rays of the youngest craters.
+    const float4 young[6] = { float4(-43.3, -11.2, 1, 2.4), float4(9.6, -20.1, 0.55, 5.5), float4(8.1, -38, 0.42, 8), float4(23.7, -47.5, 0.6, 10), float4(16.1, 46.8, 0.5, 9), float4(-8.9, 61, 0.35, 8) }; float rays = 0;
+    for (int i = 0; i < 6; i++) {
+        float3 c = place(young[i].x, young[i].y), e = normalize(cross(float3(0, 0, 1), c)), q = n - c; float d = length(q), a = atan2(dot(q, cross(c, e)), dot(q, e));
+        rays += exp(-d * young[i].w) * young[i].z * (0.22 + 0.9 * pow(saturate(0.5 + 1.1 * noise(t, float3(cos(a) * 1.1, sin(a) * 1.1, i * 3 + 0.5) * 2.2 + d * 0.5).w), 3.0)) + exp(-d * d * 1800) * young[i].z * 0.5;
+    }
+    o.albedo = mix(o.albedo, o.albedo * float3(0.44, 0.45, 0.48), maria * 0.9) * (1 + 0.05 * clamp(h.w, -3.0, 3.0)) + rays * 0.17;
+    o.slope = o.slope * (1 - 0.7 * maria) * 0.7 + h.xyz * 3.0;
     return o;
 }
 
-static Surface marsSurface(constant Sphere &s, float3 n, texture3d<float> t, float pixel) {
+static Surface marsSurface(constant Sphere &s, float3 n, texture3d<float> t, float pixel, texture2d<float> map) {
     Surface o; o.glow = 0; o.gloss = 0; float bright = 0;
-    float4 broad = fbm(t, n * 1.9 + 4.2, 6, 0.55), fine = fbm(t, n * 17, 4, 0.6);
-    float dark = smoothstep(0.02, 0.30, broad.w + 0.12 * fine.w - 0.25 * abs(n.z + 0.22) + 0.10);
+    float4 h = mapRelief(map, n, pixel, 3389.5), broad = fbm(t, n * 2.6 + 4.2, 6, 0.6), fine = fbm(t, n * 17, 4, 0.6);
+    // Dark sand sheets and bright dust plains: latitude, longitude, reach north and east in degrees. Negative ones are bright.
+    const float4 dunes[15] = { float4(9, 69, 14, 8), float4(46, -28, 14, 20), float4(-30, -155, 9, 26), float4(-24, 142, 10, 30), float4(-18, 110, 11, 18), float4(-2, -4, 6, 12), float4(-11, 25, 6, 22), float4(-28, -38, 14, 22), float4(-26, -88, 6, 9), float4(-62, 90, 8, 60), float4(-55, -20, 9, 50), float4(40, 100, 9, 16), float4(-9, -65, 6, 20), float4(12, -40, 5, 8), float4(-45, -110, 9, 34) };
+    float dark = 0; float lat = asin(clamp(n.z, -1.0, 1.0)) * 180 / M_PI_F, lon = atan2(n.y, n.x) * 180 / M_PI_F;
+    for (int i = 0; i < 15; i++) { float dl = lon - dunes[i].y; dl -= 360 * round(dl / 360); float d = length(float2((lat - dunes[i].x) / dunes[i].z, dl * cos(dunes[i].x * M_PI_F / 180) / dunes[i].w)) + 1.6 * broad.w + 0.5 * fine.w; dark = max(dark, 1 - smoothstep(0.65, 1.15, d)); }
     float4 pits = craters(n + 2.2, 6.5, 4, 0.34 * smoothstep(0.35, -0.3, n.z), pixel, bright);
-    o.albedo = mix(float3(0.72, 0.31, 0.13), float3(0.20, 0.095, 0.065), dark * 0.85) * (1 + 0.5 * fine.w);
-    o.albedo = mix(o.albedo, float3(0.83, 0.50, 0.27), smoothstep(0.05, 0.4, noise(t, n * 2.7 + 8).w) * 0.55);
-    // Valles Marineris: a ragged east-west canyon just south of the equator.
-    float lon = atan2(n.y, n.x) + 1.15, wander = fbm(t, float3(lon * 4, n.z * 6, 1), 4, 0.6).w;
-    float canyon = exp(-pow((n.z + 0.16 + wander * 0.07) * 52, 2.0)) * smoothstep(0.62, 0.42, abs(lon));
-    o.albedo *= 1 - 0.72 * canyon;
-    float edge = 0.045 * broad.w + 0.02 * fine.w, ice = max(smoothstep(0.950, 0.968, n.z + edge), smoothstep(0.972, 0.984, -n.z + edge));
+    o.albedo = mix(float3(0.72, 0.33, 0.145), float3(0.215, 0.105, 0.072), dark * 0.85) * (1 + 0.5 * fine.w + 0.25 * broad.w);
+    // Hellas and Argyre keep pale dust, and so do the high Tharsis plains.
+    float pale = smoothstep(-3.5, -6, h.w) * smoothstep(-0.2, -0.45, n.z) + smoothstep(2, 7, h.w) * (1 - dark) * 0.6; o.albedo = mix(o.albedo, float3(0.80, 0.46, 0.24), saturate(pale) * 0.6);
+    float edge = 0.045 * broad.w + 0.02 * fine.w, ice = max(smoothstep(0.955, 0.972, n.z + edge), smoothstep(0.985, 0.992, -n.z + edge * 0.5));
     o.albedo = mix(o.albedo, float3(0.92, 0.90, 0.88), ice);
-    float3 volcano[4] = { normalize(float3(-0.65, -0.68, 0.33)), normalize(float3(-0.36, -0.92, 0.19)), normalize(float3(-0.38, -0.925, 0.01)), normalize(float3(-0.48, -0.86, -0.16)) };
-    for (int i = 0; i < 4; i++) { float d = distance(n, volcano[i]), r = i == 0 ? 0.085 : 0.05; o.albedo = mix(o.albedo, float3(0.80, 0.44, 0.24), exp(-d * d / (r * r)) * 0.6); o.albedo *= 1 - 0.5 * exp(-d * d / (r * r * 0.03)); }
-    o.slope = pits.xyz * 0.30 + fine.xyz * 0.055 + broad.xyz * 0.09; o.relief = s.axisZ.w;
+    o.slope = pits.xyz * 0.16 + fine.xyz * 0.05 + h.xyz * 3.2; o.relief = s.axisZ.w;
     return o;
+}
+
+static Surface iapetusSurface(constant Sphere &s, float3 n, texture3d<float> t, float pixel) {
+    // The leading side, -y, is coated in dark dust. The poles stay bright.
+    Surface o = rocky(s, n, t, pixel, s.axisX.w); float leading = smoothstep(-0.10, 0.20, -n.y - 0.25 * n.z * n.z + 0.25 * fbm(t, n * 5, 4, 0.55).w);
+    o.albedo = mix(o.albedo, float3(0.075, 0.050, 0.035), leading); return o;
 }
 
 static Surface icySurface(constant Sphere &s, float3 n, texture3d<float> t, float pixel) {
@@ -292,10 +309,9 @@ static Surface icySurface(constant Sphere &s, float3 n, texture3d<float> t, floa
         for (int i = 0; i < 4; i++) { float v = abs(noise(t, w * (1.0 + 0.9 * i) + float3(i * 4.1, 0, i * 2.7)).w); cracks += (1 - smoothstep(0.006, 0.042, v)) * (1 - 0.15 * i); }
         o.albedo = mix(o.albedo, s.colorB.rgb, saturate(cracks * 0.8)); o.albedo = mix(o.albedo, s.colorC.rgb, smoothstep(0.0, 0.35, broad.w) * 0.55);
         o.slope += broad.xyz * 0.03;
-    } else if (kind == 8) {     // Enceladus: clean ice and blue southern stripes
+    } else if (kind == 8) {     // Enceladus: clean ice, young and smooth in the south
         float4 pits = craters(q, 5, 4, 0.35 * smoothstep(-0.4, 0.4, n.z), pixel, bright);
-        float stripe = smoothstep(0.86, 0.98, sin(n.x * 26 + broad.w * 6)) * smoothstep(-0.72, -0.86, n.z);
-        o.albedo = mix(o.albedo, s.colorB.rgb, stripe); o.slope += pits.xyz * 0.3 + broad.xyz * 0.05;
+        o.slope += pits.xyz * 0.3 + broad.xyz * 0.05;
     } else {                    // Ganymede and Triton: patchwork of dark plains and grooved bright ice
         float4 pits = craters(q, 6, 4, 0.40, pixel, bright);
         float edge = smoothstep(-0.03, 0.05, broad.w + 0.08 * fine.w);
@@ -394,21 +410,24 @@ static Surface gasGiant(constant Sphere &s, float3 n, texture3d<float> t) {
 }
 
 /// Ring brightness (rgb) and opacity (a) at a distance in planet radii.
-static float4 ringProfile(texture3d<float> t, constant Sphere &s, float r, float pixel) {
+static float4 ringProfile(constant Sphere &s, float r, float pixel) {
     float inner = s.ring.x, outer = s.ring.y; if (r < inner || r > outer) return 0;
     if (s.ring.w > 0.5) {       // Uranus: a few narrow dark threads and the bright epsilon ring
         float radii[6] = { 1.64, 1.67, 1.75, 1.79, 1.87, 2.00 }, a = 0;
         for (int i = 0; i < 6; i++) { float w = max(i == 5 ? 0.007 : 0.0028, pixel * 0.7); a += (i == 5 ? 0.85 : 0.4) * (i == 5 ? 0.007 : 0.0028) / w * exp(-pow((r - radii[i]) / w, 2.0)); }
         return float4(float3(0.62, 0.72, 0.76), saturate(a));
     }
-    float n1 = noise(t, float3(r * 26, 1.7, 3.1)).w, n2 = noise(t, float3(r * 95, 5.7, 2.1)).w * saturate(1 - pixel * 60), n3 = noise(t, float3(r * 330, 2.7, 6.1)).w * saturate(1 - pixel * 200);
-    float grain = n1 * 0.55 + n2 * 0.5 + n3 * 0.4, soft = max(pixel, 0.002), a = 0; float3 c;
-    float C = smoothstep(1.235, 1.26, r) * (1 - smoothstep(1.522, 1.53, r)), B = smoothstep(1.522, 1.532, r) * (1 - smoothstep(1.948, 1.950 + soft, r));
-    float gap = smoothstep(1.948, 1.955, r) * (1 - smoothstep(2.018, 2.026, r)), A = smoothstep(2.018, 2.026, r) * (1 - smoothstep(2.262, 2.272, r));
-    a = C * (0.17 + 0.16 * grain) + B * (0.90 + 0.32 * grain - 0.18 * smoothstep(1.66, 1.53, r)) + gap * (0.09 + 0.08 * grain) + A * (0.62 + 0.22 * grain);
-    a *= 1 - 0.85 * smoothstep(0.004 + soft, 0.001, abs(r - 2.214)) ; a += 0.24 * exp(-pow((r - 2.326) / (0.004 + soft), 2.0));
-    c = C * float3(0.50, 0.44, 0.38) + B * float3(0.94, 0.82, 0.65) + gap * float3(0.5, 0.45, 0.4) + A * float3(0.80, 0.73, 0.62) + 0.3;
-    return float4(c * (0.92 + 0.35 * grain), saturate(a) * s.ring.z);
+    return 0;
+}
+
+constexpr sampler bandSampler(filter::linear, mip_filter::linear, address::clamp_to_edge);
+/// Saturn's rings from the band table: colour and normal optical depth. The table runs from the inner to the outer edge.
+static float4 saturnRing(texture2d<float> bands, texture3d<float> t, constant Sphere &s, float r, float pixel) {
+    float x = (r - s.ring.x) / (s.ring.y - s.ring.x); if (x <= 0 || x >= 1) return 0;
+    float4 b = bands.sample(bandSampler, float2(x, 0.5), level(max(log2(pixel / (s.ring.y - s.ring.x) * float(bands.get_width())), 0.0)));
+    // Up close the table runs out of detail, so finer ringlets take over.
+    float km = r * s.center.w, wide = pixel * s.center.w, more = 0; float sizes[4] = { 6, 1.7, 0.5, 0.14 }; for (int i = 0; i < 4; i++) { float fade = 1 - smoothstep(0.15, 0.6, wide / sizes[i]); if (fade <= 0) break; more += noise(t, float3(fract(km / sizes[i] / 64) * 64, 1.7 + i * 2.3, 3.1), 0.0).w * 0.22 * fade; }
+    b.a *= max(1 + more, 0.05); return b;
 }
 
 struct EarthMaps { texture2d<float> day; texture2d<float> mask; texture2d<float> lights; };
@@ -422,7 +441,7 @@ static float cloudCover(texture3d<float> t, float3 n, float time, int octaves) {
     return smoothstep(0.02, 0.46, v + wet);
 }
 
-static float3 earthColor(constant Sphere &s, float3 n, float3 world, float3 view, float2 uv, float2 dx, float2 dy, EarthMaps m, texture3d<float> t, float3 sunlight) {
+static float3 earthColor(constant Sphere &s, float3 n, float3 world, float3 view, float2 uv, float2 dx, float2 dy, float pixel, EarthMaps m, texture2d<float> relief, texture3d<float> t, float3 sunlight) {
     float3 day = m.day.sample(mapSampler, uv, gradient2d(dx, dy)).rgb; float2 mask = m.mask.sample(mapSampler, uv, gradient2d(dx, dy)).rg;
     float city = m.lights.sample(mapSampler, uv, gradient2d(dx, dy)).r;
     float land = mask.r, line = mask.g, ndl = dot(world, s.sun.xyz), time = s.sun.w;
@@ -434,6 +453,7 @@ static float3 earthColor(constant Sphere &s, float3 n, float3 world, float3 view
     float ice = smoothstep(0.45, 0.8, min(day.r, day.b)); albedo = mix(albedo, float3(0.86, 0.91, 0.96), ice * 0.7);
     float cloud = cloudCover(t, n, time, 6), shade = cloudCover(t, normalize(n + 0.006 * float3(dot(s.sun.xyz, s.axisX.xyz), dot(s.sun.xyz, s.axisY.xyz), dot(s.sun.xyz, s.axisZ.xyz))), time, 4);
     float3 bumped = normalize(world - land * 0.05 * (s.axisX.xyz * fine.x + s.axisY.xyz * fine.y + s.axisZ.xyz * fine.z) * 0.5);
+    if (pixel < 0.02) { float3 g = mapRelief(relief, n, pixel, 6371).xyz * 5; g /= 1 + length(g); bumped = normalize(bumped - land * (s.axisX.xyz * g.x + s.axisY.xyz * g.y + s.axisZ.xyz * g.z)); }
     float lit = saturate(dot(bumped, s.sun.xyz)), dayside = smoothstep(-0.10, 0.12, ndl);
     float3 sunset = mix(float3(1.0, 0.46, 0.20), float3(1), smoothstep(0.0, 0.32, ndl));
     float3 color = albedo * lit * sunset * 1.25 * (1 - 0.55 * shade * (1 - cloud));
@@ -455,9 +475,13 @@ static float3 earthColor(constant Sphere &s, float3 n, float3 world, float3 view
 }
 
 fragment SurfaceOut surfaceFragment(SphereOut in [[stage_in]], constant Frame &frame [[buffer(0)]], constant Sphere *spheres [[buffer(1)]],
-                                    texture3d<float> noiseMap [[texture(0)]], texture2d<float> earthDay [[texture(1)]], texture2d<float> earthMask [[texture(2)]], texture2d<float> earthLights [[texture(3)]]) {
+                                    texture3d<float> noiseMap [[texture(0)]], texture2d<float> earthDay [[texture(1)]], texture2d<float> earthMask [[texture(2)]], texture2d<float> earthLights [[texture(3)]],
+                                    texture2d<float> earthRelief [[texture(8)]], texture2d<float> marsRelief [[texture(9)]], texture2d<float> moonRelief [[texture(10)]], texture2d<float> bands [[texture(11)]], constant Landform *landforms [[buffer(5)]]) {
     constant Sphere &s = spheres[in.id];
-    float3 d = normalize(in.ray), c = s.center.xyz / s.center.w; float b = dot(c, d);
+    float3 d = normalize(in.ray), c = s.center.xyz / s.center.w; float squash = s.ground.w, stretch = 1;
+    // A flattened planet is a ball in a space stretched along its axis.
+    if (squash > 0) { float k = 1 / (1 - squash) - 1; d += s.axisZ.xyz * dot(d, s.axisZ.xyz) * k; c += s.axisZ.xyz * dot(c, s.axisZ.xyz) * k; stretch = length(d); d /= stretch; }
+    float b = dot(c, d);
     // Distance from the centre to the ray, kept separate from b so far spheres stay round.
     float3 p = c - b * d; float m = length(p), edge = max(fwidth(m), 1e-6), cover = saturate((1 - m) / edge + 0.5);
     float h = sqrt(max(1 - m * m, 0.0)); float3 world = normalize(d * -h - p);
@@ -470,8 +494,9 @@ fragment SurfaceOut surfaceFragment(SphereOut in [[stage_in]], constant Frame &f
     }
     // Texture detail comes from the neighbouring pixels, so the first pixels past the edge are worked out too and dropped at the end.
     if (m > 1 + 3 * edge || b < 0) discard_fragment();
+    if (squash > 0) { float k = 1 / (1 - squash) - 1; world = normalize(world + s.axisZ.xyz * dot(world, s.axisZ.xyz) * k); d = normalize(in.ray); }
     float ndl = dot(world, s.sun.xyz); float3 color;
-    SurfaceOut out; float depth = (b - h) * s.center.w * dot(d, frame.forward.xyz); out.depth = saturate(frame.forward.w / max(depth, frame.forward.w));
+    SurfaceOut out; float depth = (b - h) / stretch * s.center.w * dot(d, frame.forward.xyz); out.depth = saturate(frame.forward.w / max(depth, frame.forward.w));
 
     if (kind == 0) {            // Sol
         float time = s.sun.w; float4 slow = fbm(noiseMap, n * 2.6 + time * 0.006, 4, 0.55);
@@ -484,25 +509,37 @@ fragment SurfaceOut surfaceFragment(SphereOut in [[stage_in]], constant Frame &f
         color = color * limb * 1.15 + float3(1.6, 0.42, 0.06) * pow(1 - h, 3.5) * 1.3;
         color *= s.colorA.w;
     } else if (kind == 1) {
-        color = earthColor(s, n, world, d, uv, dx, dy, { earthDay, earthMask, earthLights }, noiseMap, sunlightAt(s, world));
+        color = earthColor(s, n, world, d, uv, dx, dy, pixel, { earthDay, earthMask, earthLights }, earthRelief, noiseMap, sunlightAt(s, world));
     } else {
         Surface f;
         if (kind == 2) f = rocky(s, n, noiseMap, pixel, s.axisX.w);
-        else if (kind == 3) f = marsSurface(s, n, noiseMap, pixel);
-        else if (kind == 11) f = moonSurface(s, n, noiseMap, pixel);
+        else if (kind == 3) f = marsSurface(s, n, noiseMap, pixel, marsRelief);
+        else if (kind == 11) f = moonSurface(s, n, noiseMap, pixel, moonRelief);
         else if (kind >= 7 && kind <= 9) f = icySurface(s, n, noiseMap, pixel);
         else if (kind == 10) f = ioSurface(s, n, noiseMap);
         else if (kind == 12) f = plutoSurface(s, n, noiseMap, pixel);
-        else if (kind == 14) { f = rocky(s, n, noiseMap, pixel, s.axisX.w); float leading = smoothstep(-0.12, 0.18, n.y + 0.25 * fbm(noiseMap, n * 5, 4, 0.55).w); f.albedo = mix(f.albedo, float3(0.075, 0.050, 0.035), leading); }
+        else if (kind == 14) f = iapetusSurface(s, n, noiseMap, pixel);
         else f = gasGiant(s, n, noiseMap);
+        if (pixel < 0.02 && s.ground.y > 0) {
+            // Named landforms, pressed deeper than they are so they show from orbit.
+            float3 e1 = normalize(cross(n, abs(n.z) < 0.9 ? float3(0, 0, 1) : float3(1, 0, 0))), e2 = cross(n, e1); float gap = max(pixel, 0.0004), a = 0, b_ = 0, c_ = 0, sea = 0, lava = 0; bool touched = false;
+            for (int i = 0; i < int(s.ground.y); i++) {
+                constant Landform &l = landforms[int(s.ground.x) + i]; float3 e = n - l.direction.xyz; if (dot(e, e) > 4 * l.direction.w * l.direction.w) continue;
+                touched = true; landform(l, e, a, sea); landform(l, e + e1 * gap, b_, sea); landform(l, e + e2 * gap, c_, sea); lava = max(lava, landformTint(l, e, f.albedo));
+            }
+            if (touched) { float3 g = (e1 * (b_ - a) + e2 * (c_ - a)) / (gap * s.ground.z * 1000) * 2.6; f.slope += g / (1 + 0.6 * length(g)); f.glow += float3(1.7, 0.42, 0.06) * lava * 1.3; }
+        }
         float3 slope = f.slope.x * s.axisX.xyz + f.slope.y * s.axisY.xyz + f.slope.z * s.axisZ.xyz; slope -= dot(slope, world) * world;
         float3 normal = normalize(world - slope * f.relief); float lit = dot(normal, s.sun.xyz);
         bool soft = (kind >= 4 && kind <= 6) || kind == 13;
         float light = soft ? pow(saturate((ndl + 0.10) / 1.10), 0.85) : saturate(lit) * smoothstep(-0.06, 0.10, ndl);
         float3 sunlight = sunlightAt(s, world);
         if (s.ring.y > 0) {     // Shadow of the rings on the planet, softer the farther it falls
-            float3 sun = float3(dot(s.sun.xyz, s.axisX.xyz), dot(s.sun.xyz, s.axisY.xyz), dot(s.sun.xyz, s.axisZ.xyz)); float u = -n.z / sun.z;
-            if (u > 0) light *= 1 - 0.75 * ringProfile(noiseMap, s, length((n + sun * u).xy), max(pixel * 1.5, u * s.disc.x * 1.6)).a;
+            float3 sun = float3(dot(s.sun.xyz, s.axisX.xyz), dot(s.sun.xyz, s.axisY.xyz), dot(s.sun.xyz, s.axisZ.xyz)); float3 at = n * float3(1, 1, 1 - squash); float u = -at.z / sun.z;
+            if (u > 0 && s.ring.w < 1.5) {
+                float far = length((at + sun * u).xy), soft = max(pixel * 1.5, u * s.disc.x * 1.6);
+                light *= s.ring.w < 0.5 ? mix(0.05, 1.0, exp(-min(saturnRing(bands, noiseMap, s, far, soft).a / max(abs(sun.z), 0.02), 30.0))) : 1 - 0.75 * ringProfile(s, far, soft).a;
+            }
         }
         float3 view = -d; float spec = f.gloss * pow(saturate(dot(normal, normalize(s.sun.xyz + view))), 28) * saturate(lit);
         float facing = saturate(dot(world, view)) * frame.options.w;
@@ -525,7 +562,9 @@ vertex SphereOut airVertex(uint id [[vertex_id]], uint instance [[instance_id]],
 /// Single scattering through an exponential shell, then a wide Fresnel halo for the outer layers.
 fragment SurfaceOut airFragment(SphereOut in [[stage_in]], constant Frame &frame [[buffer(0)]], constant Sphere *spheres [[buffer(1)]]) {
     constant Sphere &s = spheres[in.id]; float3 L = s.sun.xyz;
-    float3 d = normalize(in.ray), c = s.center.xyz / s.center.w; float b = dot(c, d); float3 p = c - b * d; float m = length(p), top = shellRadius(s);
+    float3 d = normalize(in.ray), c = s.center.xyz / s.center.w; float stretch = 1;
+    if (s.ground.w > 0) { float k = 1 / (1 - s.ground.w) - 1; d += s.axisZ.xyz * dot(d, s.axisZ.xyz) * k; c += s.axisZ.xyz * dot(c, s.axisZ.xyz) * k; stretch = length(d); d /= stretch; L = normalize(L + s.axisZ.xyz * dot(L, s.axisZ.xyz) * k); }
+    float b = dot(c, d); float3 p = c - b * d; float m = length(p), top = shellRadius(s);
     if (m >= top || (b < 0 && dot(c, c) > top * top)) discard_fragment();
     float reach = sqrt(top * top - m * m), start = max(-reach, -b), end = reach; bool hit = m < 1 && b > 0 && dot(c, c) > 1; float nearest = b > 0 ? m : length(c);
     if (hit) end = -sqrt(1 - m * m);
@@ -559,7 +598,7 @@ fragment SurfaceOut airFragment(SphereOut in [[stage_in]], constant Frame &frame
     }
     float at = hit ? (b + end) * 0.9995 : (b > 0 ? b * 0.999 : reach * 0.5);
     SurfaceOut out; out.color = float4(color, saturate(alpha));
-    out.depth = saturate(frame.forward.w / max(at * s.center.w * dot(d, frame.forward.xyz), frame.forward.w));
+    out.depth = saturate(frame.forward.w / max(at / stretch * s.center.w * dot(normalize(in.ray), frame.forward.xyz), frame.forward.w));
     return out;
 }
 
@@ -588,27 +627,6 @@ fragment SurfaceOut coronaFragment(SphereOut in [[stage_in]], constant Frame &fr
     }
     color *= s.colorA.w;
     SurfaceOut out; out.color = float4(color, 0); out.depth = saturate(frame.forward.w / max(b * s.center.w * dot(d, frame.forward.xyz), frame.forward.w)); return out;
-}
-
-// MARK: - Rings
-
-struct RingOut { float4 position [[position]]; float3 local; float3 world; uint id [[flat]]; };
-
-vertex RingOut ringVertex(uint id [[vertex_id]], uint instance [[instance_id]], constant Frame &frame [[buffer(0)]], constant Sphere *spheres [[buffer(1)]]) {
-    constant Sphere &s = spheres[instance]; float2 c = (float2(id & 1, id >> 1) * 2 - 1) * s.ring.y; RingOut o; o.id = instance; o.local = float3(c, 0);
-    o.world = s.center.xyz + (s.axisX.xyz * c.x + s.axisY.xyz * c.y) * s.center.w; o.position = frame.viewProjection * float4(o.world, 1); return o;
-}
-
-fragment float4 ringFragment(RingOut in [[stage_in]], constant Sphere *spheres [[buffer(1)]], texture3d<float> noiseMap [[texture(0)]]) {
-    constant Sphere &s = spheres[in.id]; float r = length(in.local.xy), pixel = fwidth(r); float4 ring = ringProfile(noiseMap, s, r, pixel);
-    if (ring.a <= 0.002) discard_fragment();
-    float3 sun = float3(dot(s.sun.xyz, s.axisX.xyz), dot(s.sun.xyz, s.axisY.xyz), dot(s.sun.xyz, s.axisZ.xyz)), view = -normalize(in.world);
-    // The planet hides the Sun from part of the rings, and moons drop small shadows on them.
-    float3 place = s.axisX.xyz * in.local.x + s.axisY.xyz * in.local.y; float depth = 0, shadow = (1 - hiddenBy(s, float3(0), 1, place, depth)) * sunlightAt(s, place).r;
-    bool lit = sun.z * dot(view, s.axisZ.xyz) > 0; float forward = pow(saturate(dot(-view, s.sun.xyz)), 5);
-    float light = lit ? 0.35 + 0.75 * pow(abs(sun.z), 0.35) : 0.30 * (1 - 0.75 * ring.a) + 0.08; light += forward * (1 - ring.a * 0.9) * (lit ? 0.9 : 1.9);     // thin parts glow when lit from behind
-    float3 color = ring.rgb * light * 0.72 * mix(0.035, 1.0, shadow);
-    return float4(color * ring.a, ring.a);
 }
 
 // MARK: - Rocks
@@ -712,7 +730,9 @@ fragment float4 hullFragment(HullOut in [[stage_in]], constant Frame &frame [[bu
     float3 bump = noise(noiseMap, p * 1.3).xyz * 0.018 + line * 0.05 * ln.yzx; n = normalize(n + bump.x * frame.shipMatrix[0].xyz / frame.shipState.z + bump.y * frame.shipMatrix[1].xyz / frame.shipState.z);
     float shade = 0; for (int i = 0; i < 9; i++) { float2 o = float2(i % 3 - 1, i / 3 - 1) / 2048.0 * 1.3; shade += shadowMap.sample_compare(shadowSampler, in.shadow.xy + o, in.shadow.z - 0.0016); } shade /= 9;
     float3 sun = frame.sun.xyz, planet = frame.planetLight.xyz; float ndl = saturate(dot(n, sun)); float3 diffuse = albedo * (1 - f0);
-    float3 color = (diffuse * ndl + ggx(n, v, sun, rough, f0) * 3.0) * float3(1.0, 0.965, 0.91) * 1.18 * shade * frame.panelsStarboard.w;
+    float3 color = (diffuse * ndl + ggx(n, v, sun, rough, f0) * 3.0) * frame.shipSun.rgb * 1.18 * shade * frame.panelsStarboard.w;
+    color += diffuse * frame.shipSky.rgb * (0.62 + 0.38 * dot(n, -planet)) * ao;
+    if (frame.flow.w > 0) { float push = saturate(dot(n, frame.flow.xyz) * 1.15 + 0.08), hot = frame.flow.w * push * push; glow += mix(float3(1.5, 0.22, 0.02), float3(5.5, 2.6, 0.9), saturate(hot * 1.2)) * hot * (0.85 + 0.5 * noise(noiseMap, p * 0.45).w); }
     // Light returned by the nearest planet, and a faint camera-side fill so the hull never falls to pure black.
     float wrap_ = saturate(dot(n, planet) * 0.6 + 0.4); color += diffuse * frame.planetColor.rgb * wrap_ * frame.planetLight.w * 0.62 * ao;
     float3 fill = normalize(v + frame.up.xyz * 0.9 - frame.right.xyz * 0.5); color += (diffuse * saturate(dot(n, fill) * 0.7 + 0.3) * 0.085 + ggx(n, v, fill, rough, f0) * 0.12) * float3(0.62, 0.76, 1.0) * ao;
@@ -833,6 +853,7 @@ fragment SurfaceOut auroraFragment(SphereOut in [[stage_in]], constant Frame &fr
             for (int pass = 0; pass < 2 && found; pass++) {
                 float ca = cos(angle), kk = ca * ca, A2 = da * da - kk, B2 = da * pa, C2 = pa * pa - kk * m2, disc = B2 * B2 - A2 * C2; found = disc >= 0 && abs(A2) > 1e-6; if (!found) break;
                 x = (B2 + (root ? 1 : -1) * sqrt(disc)) / A2; q = d * x - p; az = atan2(dot(q, k), dot(q, e));
+                if (pass == 0) { float rough = length(q); if (dot(q, A) * sign_ < -0.05 || rough < 0.8 || rough > 1 + H + 0.25) { found = false; break; } }
                 if (pass == 0) angle += 0.034 * noise(noiseMap, float3(cos(az) * 1.7, sin(az) * 1.7, sheet * 2.3 + a.shape.x + time * 0.006), pixel * 1.7).w + 0.010 * noise(noiseMap, float3(cos(az) * 7, sin(az) * 7, sheet * 1.3 + time * 0.012), pixel * 7).w;
             }
             if (!found || dot(q, A) * sign_ <= 0 || x <= -b || x > wall) continue;
@@ -871,8 +892,8 @@ fragment float4 upFragment(ScreenOut in [[stage_in]], texture2d<float> source [[
     return float4(c / 16 * 0.82, 1);
 }
 
-fragment float4 finishFragment(ScreenOut in [[stage_in]], constant Frame &frame [[buffer(0)]], texture2d<float> scene [[texture(0)]], texture2d<float> bloom [[texture(1)]]) {
-    float3 c = scene.sample(clampSampler, in.uv).rgb + bloom.sample(clampSampler, in.uv).rgb * frame.shipState.w; c *= frame.options.z;
+fragment float4 finishFragment(ScreenOut in [[stage_in]], constant Frame &frame [[buffer(0)]], texture2d<float> scene [[texture(0)]], texture2d<float> bloom [[texture(1)]], constant float4 &eye [[buffer(1)]]) {
+    float3 c = scene.sample(clampSampler, in.uv).rgb + bloom.sample(clampSampler, in.uv).rgb * frame.shipState.w; c *= frame.options.z * eye.x;
     float2 q = in.uv - 0.5; c *= 1 - 0.32 * dot(q, q); c = max(mix(float3(dot(c, float3(0.2126, 0.7152, 0.0722))), c, 1.12), 0.0);
     c = saturate((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14));     // filmic curve
     c = select(1.055 * pow(c, 1 / 2.4) - 0.055, c * 12.92, c < 0.0031308);

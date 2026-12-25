@@ -88,7 +88,7 @@ public struct BodyAppearance: Sendable {
             s.air = SIMD4(air.color, air.brightness); s.haze = SIMD4(air.haze, air.hazeStrength)
             s.airShape = SIMD4(air.height, air.halo, air.density, air.night)
         }
-        if let ring { s.ring = SIMD4(Float(ring.inner), Float(ring.outer), Float(ring.opacity), ring.opacity < 0.5 ? 1 : 0) }
+        if let ring { s.ring = SIMD4(Float(ring.inner), Float(ring.outer), Float(ring.opacity), Float(ring.kind.rawValue)) }
         return s
     }
 }

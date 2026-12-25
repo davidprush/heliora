@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.2.0 Sim Phase 2 (build 4)
+
+You can now land. This version brings real ground, real skies and rings you can fly into.
+
+### Added
+
+- Ground on every solid world. Earth, Mars and the Moon use measured heights, and finer detail is made as you get closer.
+- Landing gear, lift engines, hover, automatic landing, take-off and climb to orbit.
+- A Surface tab with 74 landmarks, a surface camera, and instruments for height, sink rate, slope, air load and entry heat.
+- Air drag and entry heating. Free Flight never damages the ship.
+- Skies that follow the height of the ship and the Sun on every world with air, with volumetric clouds, haze and cloud shadows.
+- A glowing shock wave around the ship on a fast entry.
+- Saturn's D to F rings at their real distances, with tumbling ice up close, and Jupiter's faint rings lit from behind.
+- Jupiter and Saturn have their real flattened shapes.
+- Eyes that adapt to bright ground and dark skies, sea glint, and city lights seen from the air.
+- Sound for wind, entry and touchdown. Wind and entry are silent where there is no air.
+
+### Changed
+
+- Astrodynamics tools move to Sim Phase 3 on the roadmap.
+- Saves and recordings from earlier versions still open.
+
 ## 1.1.0 Sim Phase 1 (build 3)
 
 The simulator comes first. This version deepens the Solar System and its light, and leaves combat out of Free Flight. The version number belongs to the simulation track. This build is newer than 2.0.0 Milestone 1 and contains all of it.

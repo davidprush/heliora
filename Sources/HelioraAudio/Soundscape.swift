@@ -26,13 +26,14 @@ public struct AudioSettings: Codable, Hashable, Sendable {
         switch group {
         case .exterior: level = mode == .vacuum ? 0 : effects
         case .cabin: level = ambience
-        case .instruments: level = effects
+        case .instruments, .air: level = effects
         }
         return Float((master * level).clamped(0, 1))
     }
 }
 
-public enum SoundGroup: CaseIterable, Sendable { case exterior, cabin, instruments }
+/// Air carries sound, so its group is heard in both modes. Its voices are silent where there is no air.
+public enum SoundGroup: CaseIterable, Sendable { case exterior, cabin, instruments, air }
 
 /// The spatial mix. When the Mac has no output device it stays silent and every call is safe.
 public final class Soundscape {
@@ -110,11 +111,15 @@ public final class Soundscape {
         // Motors and blows reach the crew through the frame, so the vacuum setting silences them too.
         add(ServoVoice(), .exterior, format, reverb: 0.12)
         add(hull, .exterior, format, reverb: 0.22)
+        add(WindVoice(), .air, format, reverb: 0.10)
+        add(EntryVoice(), .air, format, reverb: 0.16)
         place(engine: AVAudio3DPoint(x: 0, y: -0.5, z: 7), thrusters: AVAudio3DPoint(x: 0, y: 0, z: -3))
         nodes[2].node.position = AVAudio3DPoint(x: 0, y: 1, z: -1)
         nodes[3].node.position = AVAudio3DPoint(x: 0.8, y: -0.3, z: -1.6)
         nodes[4].node.position = AVAudio3DPoint(x: 0, y: 0.6, z: 4)
         nodes[5].node.position = AVAudio3DPoint(x: -0.6, y: 0.2, z: 2.2)
+        nodes[6].node.position = AVAudio3DPoint(x: 0, y: 0.8, z: -4)
+        nodes[7].node.position = AVAudio3DPoint(x: 0, y: -1.2, z: -3)
     }
 
     private func add(_ voice: any Voice, _ group: SoundGroup, _ format: AVAudioFormat, reverb: Float) {
@@ -151,9 +156,16 @@ public final class Soundscape {
         switch event {
         case .compartmentDamaged: .impact
         case .shotFired(let kind): kind == .railgun ? .railgun : .laser
-        case .compartmentSealed: .clamp
+        case .compartmentSealed, .gearMoving: .clamp
+        case .touchdown: .touchdown
+        case .hardContact, .gearDamaged: .impact
         default: nil
         }
+    }
+
+    /// How loud the air is, from its push in kilopascals and the heating of the nose in megawatts for each square metre.
+    public static func air(pressure: Double, heating: Double) -> (wind: Float, entry: Float) {
+        (Float(pow((pressure / 30).clamped(0, 1), 0.45)), Float(pow((heating / 1.2).clamped(0, 1), 0.6)))
     }
 
     /// Turns simulation events into cockpit cues.
@@ -180,7 +192,11 @@ public final class Soundscape {
         case .trackLost: .contactLost
         case .contactDisabled: .targetDown
         case .shotHit: .click
-        case .warpLimited, .radiatorsMoving, .shotFired, .shotMissed: nil
+        case .landed, .orbitReached: .arrival
+        case .assistEngaged, .assistEnded: .click
+        case .hardContact, .gearDamaged, .deckFloor, .airframeStress: .warning
+        case .enteredAtmosphere, .leftAtmosphere: .sphereChange
+        case .warpLimited, .radiatorsMoving, .shotFired, .shotMissed, .gearMoving, .touchdown, .liftOff: nil
         }
     }
 }

@@ -36,6 +36,12 @@ enum Headless {
         try save("flight", builder.flight(sim, rig: .flight(.chase), size: size, options: options, clock: 40))
         try save("earth", builder.portrait(.earth, size: size, options: options, clock: 40, longitude: -88, latitude: 14, sun: [-0.86, 0.36, -0.42], fill: 0.80, sky: true))
         try save("ship", builder.shipPortrait(size: size, options: options, clock: 3, yaw: 0.75, pitch: 0.5, distance: 150, throttle: 1, heat: 0.5))
+        for s in SurfaceScenes.shots {
+            if let only, !("surface-" + s.name).contains(only) { continue }
+            let sim = SurfaceScenes.simulation(s)
+            try save("surface-" + s.name, builder.flight(sim, rig: s.rig, size: size, options: options, clock: 40))
+        }
+        for (name, sim, rig) in SurfaceScenes.flights where only == nil || name.contains(only!) { let s = sim(); try save(name, builder.flight(s, rig: rig, size: size, options: options, clock: 40)) }
         for (name, scene) in skyScenes(builder, size: size, options: options) { try save(name, scene(0)) }
         let scope = Simulation()
         for id in [BodyID.saturn, .jupiter, .moon, .pluto] {
@@ -56,6 +62,7 @@ enum Headless {
             ("sky-io-shadow", { builder.closeUp(.jupiter, at: io, phase: 18, fill: 0.8, size: size, options: options, clock: 40 + $0) }),
             ("sky-saturn", { builder.closeUp(.saturn, at: start, phase: 48, tilt: 12, fill: 0.9, size: size, options: options, clock: 40 + $0) }),
             ("sky-saturn-backlit", { builder.closeUp(.saturn, at: start, phase: 158, tilt: 14, fill: 0.9, size: size, options: options, clock: 40 + $0) }),
+            ("sky-jupiter-rings", { builder.closeUp(.jupiter, at: start, phase: 172, tilt: 3.2, fill: 0.62, size: size, options: options, clock: 40 + $0) }),
             ("sky-enceladus", { builder.closeUp(.enceladus, at: start, phase: 146, tilt: -6, fill: 0.42, size: size, options: options, clock: 40 + $0) }),
             ("sky-europa", { builder.closeUp(.europa, at: start, phase: 140, tilt: -8, fill: 0.74, size: size, options: options, clock: 40 + $0) }),
             ("sky-aurora-earth", { builder.closeUp(.earth, at: start + 190 * 86400, phase: 150, tilt: 38, fill: 0.8, size: size, options: options, clock: 40 + $0) }),
@@ -111,7 +118,7 @@ enum Headless {
         options.samples = 4
         print("Heliora Metal benchmark · \(renderer.device.name) · 2560x1600 · \(frames) frames a scene · 4x MSAA · CPU solver")
         let sim = Simulation()
-        func run(_ name: String, _ scene: @escaping (Int) -> RenderScene) throws { print(try renderer.benchmark(name: name, width: 2560, height: 1600, frames: frames, warmup: 30, scene: scene).line) }
+        func run(_ name: String, _ scene: @escaping (Int) -> RenderScene, warmup: Int = 30) throws { print(try renderer.benchmark(name: name, width: 2560, height: 1600, frames: frames, warmup: warmup, scene: scene).line) }
         try run("Flight, low Earth orbit") { i in sim.step(realSeconds: 1 / 60); var rig = CameraRig.flight(.chase); rig.yaw += Double(i) * 0.004; return builder.flight(sim, rig: rig, size: size, options: options, clock: Double(i) / 60) }
         try run("Solar Orrery") { i in var rig = CameraRig.orrery; rig.yaw += Double(i) * 0.002; return builder.orrery(sim, rig: rig, focus: .sol, size: size, options: options, clock: Double(i) / 60) }
         // The same views with full systems: folded and moving radiators, damage, radar and a dozen tracks.
@@ -123,6 +130,15 @@ enum Headless {
         try run("Solar Orrery with contacts") { i in game.step(realSeconds: 1 / 60); var rig = CameraRig.orrery; rig.yaw += Double(i) * 0.002; return builder.orrery(game, rig: rig, focus: .sol, size: size, options: options, clock: Double(i) / 60) }
         try run("Earth, full screen") { i in builder.portrait(.earth, size: size, options: options, clock: Double(i) / 60, longitude: Double(i) * 0.1, sun: [-0.62, 0.32, 0.72], fill: 0.9, sky: true) }
         try run("Saturn and its rings") { i in builder.portrait(.saturn, size: size, options: options, clock: Double(i) / 60, longitude: Double(i) * 0.1, latitude: 18, sun: [-0.62, 0.32, 0.72], fill: 0.95, sky: true) }
+        // Sim Phase 2.
+        for (name, scene) in SurfaceScenes.timed(builder, size: size, options: options) {
+            if let only = value(after: "--only"), !name.contains(only) { continue }
+            try run(name, scene, warmup: 220)
+        }
+        try run("Jupiter's rings, backlit") { i in builder.closeUp(.jupiter, at: SimulationTime.campaignStart, phase: 172, tilt: 3.2, fill: 0.62, size: size, options: options, clock: Double(i) / 60) }
+        let ground = renderer.terrainUse
+        print(String(format: "terrain cache %.0f MB, %d tiles held | sky and clouds %.0f MB", Double(ground.bytes) / 1048576, ground.held, Double(renderer.skyBytes) / 1048576))
+        if value(after: "--only") != nil { return }
         // Sim Phase 1.
         let sky = Dictionary(uniqueKeysWithValues: skyScenes(builder, size: size, options: options))
         for (name, key) in [("Lunar eclipse", "sky-lunar-eclipse"), ("Io shadow on Jupiter", "sky-io-shadow"), ("Saturn, backlit rings", "sky-saturn-backlit"), ("Enceladus plumes", "sky-enceladus"), ("Earth aurora", "sky-aurora-earth"), ("Halley, both tails", "sky-comet"), ("Halley, near the coma", "sky-comet-near")] {

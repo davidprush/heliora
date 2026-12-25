@@ -68,8 +68,10 @@ public enum OrbitModel: Sendable {
 }
 
 public struct RingSystem: Sendable {
-    /// Radii in units of the planet's radius.
+    public enum Kind: Int, Sendable { case dense = 0, threads, dust }
+    /// Radii in units of the planet's mean radius.
     public var inner, outer, opacity: Double
+    public var kind = Kind.dense
 }
 
 public struct Body: Sendable, Identifiable {
@@ -81,6 +83,8 @@ public struct Body: Sendable, Identifiable {
     public let mu: Double
     /// North pole of rotation as J2000 right ascension and declination, in degrees.
     let poleRA, poleDec: Double
+    /// One turn on its axis in seconds.
+    public var dayLength: Double { spin == 0 ? 0 : abs(360 / spin) * Astro.day }
     /// Prime meridian angle at J2000 and its rate, in degrees and degrees per day.
     let meridian, spin: Double
     public let orbit: OrbitModel

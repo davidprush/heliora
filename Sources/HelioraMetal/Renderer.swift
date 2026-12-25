@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import HelioraCore
 import Metal
 import simd
 
@@ -11,6 +12,17 @@ public final class Renderer {
     private let noise: MTLTexture, earthDay: MTLTexture, earthMask: MTLTexture, earthLights: MTLTexture
     private let hull: MTLBuffer, hullCount: Int, rocks: MTLBuffer, rockCount: Int
     private let shadowMap: MTLTexture
+    /// Heights of the measured worlds in km, for shading from orbit, and the named landforms.
+    private let reliefMaps: [MTLTexture], landforms: MTLBuffer
+    /// Made when a scene first comes near the ground.
+    private var ground: TerrainRenderer?
+    /// Made when a scene first has air around the camera.
+    private var airs: AirRenderer?
+    private let bands: MTLTexture, blankWeather: MTLTexture, blankHaze: MTLTexture
+    private let meter: MTLComputePipelineState
+    private var lastEye: MTLBuffer?
+    private var special: [String: MTLRenderPipelineState] = [:]
+    private var lastFrame = 0.0
     private let shadowPipeline: MTLRenderPipelineState
     private var scenePipelines: [Int: ScenePipelines] = [:]
     private let bright: MTLRenderPipelineState, down: MTLRenderPipelineState, grow: MTLRenderPipelineState, finish: MTLRenderPipelineState
@@ -23,8 +35,8 @@ public final class Renderer {
     private static let hdr = MTLPixelFormat.rgba16Float, depthFormat = MTLPixelFormat.depth32Float
     static let bloomLevels = 6
 
-    private struct ScenePipelines { let sky, surface, corona, air, ring, line, sprite, rock, hull, plume, comet, aurora: MTLRenderPipelineState }
-    private struct Targets { let width, height, samples: Int; let color: MTLTexture?, depth: MTLTexture, resolved: MTLTexture; let downs: [MTLTexture] }
+    private struct ScenePipelines { let sky, surface, corona, air, ring, dust, line, sprite, rock, hull, plume, comet, aurora: MTLRenderPipelineState }
+    private struct Targets { let width, height, samples: Int; let color: MTLTexture?, depth: MTLTexture, resolved: MTLTexture; let downs: [MTLTexture]; let eye: MTLBuffer }
 
     public init(device wanted: MTLDevice? = nil) throws {
         guard let device = wanted ?? MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw RendererError.noDevice }
@@ -36,6 +48,22 @@ public final class Renderer {
         earthDay = try Textures.map(["Earth/earth_day.jpg"], format: .rgba8Unorm_srgb, device: device, queue: queue)
         earthMask = try Textures.map(["Earth/earth_land.png", "Earth/earth_lines.png"], format: .rg8Unorm, device: device, queue: queue)
         earthLights = try Textures.map(["Earth/earth_lights.jpg"], format: .r8Unorm, device: device, queue: queue)
+
+        reliefMaps = try [BodyID.earth, .mars, .moon].map { try Textures.relief($0, device: device, queue: queue) }
+        let forms = LandformList.shared.values
+        guard let list = device.makeBuffer(bytes: forms, length: forms.count * MemoryLayout<LandformData>.stride) else { throw RendererError.render("no buffer memory") }
+        landforms = list
+
+        bands = try RingTable.texture(device: device, queue: queue)
+        func blank(_ deep: Bool) throws -> MTLTexture {
+            let d = MTLTextureDescriptor()
+            d.textureType = deep ? .type3D : .type2D; d.pixelFormat = .rgba16Float; d.width = 1; d.height = 1
+            guard let t = device.makeTexture(descriptor: d) else { throw RendererError.texture("sky") }
+            return t
+        }
+        blankWeather = try blank(false); blankHaze = try blank(true)
+        guard let m = library.makeFunction(name: "meterExposure") else { throw RendererError.shader("meterExposure is missing") }
+        meter = try device.makeComputePipelineState(function: m)
 
         let mesh = MeridianMesh.build(), rock = MeridianMesh.rock(seed: 2.4)
         hullCount = mesh.count
@@ -104,7 +132,7 @@ public final class Renderer {
             return try device.makeRenderPipelineState(descriptor: d)
         }
         let p = ScenePipelines(sky: try make("screenVertex", "skyFragment", blend: false), surface: try make("surfaceVertex", "surfaceFragment"), corona: try make("coronaVertex", "coronaFragment"),
-                               air: try make("airVertex", "airFragment"), ring: try make("ringVertex", "ringFragment"), line: try make("lineVertex", "lineFragment"), sprite: try make("spriteVertex", "spriteFragment"),
+                               air: try make("airVertex", "airFragment"), ring: try make("ringVertex", "ringFragment"), dust: try make("dustRingVertex", "dustRingFragment"), line: try make("lineVertex", "lineFragment"), sprite: try make("spriteVertex", "spriteFragment"),
                                rock: try make("rockVertex", "rockFragment", blend: false), hull: try make("hullVertex", "hullFragment", blend: false), plume: try make("plumeVertex", "plumeFragment"),
                                comet: try make("cometVertex", "cometFragment"), aurora: try make("auroraVertex", "auroraFragment"))
         scenePipelines[samples] = p
@@ -122,9 +150,11 @@ public final class Renderer {
             return t
         }
         let sizes = (1...Renderer.bloomLevels).map { (width >> $0, height >> $0) }
+        guard let eye = device.makeBuffer(length: 16, options: .storageModeShared) else { throw RendererError.render("no buffer memory") }
+        eye.contents().storeBytes(of: SIMD4<Float>.zero, as: SIMD4<Float>.self)
         let t = Targets(width: width, height: height, samples: samples, color: samples > 1 ? try texture(Renderer.hdr, width, height, samples: samples, memoryless: true) : nil,
                         depth: try texture(Renderer.depthFormat, width, height, samples: samples, memoryless: true), resolved: try texture(Renderer.hdr, width, height),
-                        downs: try sizes.map { try texture(Renderer.hdr, $0.0, $0.1) })
+                        downs: try sizes.map { try texture(Renderer.hdr, $0.0, $0.1) }, eye: eye)
         if targets.count > 2 { targets.removeFirst() }
         targets.append(t)
         return t
@@ -132,18 +162,82 @@ public final class Renderer {
 
     // MARK: Encoding
 
+    private func store<T>(_ values: [T]) -> (MTLBuffer, Int)? {
+        let length = values.count * MemoryLayout<T>.stride, arena = arenas[arenaIndex], at = arenaOffset
+        guard length > 0, at + length <= arena.length else { return nil }
+        values.withUnsafeBytes { arena.contents().advanced(by: at).copyMemory(from: $0.baseAddress!, byteCount: length) }
+        arenaOffset = (at + length + 255) & ~255
+        return (arena, at)
+    }
     private func upload<T>(_ values: [T], _ encoder: MTLRenderCommandEncoder, index: Int) -> Bool {
-        let length = values.count * MemoryLayout<T>.stride, arena = arenas[arenaIndex]
-        guard length > 0, arenaOffset + length <= arena.length else { return false }
-        values.withUnsafeBytes { arena.contents().advanced(by: arenaOffset).copyMemory(from: $0.baseAddress!, byteCount: length) }
-        encoder.setVertexBuffer(arena, offset: arenaOffset, index: index)
-        encoder.setFragmentBuffer(arena, offset: arenaOffset, index: index)
-        arenaOffset = (arenaOffset + length + 255) & ~255
+        guard let (arena, at) = store(values) else { return false }
+        encoder.setVertexBuffer(arena, offset: at, index: index)
+        encoder.setFragmentBuffer(arena, offset: at, index: index)
         return true
     }
 
+    /// Pipelines that only a few scenes need.
+    private func pipeline(_ vertex: String, _ fragment: String, samples: Int, blend: Bool = true, twoSources: Bool = false) throws -> MTLRenderPipelineState {
+        let key = "\(fragment)/\(samples)"
+        if let p = special[key] { return p }
+        let d = MTLRenderPipelineDescriptor()
+        guard let v = library.makeFunction(name: vertex), let f = library.makeFunction(name: fragment) else { throw RendererError.shader("\(vertex) or \(fragment) is missing") }
+        d.vertexFunction = v; d.fragmentFunction = f; d.rasterSampleCount = samples; d.depthAttachmentPixelFormat = Renderer.depthFormat
+        let c = d.colorAttachments[0]!
+        c.pixelFormat = Renderer.hdr; c.isBlendingEnabled = blend; c.sourceRGBBlendFactor = .one; c.sourceAlphaBlendFactor = .one
+        // The sky tints what shines through it, so red, green and blue fade by different amounts.
+        c.destinationRGBBlendFactor = twoSources ? .source1Color : .oneMinusSourceAlpha; c.destinationAlphaBlendFactor = twoSources ? .one : .oneMinusSourceAlpha
+        let p = try device.makeRenderPipelineState(descriptor: d)
+        special[key] = p
+        return p
+    }
+    private func makeAir() throws -> AirRenderer {
+        if let airs { return airs }
+        let a = try AirRenderer(device: device, library: library)
+        airs = a
+        return a
+    }
+    /// Bytes held for sky tables and clouds.
+    /// Eye adaptation of the last finished picture: exposure in use, exposure wanted, share of the picture with light in it.
+    public var exposure: SIMD3<Float> { lastEye.map { let v = $0.contents().load(as: SIMD4<Float>.self); return SIMD3(v.x, v.y, v.z) } ?? SIMD3(1, 1, 0) }
+    public var skyBytes: Int { airs?.bytes ?? 0 }
+
+    /// Bytes held for the ground, and how many tiles the last frame drew.
+    public var terrainUse: (bytes: Int, tiles: Int, held: Int) { (ground?.bytes ?? 0, ground?.tilesDrawn ?? 0, ground?.tilesHeld ?? 0) }
+
+    func makeGround() throws -> TerrainRenderer {
+        if let ground { return ground }
+        let g = try TerrainRenderer(device: device, library: library, rockMesh: rocks, rockCount: rockCount)
+        ground = g
+        return g
+    }
+    /// Largest and typical difference in metres between the ground on the GPU and the ground the ship lands on, over one tile.
+    public func groundDifference(_ id: BodyID, tile: CubeTile) throws -> (worst: Double, typical: Double) {
+        guard let field = HeightField.of(id) else { return (0, 0) }
+        let gpu = try makeGround().heights(of: tile, field: field, queue: queue), side = TerrainRenderer.mapSide + 2, texel = HeightField.texel(level: tile.level)
+        var worst = 0.0, sum = 0.0, n = 0
+        for j in stride(from: 5, to: side - 5, by: 7) { for i in stride(from: 5, to: side - 5, by: 7) {
+            let a = SIMD2((Double(i) - 4.5) / 256 * 2 - 1, (Double(j) - 4.5) / 256 * 2 - 1), e = abs(Double(gpu[j * side + i]) - field.sample(tile.direction(a), texel: texel).metres)
+            worst = max(worst, e.isNaN ? .infinity : e); sum += e * e; n += 1
+        } }
+        return (worst, sqrt(sum / Double(n)))
+    }
+
+    /// The ground of a frame: chosen tiles, their place in the arena and the uniforms.
+    private struct GroundPass { var plan: TerrainRenderer.Plan; var uniforms: TerrainFrameData; var draws: (MTLBuffer, Int); var rocks: (MTLBuffer, Int)? }
+    private func prepareGround(_ scene: RenderScene, frame: FrameUniforms, commands: MTLCommandBuffer) throws -> GroundPass? {
+        guard let t = scene.terrain else { return nil }
+        let g = try makeGround(), plan = g.plan(t, pose: scene.pose, aspect: Double(frame.right.w / frame.up.w))
+        g.make(plan, scene: t, noise: noise, earthDay: earthDay, relief: reliefMaps, commands: commands)
+        var f = g.uniforms(t, air: scene.air, frame: frame, pose: scene.pose, height: Double(frame.viewport.y))
+        guard let draws = store(plan.draws) else { return nil }
+        let stones = store(plan.rocks)
+        g.drawShadows(plan, &f, draws: draws, casters: store(plan.casters), rocks: stones, commands: commands)
+        return GroundPass(plan: plan, uniforms: f, draws: draws, rocks: stones)
+    }
+
     /// Encodes one frame. The scene is drawn at the given scale of the target and then resampled.
-    public func encode(_ scene: RenderScene, into target: MTLTexture, commands: MTLCommandBuffer, scale: Double = 1) throws {
+    public func encode(_ scene: RenderScene, into target: MTLTexture, commands: MTLCommandBuffer, scale: Double = 1, settles: Bool = false) throws {
         inFlight.wait()
         let gate = inFlight
         commands.addCompletedHandler { _ in gate.signal() }
@@ -156,6 +250,13 @@ public final class Renderer {
         // Line and point sizes are given in target pixels.
         frame.viewport = SIMD4(Float(target.width), Float(target.height), 1 / Float(target.width), 1 / Float(target.height))
 
+        let now = Double(DispatchTime.now().uptimeNanoseconds) / 1e9
+        // Eyes take about a second to settle. Still pictures start settled.
+        if !settles { frame.adapt.w = Float(1 - exp(-min(max(now - lastFrame, 0.001), 0.2) * 1.6)) }
+        lastFrame = now
+        var airFrame = scene.air?.frame ?? AirFrameData()
+        let sky = try scene.air.map { _ in try makeAir() }, clouds = try scene.air.flatMap { try sky?.prepare(&airFrame, body: $0.body, frame: &frame, noise: noise, width: w, height: h, commands: commands) }
+        let groundPass = try prepareGround(scene, frame: frame, commands: commands), legs = store(scene.gear)
         if scene.showsShip {
             let d = MTLRenderPassDescriptor()
             d.depthAttachment.texture = shadowMap
@@ -169,6 +270,7 @@ public final class Renderer {
             e.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 0)
             e.setVertexBuffer(hull, offset: 0, index: 1)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: hullCount)
+            if let legs { e.setVertexBuffer(legs.0, offset: legs.1, index: 1); e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: scene.gear.count) }
             e.endEncoding()
         }
 
@@ -187,6 +289,11 @@ public final class Renderer {
         e.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         e.setFragmentTexture(noise, index: 0)
         e.setFragmentTextures([earthDay, earthMask, earthLights, shadowMap], range: 1..<5)
+        e.setFragmentTextures(reliefMaps, range: 8..<11)
+        e.setFragmentBuffer(landforms, offset: 0, index: 5)
+        e.setFragmentTexture(bands, index: 11)
+        e.setFragmentBytes(&airFrame, length: MemoryLayout<AirFrameData>.stride, index: 6)
+        e.setFragmentTextures([sky?.table ?? blankWeather, sky?.sky ?? blankWeather, sky?.volume ?? blankHaze, clouds?.color ?? blankWeather, clouds?.far ?? blankWeather, sky?.weather ?? blankWeather], range: 12..<18)
 
         func instances<T>(_ values: [T], _ state: MTLRenderPipelineState, _ depth: MTLDepthStencilState, type: MTLPrimitiveType = .triangleStrip, vertices: Int = 4) {
             guard !values.isEmpty else { return }
@@ -200,8 +307,38 @@ public final class Renderer {
             e.setDepthStencilState(noDepth)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
+        let hasAir = scene.air != nil, spriteStore = store(scene.sprites)
+        func sprites(_ range: Range<Int>) {
+            guard !range.isEmpty, let spriteStore else { return }
+            e.setRenderPipelineState(p.sprite); e.setDepthStencilState(readDepth)
+            e.setVertexBuffer(spriteStore.0, offset: spriteStore.1, index: 1); e.setFragmentBuffer(spriteStore.0, offset: spriteStore.1, index: 1)
+            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: range.count, baseInstance: range.lowerBound)
+        }
+        /// Everything beyond the air of the body below.
+        func farThings() {
+            instances(scene.suns, p.corona, readDepth)
+            if !hasAir { sprites(0..<scene.sprites.count) }
+            instances(scene.airs, p.air, readDepth)
+            instances(scene.auroras, p.aurora, readDepth)
+            instances(scene.dustRings, p.dust, readDepth)
+            instances(scene.rings, p.ring, readDepth)
+            instances(scene.comets, p.comet, readDepth)
+        }
+        let split = hasAir ? min(scene.farSprites, scene.sprites.count) : 0
         instances(scene.suns, p.surface, writeDepth)
         instances(scene.spheres, p.surface, writeDepth)
+        instances(scene.underlay, p.surface, readDepth)
+        if hasAir {
+            sprites(0..<split)
+            farThings()
+            e.setRenderPipelineState(try pipeline("screenVertex", "airSkyFragment", samples: samples, twoSources: true)); e.setDepthStencilState(noDepth)
+            e.setFragmentBytes(&airFrame, length: MemoryLayout<AirFrameData>.stride, index: 1)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        }
+        if var g = groundPass, let ground, let t = scene.terrain {
+            e.setDepthStencilState(writeDepth)
+            try ground.draw(g.plan, &g.uniforms, scene: t, draws: g.draws, rocks: g.rocks, encoder: e, samples: samples)
+        }
         if !scene.rocks.isEmpty {
             e.setVertexBuffer(rocks, offset: 0, index: 2)
             var sun = scene.rockSun
@@ -213,16 +350,40 @@ public final class Renderer {
             e.setDepthStencilState(writeDepth)
             e.setVertexBuffer(hull, offset: 0, index: 1)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: hullCount)
+            if let legs { e.setVertexBuffer(legs.0, offset: legs.1, index: 1); e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: scene.gear.count) }
         }
-        instances(scene.suns, p.corona, readDepth)
-        instances(scene.sprites, p.sprite, readDepth)
-        instances(scene.airs, p.air, readDepth)
-        instances(scene.auroras, p.aurora, readDepth)
-        instances(scene.rings, p.ring, readDepth)
-        instances(scene.comets, p.comet, readDepth)
+        // The sheet of the rings lies behind the lumps in front of it.
+        if !hasAir, scene.ice != nil { farThings() }
+        if var ice = scene.ice {
+            e.setDepthStencilState(writeDepth)
+            e.setRenderPipelineState(try pipeline("iceVertex", "iceFragment", samples: samples, blend: false))
+            e.setVertexBytes(&ice.near, length: MemoryLayout<IceFrameData>.stride, index: 1); e.setFragmentBytes(&ice.near, length: MemoryLayout<IceFrameData>.stride, index: 1)
+            e.setVertexBuffer(rocks, offset: 0, index: 2)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: rockCount, instanceCount: IceScene.nearSide * IceScene.nearSide * 4)
+            e.setRenderPipelineState(try pipeline("iceCardVertex", "iceCardFragment", samples: samples, blend: false))
+            e.setVertexBytes(&ice.far, length: MemoryLayout<IceFrameData>.stride, index: 1); e.setFragmentBytes(&ice.far, length: MemoryLayout<IceFrameData>.stride, index: 1)
+            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: IceScene.farSide * IceScene.farSide)
+        }
+        if !hasAir, scene.ice == nil { farThings() }
+        if hasAir, clouds != nil {
+            e.setRenderPipelineState(try pipeline("screenVertex", "cloudFragment", samples: samples)); e.setDepthStencilState(readDepth)
+            e.setFragmentBytes(&airFrame, length: MemoryLayout<AirFrameData>.stride, index: 1)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        }
+        if hasAir { sprites(split..<scene.sprites.count) }
         instances(scene.segments, p.line, readDepth)
         instances(scene.plumes, p.plume, readDepth, type: .triangle, vertices: 36)
+        if var glow = scene.plasma {
+            e.setRenderPipelineState(try pipeline("plasmaVertex", "plasmaFragment", samples: samples)); e.setDepthStencilState(readDepth)
+            e.setVertexBytes(&glow, length: MemoryLayout<PlasmaData>.stride, index: 1); e.setFragmentBytes(&glow, length: MemoryLayout<PlasmaData>.stride, index: 1)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 36)
+        }
         e.endEncoding()
+
+        guard let m = commands.makeComputeCommandEncoder() else { throw RendererError.render("no encoder") }
+        lastEye = t.eye
+        m.setComputePipelineState(meter); m.setBuffer(t.eye, offset: 0, index: 0); m.setBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 1); m.setTexture(t.resolved, index: 0)
+        m.dispatchThreads(MTLSize(width: 1, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1)); m.endEncoding()
 
         // Bloom: shrink the bright parts step by step, then add them back while growing.
         func pass(_ state: MTLRenderPipelineState, _ sources: [MTLTexture], to out: MTLTexture, keep: Bool = false) throws {
@@ -233,6 +394,7 @@ public final class Renderer {
             guard let e = commands.makeRenderCommandEncoder(descriptor: d) else { throw RendererError.render("no encoder") }
             e.setRenderPipelineState(state)
             e.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 0)
+            e.setFragmentBuffer(t.eye, offset: 0, index: 1)
             for (i, s) in sources.enumerated() { e.setFragmentTexture(s, index: i) }
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             e.endEncoding()
@@ -257,7 +419,9 @@ public final class Renderer {
     public func image(_ scene: RenderScene, width: Int, height: Int, transparent: Bool = false) throws -> CGImage {
         let target = try offscreenTarget(width, height)
         guard let c = queue.makeCommandBuffer() else { throw RendererError.render("no command buffer") }
-        try encode(scene, into: target, commands: c)
+        var scene = scene
+        scene.terrain?.isComplete = true
+        try encode(scene, into: target, commands: c, settles: true)
         c.commit()
         c.waitUntilCompleted()
         if let e = c.error { throw RendererError.render(e.localizedDescription) }

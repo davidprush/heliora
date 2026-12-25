@@ -3,10 +3,10 @@ import HelioraCore
 import simd
 
 public enum CameraPreset: String, CaseIterable, Codable, Sendable, Identifiable {
-    case chase, orbit, cockpit, planet, target
+    case chase, orbit, cockpit, planet, target, surface
     public var id: String { rawValue }
     public var title: String {
-        switch self { case .chase: "Chase"; case .orbit: "Orbit"; case .cockpit: "Cockpit"; case .planet: "Planet"; case .target: "Target" }
+        switch self { case .chase: "Chase"; case .orbit: "Orbit"; case .cockpit: "Cockpit"; case .planet: "Planet"; case .target: "Target"; case .surface: "Surface" }
     }
 }
 
@@ -29,6 +29,7 @@ public struct CameraRig: Hashable, Sendable {
         case .cockpit: CameraRig(preset: .cockpit, distance: 0, fieldOfView: 62)
         case .planet: CameraRig(preset: .planet, yaw: 0.42, pitch: 0.30, distance: 120)
         case .target: CameraRig(preset: .target, yaw: 0.35, pitch: 0.22, distance: 110)
+        case .surface: CameraRig(preset: .surface, yaw: 0.75, pitch: 0.10, distance: 74, fieldOfView: 52)
         }
     }
     public static let orrery = CameraRig(preset: .orbit, yaw: -1.9, pitch: 0.50, distance: 122, fieldOfView: 24)

@@ -24,13 +24,13 @@ public enum Catalog {
                "CO₂ 0.006 bar, dust", 210, "Dusty and cold, with the largest volcano known."),
         planet(.jupiter, 69_911, 126_686_534, (268.057, 64.495), (284.95, 870.536),
                PlanetaryElements(a: 5.20248019, aDot: -0.00002864, e: 0.04853590, eDot: 0.00018026, i: 1.29861416, iDot: -0.00322699, L: 34.33479152, LDot: 3034.90371757, peri: 14.27495244, periDot: 0.18199196, node: 100.29282654, nodeDot: 0.13024619, b: -0.00012452, c: 0.06064060, s: -0.35635438, f: 38.35125),
-               "H₂ / He, ammonia cloud", 165, "Largest planet. The best place for a gravity assist."),
+               "H₂ / He, ammonia cloud", 165, "Largest planet. The best place for a gravity assist.", ring: RingSystem(inner: 92_000 / 69_911, outer: 226_000 / 69_911, opacity: 0.3, kind: .dust)),
         planet(.saturn, 58_232, 37_931_187, (40.589, 83.537), (38.90, 810.793_902_4),
                PlanetaryElements(a: 9.54149883, aDot: -0.00003065, e: 0.05550825, eDot: -0.00032044, i: 2.49424102, iDot: 0.00451969, L: 50.07571329, LDot: 1222.11494724, peri: 92.86136063, periDot: 0.54179478, node: 113.63998702, nodeDot: -0.25015002, b: 0.00025899, c: -0.13434469, s: 0.87320147, f: 38.35125),
-               "H₂ / He, ammonia haze", 134, "Bright rings of water ice, 280,000 km across and tens of metres thick.", ring: RingSystem(inner: 1.24, outer: 2.35, opacity: 1)),
+               "H₂ / He, ammonia haze", 134, "Bright rings of water ice, 280,000 km across and tens of metres thick.", ring: RingSystem(inner: 66_900 / 58_232, outer: 140_430 / 58_232, opacity: 1)),
         planet(.uranus, 25_362, 5_793_939, (77.311, 15.175), (156.2, 501.160_092_8),
                PlanetaryElements(a: 19.18797948, aDot: -0.00020455, e: 0.04685740, eDot: -0.00001550, i: 0.77298127, iDot: -0.00180155, L: 314.20276625, LDot: 428.49512595, peri: 172.43404441, periDot: 0.09266985, node: 73.96250215, nodeDot: 0.05739699, b: 0.00058331, c: -0.97731848, s: 0.17689245, f: 7.67025),
-               "H₂ / He / CH₄", 76, "Rolls around the Sun on its side.", ring: RingSystem(inner: 1.6, outer: 2.02, opacity: 0.35)),
+               "H₂ / He / CH₄", 76, "Rolls around the Sun on its side.", ring: RingSystem(inner: 1.6, outer: 2.02, opacity: 0.35, kind: .threads)),
         planet(.neptune, 24_622, 6_836_529, (299.36, 43.46), (253.18, 536.312_849_2),
                PlanetaryElements(a: 30.06952752, aDot: 0.00006447, e: 0.00895439, eDot: 0.00000818, i: 1.77005520, iDot: 0.00022400, L: 304.22289287, LDot: 218.46515314, peri: 46.68158724, periDot: 0.01009938, node: 131.78635853, nodeDot: -0.00606302, b: -0.00041348, c: 0.68346318, s: -0.10162547, f: 7.67025),
                "H₂ / He / CH₄, fast winds", 72, "Winds above 2,000 km/h, the fastest of any planet."),
@@ -101,7 +101,9 @@ public enum Catalog {
     private static func moon(_ id: BodyID, _ parent: BodyID, _ radius: Double, _ mu: Double, _ e: MoonElements, _ atmosphere: String, _ temperature: Double, _ note: String) -> Body {
         let poles: [BodyID: (Double, Double)] = [.earth: (270, 66.54), .mars: (317.68, 52.89), .jupiter: (268.057, 64.495), .saturn: (40.589, 83.537), .uranus: (77.311, 15.175), .neptune: (299.36, 43.46), .pluto: (132.993, -6.163)]
         let pole = poles[parent]!, sense: Double = e.inclination > 90 ? -1 : 1
-        return Body(id: id, parent: parent, radius: radius, mu: mu, poleRA: pole.0, poleDec: pole.1, meridian: (e.node + e.periapsis + e.meanAnomaly) + 180, spin: sense * 360 / e.period,
+        // These two orbits are measured from another node than the planet's equator, so the near side is set by hand.
+        let trim: Double = id == .iapetus ? -126.5 : id == .triton ? -116 : 0
+        return Body(id: id, parent: parent, radius: radius, mu: mu, poleRA: pole.0, poleDec: pole.1, meridian: (e.node + e.periapsis + e.meanAnomaly) + 180 + trim, spin: sense * 360 / e.period,
                     orbit: .moon(e), atmosphere: atmosphere, temperature: temperature, ring: nil, note: note)
     }
 }

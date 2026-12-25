@@ -54,6 +54,7 @@ public struct Telemetry {
     var warp = 1.0, requestedWarp = 1.0
     var hold = AttitudeHold.stabilize
     var paused = false
+    var surface = SurfaceState(), readings = SurfaceReadings()
     var attitude = simd_quatd.identity, radialUp = Vec3(0, 0, 1), prograde = Vec3(1, 0, 0), normal = Vec3(0, 0, 1), targetDirection = Vec3(1, 0, 0)
     var node: (time: Double, deltaV: Double, burn: Double, armed: Bool)?
     var transfer: (target: BodyID, phase: AutopilotPhase, remaining: Double, progress: Double)?
@@ -92,7 +93,7 @@ public struct Telemetry {
         radiatorLoad = s.radiatorLoad; radiatorTemperature = s.ship.radiatorTemperature
         let rel = s.ephemeris[s.target] - s.shipState
         targetRange = rel.position.length; targetClosing = -rel.position.normalizedOrZero.dot(rel.velocity)
-        warp = s.effectiveWarp; requestedWarp = s.requestedWarp; hold = s.hold; paused = s.isPaused
+        warp = s.effectiveWarp; requestedWarp = s.requestedWarp; hold = s.hold; paused = s.isPaused; surface = s.surface; readings = s.readings
         attitude = s.ship.attitude
         let f = ManeuverNode.frame(s.ship.local)
         radialUp = s.ship.local.position.normalizedOrZero; prograde = f.prograde; normal = f.normal; targetDirection = rel.position.normalizedOrZero
@@ -137,6 +138,10 @@ public final class AppModel: ObservableObject {
     @Published public var atlasMode = AtlasMode.planets
     /// The Flight Deck's left side shows the catalog, or the large navball and full telemetry.
     @Published public var showsCatalog = true
+    /// The surface page of the left column, the world it lists and the chosen place.
+    @Published public var showsSurface = false
+    @Published var surfaceWorld: BodyID?
+    @Published var pickedPlace: String?
     /// Magnification set by hand. Nil fits the target.
     @Published public var telescopePower: Double?
     @Published public private(set) var events: [SkyEvent] = []
@@ -294,7 +299,8 @@ public final class AppModel: ObservableObject {
         let nozzle = s.shipState.position - pose.position + s.ship.attitude.act([-0.034, 0, 0])
         let use = min(1, s.rcsActivity.length + s.rotationActivity.length * 0.6)
         let near = Catalog.body(s.ship.reference).radius / max(1, s.ship.local.position.length)
-        sound.update(SoundLevels(throttle: Float(s.isPaused ? 0 : s.driveThrottle), thrusters: Float(s.isPaused ? 0 : use), proximity: Float(pow(near, 2)), heat: Float(s.radiatorLoad), servo: s.systems.thermal.isMoving && !s.isPaused ? 1 : 0),
+        let air = Soundscape.air(pressure: s.isPaused ? 0 : s.readings.dynamicPressure, heating: s.isPaused ? 0 : s.readings.heating)
+        sound.update(SoundLevels(throttle: Float(s.isPaused ? 0 : s.driveThrottle), thrusters: Float(s.isPaused ? 0 : use), proximity: Float(pow(near, 2)), heat: Float(s.radiatorLoad), servo: s.systems.thermal.isMoving && !s.isPaused ? 1 : 0, wind: air.wind, entry: air.entry),
                      engineDirection: local(nozzle.normalizedOrZero), engineDistance: nozzle.length * 1000, thrusterDirection: local(s.ship.forward))
     }
 
@@ -428,7 +434,19 @@ public final class AppModel: ObservableObject {
         case .shotHit(let id): return "Hit on \(name(id))"
         case .shotMissed(let id): return "Missed \(name(id))"
         case .trackLost: return "Contact lost"
-        case .trackAcquired, .shotFired: return nil
+        case .trackAcquired, .shotFired, .touchdown: return nil
+        case .gearMoving(let down): return down ? "Landing gear coming down" : "Landing gear folding"
+        case .gearDamaged: return "Hard landing. The gear is damaged."
+        case .landed(let id): return "Landed on \(id.name)"
+        case .liftOff(let id): return "Lifting off from \(id.name)"
+        case .hardContact: return "Too fast. The lift engines caught the ship."
+        case .deckFloor(let id): return "This is as deep as the hull goes in \(id.name)"
+        case .enteredAtmosphere(let id): return "Entering the air of \(id.name)"
+        case .leftAtmosphere: return "Out of the air"
+        case .airframeStress: return "Too fast for this air. Slow down."
+        case .assistEngaged(let name): return name
+        case .assistEnded: return "Manual flight"
+        case .orbitReached(let id): return "In orbit around \(id.name)"
         }
     }
 
@@ -462,6 +480,14 @@ public final class AppModel: ObservableObject {
         case .faceContact: setHold(.contact)
         case .fire: fireBest()
         case .takeAdvice: takeAdvice()
+        case .toggleGear: if order(.gear(down: !simulation.surface.gearDown)) { sound.play(.click) }
+        case .hover:
+            var on = false
+            if case .hover = simulation.surface.assist { on = true }
+            if order(.hover(!on)) { sound.play(.click) }
+        case .land: if order(.land(nil)) { sound.play(.click) }
+        case .takeOff: if order(.takeOff) { sound.play(.click) }
+        case .ascend: if order(.ascend) { sound.play(.click) }
         }
         refresh()
     }
@@ -528,6 +554,23 @@ public final class AppModel: ObservableObject {
     }
     func setRules(_ rules: FlightRules) { order(.rules(rules)) }
     /// Puts the ship in orbit anywhere, for exploring without the trip.
+    /// Hovers over a named place.
+    func visit(_ p: Landmark) {
+        let high = min(max(p.size * 0.08, 2.5), 12) * (Catalog.body(p.body).radius < 300 ? 0.4 : 1)
+        guard order(.placeOver(p.body, SurfacePoint(p), height: high)) else { return }
+        flightCamera = .flight(.surface)
+        show("Over \(p.name), \(p.body.name)")
+        refresh()
+    }
+    /// Drops the ship onto the orbit of the ice in Saturn's B ring, just above the lumps.
+    func visitRings() {
+        guard order(.placeInRings(.saturn)) else { return }
+        flightCamera = .flight(.chase)
+        show("Among the ice of Saturn's rings")
+        refresh()
+    }
+    func land(at p: Landmark) { if order(.land(SurfacePoint(p))) { sound.play(.click); show("Landing at \(p.name)") } }
+
     func visit(_ id: BodyID) {
         let r = Catalog.body(id).radius
         order(.place(id, altitude: id == .sol ? r * 12 : max(r * 1.4, 30)))

@@ -10,11 +10,11 @@ enum SkyEffects {
     static func shade(_ s: inout SphereInstance, _ id: BodyID, in sky: EphemerisSnapshot) {
         let body = Catalog.body(id), sun = sky[id].position.length
         guard sun > 0 else { return }
-        s.disc = SIMD4(Float(asin(min(1, Catalog.body(.sol).radius / sun))), Float(body.radius / sun), 0, 0)
+        s.disc = SIMD4(Float(asin(min(1, Catalog.body(.sol).radius / sun))), Float(body.figure.equatorial / sun), 0, 0)
         let found = Eclipse.occluders(on: id, in: sky)
         guard !found.isEmpty else { return }
         var list = [SIMD4<Float>](repeating: .zero, count: 4)
-        for (i, o) in found.enumerated() { list[i] = SIMD4((o.offset / body.radius).float, Float(o.radius / body.radius)) }
+        for (i, o) in found.enumerated() { list[i] = SIMD4((o.offset / body.figure.equatorial).float, Float(o.radius / body.figure.equatorial)) }
         s.occluders = (list[0], list[1], list[2], list[3])
         s.disc.z = Float(found.count)
         s.disc.w = found[0].id == .earth ? 1 : 0

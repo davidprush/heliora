@@ -16,6 +16,12 @@ struct FrameUniforms {
     /// Working share of each radiator panel, port then starboard. The last value of the first row is how far they are out,
     /// and the last value of the second row is the share of sunlight that reaches the ship.
     var panelsPort = SIMD4<Float>(1, 1, 1, 1), panelsStarboard = SIMD4<Float>(1, 1, 1, 1)
+    /// Direction of the ship through the air and the entry heat, or -1 when the camera is among the ice of the rings.
+    var flow = SIMD4<Float>.zero
+    /// Colour of sunlight at the ship, and light from the sky around it.
+    var shipSun = SIMD4<Float>(1, 0.965, 0.91, 0), shipSky = SIMD4<Float>.zero
+    /// Eye adaptation: strength, least, most, and the share of the way taken in this frame.
+    var adapt = SIMD4<Float>(0, 1, 1, 1)
 }
 
 struct SphereInstance {
@@ -28,6 +34,8 @@ struct SphereInstance {
     /// The Sun's angular radius, body radius over Sun distance, how many bodies are in the way, and light bent through the first one's air.
     var disc = SIMD4<Float>(0.004_65, 0, 0, 0)
     var occluders = (SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero)
+    /// Where this body's landforms start in the shared list, how many it has, its radius in km, and how much its poles are flattened.
+    var ground = SIMD4<Float>.zero
 }
 
 struct SpriteInstance { var position: SIMD4<Float>; var color: SIMD4<Float> }

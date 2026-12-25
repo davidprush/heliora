@@ -49,6 +49,20 @@ public enum ShipCommand: Codable, Hashable, Sendable {
     case placeAtPoint(LagrangeID)
     /// Sets the clock. The ship keeps its orbit around the body it is at.
     case jump(SimulationTime)
+    case gear(down: Bool)
+    /// Holds the present height on the lift engines, or hands the ship back to the pilot.
+    case hover(Bool)
+    /// Lands near a point, or ahead of the ship when there is none.
+    case land(SurfacePoint?)
+    case takeOff
+    /// Climbs from the ground or the air to a low round orbit.
+    case ascend
+    /// Puts the ship in a hover over a place, at a height in km over the ground.
+    case placeOver(BodyID, SurfacePoint, height: Double)
+    /// Puts the ship on its gear, facing a compass heading in degrees.
+    case placeOnGround(BodyID, SurfacePoint, heading: Double)
+    /// Puts the ship on a round orbit inside a planet's bright rings.
+    case placeInRings(BodyID)
 }
 
 public enum CommandSource: String, Codable, CaseIterable, Sendable { case player, keyboard, controller, crew, autopilot, assistant, extensions }

@@ -40,7 +40,7 @@ public enum Eclipse {
     public static func occluders(on id: BodyID, in sky: EphemerisSnapshot, limit: Int = 4) -> [Occluder] {
         let body = Catalog.body(id), here = sky[id].position, d = here.length
         guard id != .sol, d > 0 else { return [] }
-        let toSun = -here / d, sunRadius = Catalog.body(.sol).radius, reach = body.radius * (body.ring?.outer ?? 1.05)
+        let toSun = -here / d, sunRadius = Catalog.body(.sol).radius, reach = body.radius * (body.ring.map { $0.kind == .dust ? 1.05 : $0.outer } ?? 1.05)
         var found: [Occluder] = []
         for other in Catalog.family(of: id) where other.id != id && other.id != .sol {
             let offset = sky[other.id].position - here, along = offset.dot(toSun)

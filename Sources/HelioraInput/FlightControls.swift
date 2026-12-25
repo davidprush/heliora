@@ -4,6 +4,7 @@ import HelioraCore
 /// Things a key or button does once per press.
 public enum ControlAction: String, CaseIterable, Codable, Hashable, Sendable {
     case toggleSAS, nextTarget, previousTarget, warpUp, warpDown, cutThrottle, fullThrottle, cycleCamera, pause, executeNode, beginTransfer
+    case toggleGear, hover, land, takeOff, ascend
     case prograde, retrograde, normal, antinormal, radialOut, radialIn, faceTarget
     case toggleRadiators, toggleRadar, nextContact, faceContact, fire, takeAdvice
 }
@@ -22,7 +23,8 @@ public struct KeyMap: Codable, Hashable, Sendable {
     public var pressed: [UInt16: ControlAction] = [
         49: .toggleSAS, 48: .nextTarget, 47: .warpUp, 43: .warpDown, 7: .cutThrottle, 6: .fullThrottle, 8: .cycleCamera, 35: .pause, 45: .executeNode, 17: .beginTransfer,
         18: .prograde, 19: .retrograde, 20: .normal, 21: .antinormal, 23: .radialOut, 22: .radialIn, 26: .faceTarget,
-        15: .toggleRadiators, 5: .toggleRadar, 9: .nextContact, 11: .faceContact, 3: .fire, 4: .takeAdvice
+        15: .toggleRadiators, 5: .toggleRadar, 9: .nextContact, 11: .faceContact, 3: .fire, 4: .takeAdvice,
+        16: .toggleGear, 46: .hover, 28: .land, 25: .takeOff, 29: .ascend
     ]
     public init() {}
 }

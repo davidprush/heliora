@@ -2,9 +2,12 @@
 
 A native Solar System flight simulator for Apple Silicon Macs, set in the year 2549 and written in Swift, SwiftUI and Metal.
 
-![Flight Deck with the telescope on Saturn](docs/screenshots/sim1-01-flight-deck-telescope.png)
+![ISV Meridian landed on Mars](docs/screenshots/sim2/sim2-03-surface-hud-mars.png)
 
 - **Fly ISV Meridian.** Six degrees of freedom, real gravity, a fusion torch with a 1,497 km/s budget, and radiators that glow as they load up.
+- **Land.** Stand on the Moon, Mars, Earth or any world with solid ground. Heights for those three come from NASA and NOAA surveys, and 74 landmarks are a click away.
+- **Fly through air.** Skies change colour with height and Sun, clouds have depth, and a fast entry wraps the ship in glowing gas.
+- **Drift among the rings.** Saturn's bands sit at their real distances. Fly in and they break up into tumbling ice.
 - **Go anywhere.** Sol, eight planets, Pluto, Ceres, Vesta, 21 moons and three periodic comets, at true size and true distance. Seven Lagrange points are marked. The torch reaches Mars in about two weeks of simulated time.
 - **Watch an eclipse.** Shadows fall where the geometry puts them: a copper-red Moon, the Moon's shadow on Earth, Io's dot on Jupiter.
 - **Look closer.** A one-metre telescope shows the target live, with its light time, apparent width and phase angle.
@@ -18,6 +21,16 @@ A native Solar System flight simulator for Apple Silicon Macs, set in the year 2
 - **Keyboard, mouse or controller.** Xbox, PlayStation and MFi controllers connect while you fly.
 - **Private.** No accounts, no network access and no analytics.
 
+| Entry over Earth | Among Saturn's ring ice |
+| --- | --- |
+| ![Entry glow over Earth](docs/screenshots/sim2/sim2-23-entry-earth.png) | ![Ice in Saturn's B ring](docs/screenshots/sim2/sim2-25-rings.png) |
+| **Above the clouds** | **Jupiter's rings, lit from behind** |
+| ![Flying over clouds](docs/screenshots/sim2/sim2-27-earth-clouds.png) | ![Jupiter's faint rings](docs/screenshots/sim2/sim2-22-jupiter-rings-backlit.png) |
+| **Landed at Tranquility Base** | **Over the Himalayas** |
+| ![Landed on the Moon](docs/screenshots/sim2/sim2-01-surface-hud-moon.png) | ![Mount Everest in the distance](docs/screenshots/sim2/sim2-04-surface-hud-himalaya-light.png) |
+
+From Sim Phase 1:
+
 | Lunar eclipse | Aurora over the Arctic |
 | --- | --- |
 | ![The Moon in the Earth's shadow](docs/screenshots/sim1-02-flight-deck-lunar-eclipse.png) | ![Aurora curtains over the Arctic](docs/screenshots/sim1-28-sky-aurora-limb.png) |
@@ -28,7 +41,7 @@ A native Solar System flight simulator for Apple Silicon Macs, set in the year 2
 | **Catalog** | **Events** |
 | ![Catalog with live distances](docs/screenshots/sim1-08-solar-atlas-catalog.png) | ![Predicted events in light mode](docs/screenshots/sim1-11-solar-atlas-events-light.png) |
 
-Every picture is in [docs/screenshots](docs/screenshots). Those that start with `sim1-` show this version.
+Every picture is in [docs/screenshots](docs/screenshots). Those in [sim2](docs/screenshots/sim2) show this version.
 
 ## Install
 
@@ -51,9 +64,12 @@ Requires macOS 15 or later on Apple Silicon.
 | Telescope power | Scroll on its picture, or `−` and `+` beside it | |
 | Execute burn | `N` | X |
 | Torch to the target | `T` | |
+| Gear, hover, land | `Y`, `M`, `8` | |
 | Pause | `P` | Menu |
 
 New to it? Press `Tab` until the target is the one you want, then `T`. The autopilot does the rest.
+
+To land, open the **Surface** tab on the Flight Deck, pick a place, press **Go there**, then **Land here**. **Climb to orbit** takes you back up. For Saturn's ring ice, choose Saturn there and press **Fly among the ring ice**.
 
 To see an eclipse, open Solar Atlas, choose **Events** and press **Watch**.
 
@@ -90,11 +106,11 @@ swift test -j 4
 scripts/build_dmg.sh
 ```
 
-The script writes `dist/Heliora-sim-phase-1.dmg` with its checksums.
+The script writes `dist/Heliora-1.2.0.dmg` with its checksums.
 
 | Command | Result |
 | --- | --- |
-| `HelioraApp --capture-screenshots <folder>` | The numbered, `m1-` and `sim1-` screenshots, 2560×1600. Add `--only sim1-` for one set |
+| `HelioraApp --capture-screenshots <folder>` | The numbered, `m1-`, `sim1-` and `sim2-` screenshots, 2560×1600. Add `--only sim2-` for one set |
 | `HelioraApp --benchmark-metal` | Frame times off screen at 2560×1600 |
 | `HelioraApp --verify-recording <file>` | Replays a recorded flight and checks that it ends in the same state |
 | `HelioraApp --self-check` | Opens every page live for a few seconds and reports what it drew |
@@ -120,8 +136,12 @@ Planets follow the Jet Propulsion Laboratory's approximate elements, which are v
 Some things are simplified or invented:
 
 - Moons follow average orbits. Where they stand on a given day in 2549 is illustrative.
-- The ship feels its main body and the pull of every other body as points of mass. Flattened planets, sunlight pressure and air drag are not modelled yet.
+- The ship feels its main body and the pull of every other body as points of mass. The pull of flattened planets and sunlight pressure are not modelled yet.
 - Ceres, Vesta and the comets follow fixed orbits from today's elements. Real comets are nudged by planets and by their own jets, so their places and the event dates in 2549 are illustrative.
+- Heights of Earth, Mars and the Moon are measured, with a point every few kilometres. Finer ground, and all ground on other worlds, is made up to fit each world. Details are in [docs/LANDMARKS.md](docs/LANDMARKS.md).
+- Drag and entry heating follow standard engineering formulas. In Free Flight the ship is never damaged.
+- The ring ice stands farther apart than the real thing, so that a ship can fly in it. Jupiter's rings are shown brighter than an eye would see.
+- The giants have no ground. The ship floats near their cloud tops.
 - Lagrange points use the circular restricted three-body model.
 - Light in an eclipse follows the real angular sizes of the Sun and the body in front. The copper glow on the Moon is brighter than an eye would see.
 - Auroras on the giant planets shine mostly in ultraviolet and infrared. Here they are shown in soft visible colours.
@@ -137,7 +157,7 @@ MLX positions the asteroid belt and the beacons on the GPU. Heliora checks it ag
 
 ## Next
 
-[The roadmap](docs/ROADMAP-2.0.0.md) puts the simulator first. Sim Phase 2 brings burn handles in 3D, porkchop plots, gravity assists, J2 gravity, docking and probes. Combat, the Dyson foundry and two-player flight are parked as a long-term option.
+[The roadmap](docs/ROADMAP-2.0.0.md) puts the simulator first. Sim Phase 3 brings burn handles in 3D, porkchop plots, gravity assists, J2 gravity, docking and probes. Combat, the Dyson foundry and two-player flight are parked as a long-term option.
 
 ## License
 

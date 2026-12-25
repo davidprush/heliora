@@ -28,6 +28,7 @@ struct Capture {
         try page("06-settings-light", dark: false) { m in m.tab = .settings; m.settings.appearance = .light }
         try milestonePages()
         try simulatorPages()
+        try surfacePages()
         guard extras else { return }
         try page("07-solar-atlas") { m in m.tab = .atlas; m.selected = .saturn }
         try page("08-ship-engineering") { m in m.tab = .engineering; Capture.stageFlight(m) }
@@ -51,6 +52,46 @@ struct Capture {
         }
         try page("m1-06-solar-orrery-light", dark: false) { m in m.tab = .orrery; m.selected = .mars; Capture.stageContacts(m) }
         try page("m1-07-settings-dark") { m in m.tab = .settings; m.settings.appearance = .dark; Capture.stageContacts(m) }
+    }
+
+    /// Sim Phase 2 pictures: landings, skies, clouds, entry and rings, with and without the interface.
+    private func surfacePages() throws {
+        func surface(_ name: String, _ shot: String, dark: Bool = true) throws {
+            guard let s = SurfaceScenes.shots.first(where: { $0.name == shot }) else { return }
+            try page(name, dark: dark) { m in
+                m.settings.appearance = dark ? .dark : .light
+                m.tab = .flight; m.showsSurface = true; SurfaceScenes.stage(m.simulation, s); m.flightCamera = s.rig; m.sync()
+            }
+        }
+        try surface("sim2-01-surface-hud-moon", "moon-tranquillity"); try surface("sim2-02-surface-hud-moon-light", "moon-tranquillity", dark: false)
+        try surface("sim2-03-surface-hud-mars", "mars-landed"); try surface("sim2-04-surface-hud-himalaya-light", "earth-himalaya", dark: false)
+        try surface("sim2-05-surface-hud-titan", "titan-kraken"); try surface("sim2-06-surface-hud-europa", "europa-landed")
+        try page("sim2-07-flight-deck-entry") { m in
+            m.tab = .flight; m.showsSurface = true; m.simulation.place(at: .earth, altitude: 63); for _ in 0..<4 { m.simulation.advance(by: 1.0 / 60) }
+            m.flightCamera = SurfaceScenes.flights[0].2; m.sync()
+        }
+        try page("sim2-08-flight-deck-ring-ice") { m in
+            m.tab = .flight; m.showsSurface = true; m.simulation.issue(.placeInRings(.saturn)); for _ in 0..<4 { m.simulation.advance(by: 1.0 / 60) }
+            m.flightCamera = SurfaceScenes.flights[2].2; m.sync()
+        }
+
+        // Whole-frame views from the same renderer, without the interface.
+        let ground = ["earth-clouds", "earth-canyon", "earth-himalaya", "earth-sunset", "earth-night", "mars-sunset", "jupiter-deck", "saturn-deck", "neptune-deck", "venus", "moon-tycho", "europa-landed", "enceladus"], size = SIMD2<Float>(2560, 1600)
+        var o = RenderOptions()
+        o.atmosphereSteps = 16
+        let b = SceneBuilder(), start = SimulationTime.campaignStart, sky = Dictionary(uniqueKeysWithValues: Headless.skyScenes(b, size: size, options: o))
+        var list: [(String, () -> RenderScene)] = [
+            ("saturn-far", { b.closeUp(.saturn, at: start, phase: 38, tilt: 20, fill: 0.84, size: size, options: o, clock: 40) }), ("saturn-backlit", { sky["sky-saturn-backlit"]!(0) }),
+            ("jupiter-rings-backlit", { sky["sky-jupiter-rings"]!(0) })
+        ]
+        list += SurfaceScenes.flights.map { f in (String(f.0.dropFirst(7)), { b.flight(f.1(), rig: f.2, size: size, options: o, clock: 40) }) }
+        list += ground.map { n in (n, { let s = SurfaceScenes.shots.first { $0.name == n }!; return b.flight(SurfaceScenes.simulation(s), rig: s.rig, size: size, options: o, clock: 40) }) }
+        guard list.indices.contains(where: { wanted("sim2-\(20 + $0)-" + list[$0].0) }) else { return }
+        let renderer = try Renderer()
+        for (i, (n, scene)) in list.enumerated() where wanted("sim2-\(20 + i)-" + n) {
+            try Headless.writePNG(try renderer.image(scene(), width: 2560, height: 1600), to: folder.appendingPathComponent("sim2-\(20 + i)-\(n).png"))
+            print("wrote sim2-\(20 + i)-\(n).png")
+        }
     }
 
     /// Sim Phase 1 pictures: Free Flight at real moments found by the event finder.

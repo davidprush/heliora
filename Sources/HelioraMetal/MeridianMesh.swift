@@ -68,6 +68,33 @@ enum MeridianMesh {
         }
     }
 
+    /// Three legs. They swing down from the belly and lock with their pads under the hull.
+    static func gear(extension out: Float) -> [HullVertex] {
+        var b = Builder()
+        for (hinge, foot, sense) in [(P(13.6, 0, -1.3), P(16, 0, -5.6), Float(1)), (P(-13.4, 7.4, -1.2), P(-15, 8.6, -5.6), Float(-1)), (P(-13.4, -7.4, -1.2), P(-15, -8.6, -5.6), Float(-1))] {
+            var leg = Builder()
+            func beam(_ a: P, _ c: P, _ r: Float, _ m: Material) {
+                let d = simd_normalize(c - a), u = simd_normalize(simd_cross(d, abs(d.y) < 0.9 ? P(0, 1, 0) : P(1, 0, 0))), v = simd_cross(d, u)
+                func ring(_ p: P) -> [P] { (0..<8).map { let t = Float($0) * .pi / 4 + .pi / 8; return p + (u * cos(t) + v * sin(t)) * r } }
+                leg.prism(ring(a), ring(c), m, mirrored: false)
+            }
+            let knee = hinge + (foot - hinge) * 0.52, ankle = foot + P(0, 0, 0.42)
+            beam(hinge, knee, 0.46, .armour); beam(knee - (foot - hinge) * 0.06, ankle, 0.27, .nozzle); beam(knee, knee + (foot - hinge) * 0.05, 0.56, .carbon)
+            beam(hinge + P(-3.4 * sense, 0, 0.1), knee, 0.17, .carbon)
+            for s: Float in [-1, 1] { beam(hinge + P(0.2, 1.1 * s, 0), knee + P(0, 0.35 * s, 0), 0.10, .trim) }
+            beam(foot + P(0, 0, 0.06), foot + P(0, 0, 0.30), 1.15, .carbon); beam(foot, foot + P(0, 0, 0.08), 1.32, .trim); beam(foot + P(0, 0, 0.28), foot + P(0, 0, 0.62), 0.48, .armour)
+            let a = (1 - out) * 1.45 * sense, c = cos(a), s = sin(a)
+            func turn(_ x: Float, _ z: Float) -> (Float, Float) { (c * x - s * z, s * x + c * z) }
+            b.vertices += leg.vertices.map { v in
+                var v = v
+                let p = turn(v.x - hinge.x, v.z - hinge.z), n = turn(v.nx, v.nz)
+                v.x = hinge.x + p.0; v.z = hinge.z + p.1; v.nx = n.0; v.nz = n.1
+                return v
+            }
+        }
+        return b.vertices
+    }
+
     static func build() -> [HullVertex] {
         var b = Builder()
         // Cross sections: x, deck half-width and height, shoulder, chine, belly.

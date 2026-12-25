@@ -122,7 +122,8 @@ struct FlightStrip: View {
         HStack(spacing: 10) {
             Navball(t: t).frame(width: 74, height: 74)
             VStack(spacing: 3) {
-                Row("Speed", Readout.speed(t.speed)); Row("Altitude", Readout.distance(t.altitude)); Row("Δv", Readout.speed(t.deltaV)); Row("Fuel", "\(Int((t.propellant * 100).rounded()))%")
+                let low = t.readings.regime != .space
+                Row("Speed", Readout.speed(low ? t.readings.groundSpeed / 1000 : t.speed)); Row(low ? "Height" : "Altitude", low ? Readout.height(max(t.readings.clearance, 0)) : Readout.distance(t.altitude)); Row("Δv", Readout.speed(t.deltaV)); Row("Fuel", "\(Int((t.propellant * 100).rounded()))%")
             }
         }.hudCard(padding: 10)
     }

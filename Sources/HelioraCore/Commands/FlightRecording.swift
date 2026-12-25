@@ -15,6 +15,8 @@ public struct SimulationSnapshot: Codable, Hashable, Sendable {
     public var isPaused: Bool
     var nodeRemaining: Vec3?
     var warnedHot: Bool
+    /// Missing when the ship is in open space, so older recordings keep their fingerprints.
+    public var surface: SurfaceState?
 
     /// A short fingerprint of the whole state. Two runs that agree to the last bit give the same one.
     public var digest: String {
