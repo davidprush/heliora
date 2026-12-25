@@ -1,0 +1,144 @@
+import AppKit
+import Foundation
+import HelioraCore
+import HelioraMetal
+import HelioraUI
+import ImageIO
+import UniformTypeIdentifiers
+
+/// Command-line work without a window. It always uses the CPU solver.
+enum Headless {
+    static func value(after flag: String) -> String? {
+        let a = CommandLine.arguments
+        guard let i = a.firstIndex(of: flag), i + 1 < a.count, !a[i + 1].hasPrefix("--") else { return nil }
+        return a[i + 1]
+    }
+
+    static func writePNG(_ image: CGImage, to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard let d = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { throw RendererError.render("cannot write \(url.lastPathComponent)") }
+        CGImageDestinationAddImage(d, image, [kCGImagePropertyDPIWidth: 144, kCGImagePropertyDPIHeight: 144] as CFDictionary)
+        guard CGImageDestinationFinalize(d) else { throw RendererError.render("cannot write \(url.lastPathComponent)") }
+    }
+
+    /// Plain Metal scenes, without the interface around them.
+    static func renderScenes(to folder: URL, only: String?) throws {
+        let renderer = try Renderer(), builder = SceneBuilder(), size = SIMD2<Float>(2560, 1600)
+        var options = RenderOptions()
+        options.atmosphereSteps = 16
+        func save(_ name: String, _ scene: @autoclosure () -> RenderScene) throws {
+            if let only, !name.contains(only) { return }
+            try writePNG(try renderer.image(scene(), width: 2560, height: 1600), to: folder.appendingPathComponent(name + ".png"))
+            print("wrote \(name).png")
+        }
+        let sim = Simulation()
+        try save("orrery", builder.orrery(sim, rig: .orrery, focus: .sol, size: size, options: options, clock: 40))
+        try save("flight", builder.flight(sim, rig: .flight(.chase), size: size, options: options, clock: 40))
+        try save("earth", builder.portrait(.earth, size: size, options: options, clock: 40, longitude: -88, latitude: 14, sun: [-0.86, 0.36, -0.42], fill: 0.80, sky: true))
+        try save("ship", builder.shipPortrait(size: size, options: options, clock: 3, yaw: 0.75, pitch: 0.5, distance: 150, throttle: 1, heat: 0.5))
+        for (name, scene) in skyScenes(builder, size: size, options: options) { try save(name, scene(0)) }
+        let scope = Simulation()
+        for id in [BodyID.saturn, .jupiter, .moon, .pluto] {
+            let power = Telescope.fitting(arcseconds: SceneBuilder.telescopeWidth(id, from: scope.shipState.position, in: scope.ephemeris))
+            try save("scope-" + id.rawValue, builder.telescope(scope, target: id, power: power, size: size, options: options, clock: 40))
+        }
+        for id in BodyID.allCases { try save("body-" + id.rawValue, builder.portrait(id, size: size, options: options, clock: 40, longitude: id == .moon || id == .pluto ? 180 : id == .jupiter ? 126 : id == .mars ? -70 : 20, sun: [-0.62, 0.32, 0.72])) }
+    }
+
+    /// The views added in Sim Phase 1, each at the moment that shows it.
+    static func skyScenes(_ builder: SceneBuilder, size: SIMD2<Float>, options: RenderOptions) -> [(String, (Double) -> RenderScene)] {
+        let start = SimulationTime.campaignStart
+        let lunar = SkyEvents.eclipse(on: .moon, by: .earth, after: start)?.time ?? start, solar = SkyEvents.eclipse(on: .earth, by: .moon, after: start)?.time ?? start, io = SkyEvents.eclipse(on: .jupiter, by: .io, after: start)?.time ?? start
+        let halley = SkyEvents.perihelion(of: .halley, after: start)?.time ?? start
+        return [
+            ("sky-lunar-eclipse", { builder.closeUp(.moon, at: lunar + 2400, phase: 8, size: size, options: options, clock: 40 + $0) }),
+            ("sky-solar-eclipse", { builder.closeUp(.earth, at: solar, phase: 25, tilt: 8, fill: 0.8, size: size, options: options, clock: 40 + $0) }),
+            ("sky-io-shadow", { builder.closeUp(.jupiter, at: io, phase: 18, fill: 0.8, size: size, options: options, clock: 40 + $0) }),
+            ("sky-saturn", { builder.closeUp(.saturn, at: start, phase: 48, tilt: 12, fill: 0.9, size: size, options: options, clock: 40 + $0) }),
+            ("sky-saturn-backlit", { builder.closeUp(.saturn, at: start, phase: 158, tilt: 14, fill: 0.9, size: size, options: options, clock: 40 + $0) }),
+            ("sky-enceladus", { builder.closeUp(.enceladus, at: start, phase: 146, tilt: -6, fill: 0.42, size: size, options: options, clock: 40 + $0) }),
+            ("sky-europa", { builder.closeUp(.europa, at: start, phase: 140, tilt: -8, fill: 0.74, size: size, options: options, clock: 40 + $0) }),
+            ("sky-aurora-earth", { builder.closeUp(.earth, at: start + 190 * 86400, phase: 150, tilt: 38, fill: 0.8, size: size, options: options, clock: 40 + $0) }),
+            ("sky-aurora-limb", { builder.closeUp(.earth, at: start + 190 * 86400, phase: 165, tilt: 62, distance: 7900, aim: Vec3(0, 0, 0), size: size, options: options, clock: 40 + $0, fieldOfView: 62) }),
+            ("sky-aurora-jupiter", { builder.closeUp(.jupiter, at: start, phase: 125, tilt: 32, fill: 0.8, size: size, options: options, clock: 40 + $0) }),
+            ("sky-aurora-saturn", { builder.closeUp(.saturn, at: start, phase: 130, tilt: 30, fill: 1.5, size: size, options: options, clock: 40 + $0) }),
+            ("sky-aurora-uranus", { builder.closeUp(.uranus, at: start, phase: 120, tilt: 10, fill: 0.8, size: size, options: options, clock: 40 + $0) }),
+            ("sky-comet", { builder.closeUp(.halley, at: halley + 18 * 86400, phase: 100, tilt: 50, distance: 7.0e7, aim: Vec3.zero + CometTails(.halley, in: EphemerisSnapshot(time: halley + 18 * 86400)).ion * 0.42, size: size, options: options, clock: 40 + $0, fieldOfView: 34) }),
+            ("sky-comet-near", { builder.closeUp(.halley, at: halley + 18 * 86400, phase: 60, tilt: 20, distance: 2.5e6, size: size, options: options, clock: 40 + $0, fieldOfView: 40) }),
+            ("sky-comet-nucleus", { builder.closeUp(.halley, at: halley + 18 * 86400, phase: 60, tilt: 10, fill: 0.5, size: size, options: options, clock: 40 + $0) })
+        ]
+    }
+
+    /// The app icon, 1024 pixels: the ship climbing past the Earth's limb.
+    static func renderIcon(to url: URL) throws {
+        let renderer = try Renderer(), builder = SceneBuilder(), size = SIMD2<Float>(1648, 1648)
+        var o = RenderOptions()
+        o.atmosphereSteps = 24; o.bloom = 0.5
+        let planet = try renderer.image(builder.portrait(.earth, size: size, options: o, clock: 40, longitude: -92, latitude: 8, sun: [-0.80, 0.52, -0.12], fill: 1.22, shift: [0.30, -0.62], sky: true), width: 1648, height: 1648)
+        let ship = try renderer.image(builder.shipPortrait(size: size, options: o, clock: 3, yaw: -0.62, pitch: 0.52, distance: 132, throttle: 0.9, heat: 0.3), width: 1648, height: 1648, transparent: true)
+        guard let c = CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw RendererError.render("no icon canvas") }
+        c.interpolationQuality = .high
+        let box = CGRect(x: 100, y: 100, width: 824, height: 824), shape = CGPath(roundedRect: box, cornerWidth: 185, cornerHeight: 185, transform: nil)
+        c.saveGState()
+        c.setShadow(offset: CGSize(width: 0, height: -10), blur: 24, color: CGColor(gray: 0, alpha: 0.45))
+        c.addPath(shape); c.setFillColor(CGColor(red: 0.01, green: 0.02, blue: 0.05, alpha: 1)); c.fillPath()
+        c.restoreGState()
+        c.addPath(shape); c.clip()
+        c.draw(planet, in: box)
+        c.saveGState()
+        c.translateBy(x: 520, y: 540); c.rotate(by: 0.60)
+        c.draw(ship, in: CGRect(x: -400, y: -400, width: 800, height: 800))
+        c.restoreGState()
+        c.addPath(CGPath(roundedRect: box.insetBy(dx: 2, dy: 2), cornerWidth: 183, cornerHeight: 183, transform: nil))
+        c.setStrokeColor(CGColor(red: 0.6, green: 0.8, blue: 1, alpha: 0.35)); c.setLineWidth(4); c.strokePath()
+        guard let image = c.makeImage() else { throw RendererError.render("no icon") }
+        try writePNG(image, to: url)
+        print("wrote \(url.lastPathComponent)")
+    }
+
+    /// Replays a recorded flight and checks that it ends in exactly the same state.
+    static func verifyRecording(_ url: URL) throws {
+        let recording = try JSONDecoder().decode(FlightRecording.self, from: Data(contentsOf: url))
+        print("\(recording.frames.count) frames, \(recording.commands.count) commands")
+        guard recording.verify() else { throw RendererError.render("The replay ended in a different state") }
+        print("Replay matches: \(recording.finalDigest ?? "")")
+    }
+
+    /// Times whole frames on the GPU: finished pictures, one after another, with nothing shown on screen.
+    static func benchmark(frames: Int) throws {
+        let renderer = try Renderer(), builder = SceneBuilder(), size = SIMD2<Float>(2560, 1600)
+        var options = GraphicsSettings().options(showOrbits: true, showTrajectory: true, showMarkers: true)
+        options.samples = 4
+        print("Heliora Metal benchmark · \(renderer.device.name) · 2560x1600 · \(frames) frames a scene · 4x MSAA · CPU solver")
+        let sim = Simulation()
+        func run(_ name: String, _ scene: @escaping (Int) -> RenderScene) throws { print(try renderer.benchmark(name: name, width: 2560, height: 1600, frames: frames, warmup: 30, scene: scene).line) }
+        try run("Flight, low Earth orbit") { i in sim.step(realSeconds: 1 / 60); var rig = CameraRig.flight(.chase); rig.yaw += Double(i) * 0.004; return builder.flight(sim, rig: rig, size: size, options: options, clock: Double(i) / 60) }
+        try run("Solar Orrery") { i in var rig = CameraRig.orrery; rig.yaw += Double(i) * 0.002; return builder.orrery(sim, rig: rig, focus: .sol, size: size, options: options, clock: Double(i) / 60) }
+        // The same views with full systems: folded and moving radiators, damage, radar and a dozen tracks.
+        let game = Simulation()
+        game.issue(.newFlight(.fullSystems)); game.issue(.radar(true)); game.issue(.lidar(true)); game.issue(.launchDrone)
+        for _ in 0..<1500 { game.step(realSeconds: 1 / 60) }
+        game.issue(.track(game.systems.tracks.first?.id)); game.issue(.damageDrill); game.issue(.throttle(0.6))
+        try run("Flight, full systems") { i in if i % 240 == 0 { game.issue(.radiators(i % 480 == 0 ? 0 : 1)) }; game.step(realSeconds: 1 / 60); var rig = CameraRig.flight(.chase); rig.yaw += Double(i) * 0.004; return builder.flight(game, rig: rig, size: size, options: options, clock: Double(i) / 60) }
+        try run("Solar Orrery with contacts") { i in game.step(realSeconds: 1 / 60); var rig = CameraRig.orrery; rig.yaw += Double(i) * 0.002; return builder.orrery(game, rig: rig, focus: .sol, size: size, options: options, clock: Double(i) / 60) }
+        try run("Earth, full screen") { i in builder.portrait(.earth, size: size, options: options, clock: Double(i) / 60, longitude: Double(i) * 0.1, sun: [-0.62, 0.32, 0.72], fill: 0.9, sky: true) }
+        try run("Saturn and its rings") { i in builder.portrait(.saturn, size: size, options: options, clock: Double(i) / 60, longitude: Double(i) * 0.1, latitude: 18, sun: [-0.62, 0.32, 0.72], fill: 0.95, sky: true) }
+        // Sim Phase 1.
+        let sky = Dictionary(uniqueKeysWithValues: skyScenes(builder, size: size, options: options))
+        for (name, key) in [("Lunar eclipse", "sky-lunar-eclipse"), ("Io shadow on Jupiter", "sky-io-shadow"), ("Saturn, backlit rings", "sky-saturn-backlit"), ("Enceladus plumes", "sky-enceladus"), ("Earth aurora", "sky-aurora-earth"), ("Halley, both tails", "sky-comet"), ("Halley, near the coma", "sky-comet-near")] {
+            try run(name) { i in sky[key]!(Double(i) / 60) }
+        }
+        let scope = SIMD2<Float>(452, 290), saturn = Telescope.fitting(arcseconds: SceneBuilder.telescopeWidth(.saturn, from: sim.shipState.position, in: sim.ephemeris))
+        try run("Telescope, full screen") { i in builder.telescope(sim, target: .saturn, power: saturn, size: size, options: options, clock: Double(i) / 60) }
+        print(try renderer.benchmark(name: "Flight Deck with telescope inset", width: 2560, height: 1600, frames: frames, inset: (SIMD2(452, 290), { i in builder.telescope(sim, target: .saturn, power: saturn, size: scope, options: options, clock: Double(i) / 60) })) { i in
+            sim.step(realSeconds: 1 / 60)
+            var rig = CameraRig.flight(.chase)
+            rig.yaw += Double(i) * 0.004
+            return builder.flight(sim, rig: rig, size: size, options: options, clock: Double(i) / 60)
+        }.line)
+        // The orrery with Halley's tails and the Lagrange points on show.
+        let comet = Simulation()
+        comet.issue(.jump((SkyEvents.perihelion(of: .halley, after: comet.time)?.time ?? comet.time) + -24 * 86400)); comet.step(realSeconds: 1 / 60)
+        try run("Solar Orrery with comet tails") { i in var rig = CameraRig.orrery; rig.distance = 52; rig.yaw += Double(i) * 0.002; return builder.orrery(comet, rig: rig, focus: .sol, size: size, options: options, clock: Double(i) / 60) }
+    }
+}

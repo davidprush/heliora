@@ -1,0 +1,132 @@
+import AppKit
+import HelioraCore
+import HelioraMetal
+import simd
+import SwiftUI
+
+/// The live 3D view with its labels, or a still render when pictures are taken.
+struct SceneView: View {
+    enum Kind { case flight, orrery, planner, telescope }
+    @ObservedObject var model: AppModel
+    let kind: Kind
+
+    var body: some View {
+        GeometryReader { g in
+            if let problem = model.problem {
+                VStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle").font(.largeTitle)
+                    Text("The 3D view could not start").font(.headline)
+                    Text(problem).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }.padding(30).fillFrame(.center).background(.black).environment(\.colorScheme, .dark)
+            } else if let renderer = model.renderer {
+                if model.isStill {
+                    StillView(model: model, renderer: renderer, kind: kind, size: g.size)
+                } else {
+                    MetalViewport(renderer: renderer) { configure($0) }
+                    LabelOverlay(store: kind == .flight ? model.flightLabels : kind == .telescope ? model.telescopeLabels : model.orreryLabels)
+                }
+            }
+        }
+        .background(.black)
+        .clipped()
+        .accessibilityLabel(kind == .flight ? "Flight view" : kind == .telescope ? "Telescope view" : "Solar System view")
+    }
+
+    private func configure(_ v: HelioraMetalView) {
+        v.renderScale = model.settings.graphics.resolutionScale
+        v.preferredFramesPerSecond = model.settings.graphics.frameCap
+        if kind == .telescope {
+            // A small picture that changes slowly needs half the frames.
+            v.preferredFramesPerSecond = min(30, model.settings.graphics.frameCap); v.renderScale = 1; v.isInset = true
+            v.makeScene = { size, _ in model.telescopeScene(size) }
+            v.onZoom = { model.zoomTelescope(1 / $0) }
+            return
+        }
+        v.makeScene = { size, dt in kind == .flight ? model.flightScene(size, dt) : model.orreryScene(size, dt, plan: kind == .planner) }
+        let speed = model.settings.controls.mouseSensitivity
+        switch kind {
+        case .flight:
+            v.onDrag = { model.flightCamera.drag(x: $0 * speed, y: $1 * speed) }
+            v.onZoom = { model.flightCamera.zoom($0, in: 60...4000) }
+            v.onClick = { p in
+                if let c = nearestContact(p, model.flightLabels.labels) { model.selectContact(c) } else if let o = nearest(p, model.flightLabels.labels) { model.pick(o) }
+            }
+        case .telescope: break
+        case .orrery, .planner:
+            v.onDrag = { model.orreryCamera.drag(x: $0 * speed, y: $1 * speed) }
+            v.onZoom = { model.orreryCamera.zoom($0, in: 6...320) }
+            v.onClick = { p in
+                if kind == .orrery, let c = nearestContact(p, model.orreryLabels.labels) { model.selectContact(c); return }
+                guard let o = nearest(p, model.orreryLabels.labels) else { return }
+                if kind == .orrery { model.pick(o) } else if case .body(let id) = o { model.selected = id; model.planner.destination = id; model.solveTransfer() }
+            }
+        }
+    }
+
+    private func nearestContact(_ p: SIMD2<Double>, _ labels: [SceneLabel]) -> UUID? {
+        labels.filter { $0.contact != nil && simd_distance($0.point, p) < 0.022 }.min { simd_distance($0.point, p) < simd_distance($1.point, p) }?.contact
+    }
+    private func nearest(_ p: SIMD2<Double>, _ labels: [SceneLabel]) -> SkyObject? {
+        var best: (SkyObject, Double)?
+        for l in labels {
+            guard let id = l.body.map(SkyObject.body) ?? l.lagrange.map(SkyObject.point) else { continue }
+            let d = simd_distance(l.point, p) - abs(l.offset)
+            if d < 0.03, d < best?.1 ?? .infinity { best = (id, d) }
+        }
+        return best?.0
+    }
+}
+
+private struct StillView: View {
+    let model: AppModel, renderer: Renderer, kind: SceneView.Kind, size: CGSize
+    var body: some View {
+        let pixels = SIMD2<Float>(Float(size.width * 2), Float(size.height * 2))
+        if size.width > 8, let scene = kind == .flight ? model.flightScene(pixels, 0) : kind == .telescope ? model.telescopeScene(pixels) : model.orreryScene(pixels, 0, plan: kind == .planner),
+           let image = try? renderer.image(scene, width: Int(pixels.x), height: Int(pixels.y)) {
+            Image(decorative: image, scale: 2).frame(width: size.width, height: size.height)
+            LabelCanvas(labels: scene.labels)
+        }
+    }
+}
+
+private struct LabelOverlay: View {
+    @ObservedObject var store: LabelStore
+    var body: some View { LabelCanvas(labels: store.labels).allowsHitTesting(false) }
+}
+
+struct LabelCanvas: View {
+    let labels: [SceneLabel]
+    var body: some View {
+        Canvas { context, size in
+            var taken: [CGRect] = []
+            // Important labels are placed first; a label that would cover one is left out.
+            for l in labels.sorted(by: { rank($0) < rank($1) }) where l.point.x > -0.02 && l.point.x < 1.02 && l.point.y > -0.02 && l.point.y < 1.02 {
+                let text = context.resolve(Text(l.text).font(.system(size: l.style == .moon ? 10 : 11.5, weight: l.style == .moon ? .regular : .medium)).foregroundStyle(color(l)))
+                let box = text.measure(in: size), below = l.offset >= 0
+                let y = (l.point.y + l.offset) * size.height + (below ? 3 : -box.height)
+                var rect = CGRect(x: l.point.x * size.width - box.width / 2, y: y, width: box.width, height: box.height), tries = 0
+                func blocked() -> Bool { taken.contains { $0.insetBy(dx: -3, dy: -1).intersects(rect) } }
+                while blocked(), tries < 4, l.style != .moon { rect.origin.y += below ? 7 : -7; tries += 1 }
+                guard !blocked() else { continue }
+                taken.append(rect)
+                var shade = context
+                shade.addFilter(.shadow(color: .black.opacity(0.9), radius: 3))
+                shade.draw(text, in: rect)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+    private func rank(_ l: SceneLabel) -> Int { switch l.style { case .target, .node, .hostile: 0; case .sun, .planet: 1; case .ship, .contact: 2; case .apsis: 3; case .swarm, .lagrange: 4; case .moon: 5 } }
+    private func color(_ l: SceneLabel) -> Color {
+        switch l.style {
+        case .target, .node, .swarm: Theme.gold
+        case .ship, .apsis: Color(red: 0.50, green: 0.90, blue: 1.0)
+        case .sun: Color(red: 1, green: 0.86, blue: 0.58)
+        case .planet: .white.opacity(0.95)
+        case .moon: .white.opacity(0.62)
+        case .lagrange: Color(red: 0.80, green: 0.76, blue: 1.0)
+        case .contact: Color(red: 0.60, green: 0.92, blue: 0.80)
+        case .hostile: Color(red: 1.0, green: 0.55, blue: 0.48)
+        }
+    }
+}

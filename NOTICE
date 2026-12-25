@@ -1,0 +1,127 @@
+Heliora
+Copyright (c) 2026 David P. Rush. MIT License, see LICENSE.
+
+Heliora links the packages below. Their full license texts are in LICENSES/ and
+inside the app at Heliora.app/Contents/Resources/LICENSES. Each entry gives the
+name, the license and the file in LICENSES/.
+
+
+PACKAGES
+
+  mlx-swift 0.33.1      MIT           mlx-swift.txt
+    Copyright (c) 2023 ml-explore
+  swift-numerics 1.1.1  Apache-2.0    swift-numerics.txt
+    With Runtime Library Exception. Apple Inc. and the Swift project authors
+
+
+LIBRARIES INSIDE MLX-SWIFT
+
+  MLX 0.32.5            MIT           mlx.txt
+    Copyright (c) 2023 Apple Inc.
+  mlx-c                 MIT           mlx-c.txt
+    Copyright (c) 2023 ml-explore
+  metal-cpp             Apache-2.0    metal-cpp.txt
+    Copyright (c) 2023 Apple Inc.
+  {fmt} 12.1.0          MIT           fmt.txt
+    Copyright (c) 2012 - present, Victor Zverovich and {fmt} contributors
+  JSON for Modern C++   MIT           json.txt
+    Version 3.11.3. Copyright (c) 2013-2022 Niels Lohmann
+
+
+CODE INSIDE MLX
+
+These files or functions carry or credit another author's work.
+
+  PocketFFT             BSD-3-Clause  pocketfft.txt
+    Copyright (C) 2010-2022 Max-Planck-Society
+    Copyright (C) 2019-2020 Peter Bell
+    Odd-sized DCT-IV: Copyright (C) 2003, 2007-14 Matteo Frigo
+    and Massachusetts Institute of Technology
+    mlx/3rdparty/pocketfft.h
+  expm1f                BSD-2-Clause  expm1f.txt
+    Copyright (c) 2015-2023 Norbert Juffa
+    mlx/backend/metal/kernels/expm1f.h
+  small_vector          BSD-3-Clause  v8-small-vector.txt
+    Copyright (c) 2018 the V8 project authors
+    mlx/small_vector.h
+  cexpf                 Apache-2.0    cexpf.txt
+    Copyright (c) 2008-2013 NVIDIA Corporation
+    Copyright (c) 2013 Filipe RNC Maia
+    Changed by Apple. Includes FreeBSD code under BSD-2-Clause:
+    Copyright (c) 2011 David Schultz
+    mlx/backend/metal/kernels/cexpf.h
+  CUB merge sort        BSD-3-Clause  nvidia-cub.txt
+    Copyright (c) 2010-2011 Duane Merrill
+    Copyright (c) 2011-2018 NVIDIA CORPORATION
+    The GPU merge sort is based on it. mlx/backend/metal/kernels/sort.h
+  ThreadPool            zlib          threadpool.txt
+    Copyright (c) 2012 Jakob Progsch, Václav Zeman
+    Changed by Apple. mlx/threadpool.h and the JACCL copy of it
+  PyTorch               BSD-3-Clause  pytorch.txt
+    Copyright (c) 2016- Facebook, Inc. and the contributors in the file
+    hypot, 8-bit float conversion and the CPU erf
+  FP16                  MIT           fp16.txt
+    Copyright (c) 2017 Facebook Inc., Georgia Institute of Technology
+    Copyright 2019 Google LLC
+    Half-precision conversion. mlx/types/fp16.h
+  LDA++                 MIT           supervised-lda.txt
+    Copyright (c) 2016 Angelos Katharopoulos & Despoina Paschalidou
+    NumPy file format. mlx/io/load.cpp
+  fastermath            BSD-3-Clause  fastermath.txt
+    Copyright (c) 2012,2013 Axel Kohlmeyer
+    CPU exp, with constants from the Cephes library by Stephen L. Moshier
+    mlx/backend/cpu/simd/math.h
+  neon_mathfun          zlib          neon-mathfun.txt
+    Copyright (C) 2011 Julien Pommier
+    From simd_utils, BSD-2-Clause, Copyright (c) 2019 JishinMaster
+    CPU sin and cos, also from Cephes. mlx/backend/cpu/simd/math.h
+  JAX                   Apache-2.0    jax.txt
+    The JAX authors. The random number design. mlx/backend/cpu/threefry.h
+  NumPy                 BSD-3-Clause  numpy.txt
+    Copyright (c) 2005-2024 NumPy Developers
+    The einsum design. mlx/einsum.cpp
+  opt_einsum            MIT           opt-einsum.txt
+    Copyright (c) 2014 Daniel Smith
+    The einsum design. mlx/einsum.cpp
+
+The Metal erf is based on code that Norbert Juffa posted on Stack Overflow:
+https://stackoverflow.com/a/35148199. Stack Overflow answers are under CC BY-SA.
+The Metal FFT cites VkFFT by Dmitrii Tolmachev and Eric Bainville's GPU FFT page
+as references.
+
+
+CODE INSIDE JSON FOR MODERN C++
+
+  UTF-8 decoder         MIT           json-parts.txt
+    Copyright (c) 2008-2009 Björn Hoehrmann
+  Grisu2                MIT           json-parts.txt
+    Copyright (c) 2009 Florian Loitsch
+  Hedley                CC0-1.0       hedley.txt
+    Evan Nemerson
+  Abseil                Apache-2.0    abseil.txt
+    Copyright 2018 The Abseil Authors
+
+
+MAPS AND SCIENTIFIC DATA
+
+  Earth, daytime        Public domain  Resources/Earth/earth_day.jpg
+    NASA Earth Observatory, Blue Marble Next Generation with topography and
+    bathymetry, July 2004. Reto Stöckli, NASA Goddard Space Flight Center
+  Earth, city lights    Public domain  Resources/Earth/earth_lights.jpg
+    NASA Earth Observatory, Black Marble 2016. Joshua Stevens, using Suomi NPP
+    VIIRS data from Miguel Román, NASA Goddard Space Flight Center. Edited for
+    Heliora: the light was separated from the background
+  Coastlines, borders   Public domain  Resources/Earth/earth_land.png, earth_lines.png
+    Made with Natural Earth, 1:50m land, lakes, coastline and borders
+  Planet positions
+    Approximate orbital elements by E. M. Standish and J. G. Williams, NASA Jet
+    Propulsion Laboratory. Moon positions in 2549 are illustrative
+
+NASA and Natural Earth do not endorse Heliora.
+
+
+HELIORA
+
+The ship, planet and moon surfaces other than Earth's maps, shaders, sounds and
+icon were made for Heliora. ISV Meridian is an original design in the tradition
+of faceted lifting bodies. Heliora is not connected with any film or studio.

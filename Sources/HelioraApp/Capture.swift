@@ -1,0 +1,257 @@
+import AppKit
+import HelioraCore
+import HelioraMetal
+import HelioraUI
+import simd
+
+/// Draws the real interface off screen at 2560 by 1600. It uses the CPU solver, plays no sound and saves nothing.
+struct Capture {
+    let folder: URL, only: String?, extras: Bool
+
+    func run() throws {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        app.finishLaunching()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        try page("01-solar-system-overview") { m in m.tab = .orrery; m.selected = .saturn }
+        if wanted("02-earth-fresnel-closeup") {
+            var o = RenderOptions()
+            o.atmosphereSteps = 16
+            let scene = SceneBuilder().portrait(.earth, size: [2560, 1600], options: o, clock: 40, longitude: -88, latitude: 14, sun: [-0.86, 0.36, -0.42], fill: 0.80, sky: true)
+            try Headless.writePNG(try Renderer().image(scene, width: 2560, height: 1600), to: folder.appendingPathComponent("02-earth-fresnel-closeup.png"))
+            print("wrote 02-earth-fresnel-closeup.png")
+        }
+        try page("03-isv-meridian-flight-hud") { m in m.tab = .flight; Capture.stageFlight(m) }
+        try page("04-maneuver-planner") { m in m.tab = .planner; m.showPlan(from: .earth, to: .mars) }
+        try page("05-settings-dark") { m in m.tab = .settings; m.settings.appearance = .dark }
+        try page("06-settings-light", dark: false) { m in m.tab = .settings; m.settings.appearance = .light }
+        try milestonePages()
+        try simulatorPages()
+        guard extras else { return }
+        try page("07-solar-atlas") { m in m.tab = .atlas; m.selected = .saturn }
+        try page("08-ship-engineering") { m in m.tab = .engineering; Capture.stageFlight(m) }
+        try page("09-solar-atlas-light", dark: false) { m in m.tab = .atlas }
+        try page("10-maneuver-planner-light", dark: false) { m in m.tab = .planner; m.showPlan(from: .earth, to: .jupiter) }
+        try page("11-solar-orrery-light", dark: false) { m in m.tab = .orrery; m.selected = .earth }
+        try page("12-ship-engineering-light", dark: false) { m in m.tab = .engineering }
+        try page("13-flight-start") { m in m.tab = .flight }
+    }
+
+    /// Milestone 1 pictures. Each one is a real flight, flown by commands and then held still.
+    private func milestonePages() throws {
+        try page("m1-01-flight-deck-tracks") { m in m.tab = .flight; Capture.stageHunt(m) }
+        try page("m1-02-flight-deck-heat") { m in m.tab = .flight; Capture.stageHeat(m) }
+        try page("m1-03-ship-engineering-damage") { m in m.tab = .engineering; Capture.stageDamage(m) }
+        try page("m1-04-ship-engineering-light", dark: false) { m in m.tab = .engineering; Capture.stageDamage(m, folded: true) }
+        try page("m1-05-solar-orrery-contacts") { m in m.tab = .orrery; m.selected = .earth; m.focus = .earth; Capture.stageContacts(m)
+            // Seen from the sunward side, so the planet is lit.
+            let p = m.simulation.ephemeris[.earth].position
+            m.orreryCamera.yaw = atan2(-p.y, -p.x) + 0.95; m.orreryCamera.pitch = 0.42; m.orreryCamera.distance = 8.5
+        }
+        try page("m1-06-solar-orrery-light", dark: false) { m in m.tab = .orrery; m.selected = .mars; Capture.stageContacts(m) }
+        try page("m1-07-settings-dark") { m in m.tab = .settings; m.settings.appearance = .dark; Capture.stageContacts(m) }
+    }
+
+    /// Sim Phase 1 pictures: Free Flight at real moments found by the event finder.
+    private func simulatorPages() throws {
+        let start = SimulationTime.campaignStart, day = Astro.day
+        func next(_ on: BodyID, _ by: BodyID) -> SimulationTime { SkyEvents.eclipse(on: on, by: by, after: start)?.time ?? start }
+        let lunar = next(.moon, .earth), solar = Capture.centralSolarEclipse(after: start), halley = SkyEvents.perihelion(of: .halley, after: start)?.time ?? start
+
+        try page("sim1-01-flight-deck-telescope") { m in m.tab = .flight; Capture.stageFlight(m); m.simulation.setTarget(.saturn); m.sync() }
+        try page("sim1-02-flight-deck-lunar-eclipse") { m in Capture.stageView(m, .moon, at: lunar + 2700, phase: 14, tilt: 4, fill: 0.56, target: .mars) }
+        try page("sim1-03-flight-deck-solar-eclipse") { m in Capture.stageView(m, .earth, at: solar, phase: 24, tilt: 6, fill: 0.62, target: .sol) }
+        try page("sim1-04-flight-deck-io-shadow") { m in Capture.stageView(m, .jupiter, at: next(.jupiter, .io), phase: 20, tilt: 3, fill: 0.60, target: .io) }
+        try page("sim1-05-flight-deck-enceladus-plumes") { m in Capture.stageView(m, .enceladus, at: start, phase: 128, tilt: -8, fill: 0.36, target: .titan, lift: -0.03, south: true) }
+        try page("sim1-06-flight-deck-earth-aurora") { m in Capture.stageView(m, .earth, at: start + 190 * day, phase: 152, tilt: 44, fill: 0.66, target: .jupiter) }
+        try page("sim1-07-flight-deck-halley") { m in Capture.stageComet(m, .halley, at: halley + 18 * day) }
+        try page("sim1-08-solar-atlas-catalog") { m in m.tab = .atlas; m.atlasMode = .catalog; m.selected = .ceres }
+        try page("sim1-09-solar-atlas-catalog-light", dark: false) { m in m.tab = .atlas; m.atlasMode = .catalog; m.selected = .moon; m.pickedPoint = .earthSunL4 }
+        try page("sim1-10-solar-atlas-events") { m in m.tab = .atlas; m.atlasMode = .events; m.selected = .moon; m.refreshEvents(); m.pickedEvent = m.events.first { $0.kind == .lunarEclipse } }
+        try page("sim1-11-solar-atlas-events-light", dark: false) { m in m.tab = .atlas; m.atlasMode = .events; m.selected = .halley; m.refreshEvents(); m.pickedEvent = m.events.first { $0.kind == .shadowTransit } }
+        try page("sim1-12-solar-atlas-planets") { m in m.tab = .atlas; m.selected = .vesta }
+        try page("sim1-13-solar-orrery") { m in m.tab = .orrery; m.refreshEvents(); m.selected = .ceres }
+        try page("sim1-14-solar-orrery-comet-light", dark: false) { m in
+            // Halley on its way in, a few weeks before it passes the Sun.
+            m.tab = .orrery; m.simulation.issue(.jump(halley + -24 * day)); m.refreshEvents(); m.selected = .halley
+            m.orreryCamera.distance = 52; m.orreryCamera.pitch = 0.62; m.sync()
+        }
+        try page("sim1-15-solar-orrery-lagrange") { m in
+            m.tab = .orrery; m.refreshEvents(); m.selected = .earth; m.focus = .earth
+            let p = m.simulation.ephemeris[.earth].position
+            m.orreryCamera.yaw = atan2(-p.y, -p.x) + .pi - 0.7; m.orreryCamera.pitch = 0.62; m.orreryCamera.distance = 11
+        }
+        try page("sim1-16-ship-engineering") { m in m.tab = .engineering; Capture.stageFlight(m); m.simulation.setTarget(.saturn); m.sync() }
+        try page("sim1-17-settings-light", dark: false) { m in m.tab = .settings; m.settings.appearance = .light }
+        try page("sim1-18-flight-deck-instruments-light", dark: false) { m in m.tab = .flight; m.showsCatalog = false; Capture.stageFlight(m); m.simulation.setTarget(.jupiter); m.sync() }
+
+        // Whole-frame views from the same renderer, without the interface.
+        let names = ["sky-lunar-eclipse", "sky-saturn-backlit", "sky-enceladus", "sky-europa", "sky-aurora-earth", "sky-aurora-jupiter", "sky-comet", "sky-comet-near", "sky-aurora-limb"]
+        guard names.indices.contains(where: { wanted("sim1-\(20 + $0)-" + names[$0]) }) else { return }
+        let renderer = try Renderer(), size = SIMD2<Float>(2560, 1600)
+        var o = RenderOptions()
+        o.atmosphereSteps = 16
+        let scenes = Dictionary(uniqueKeysWithValues: Headless.skyScenes(SceneBuilder(), size: size, options: o))
+        for (i, n) in names.enumerated() where wanted("sim1-\(20 + i)-" + n) {
+            let file = "sim1-\(20 + i)-\(n).png"
+            try Headless.writePNG(try renderer.image(scenes[n]!(0), width: 2560, height: 1600), to: folder.appendingPathComponent(file))
+            print("wrote \(file)")
+        }
+    }
+
+    /// The first solar eclipse whose shadow axis passes well inside the Earth's disc.
+    static func centralSolarEclipse(after start: SimulationTime) -> SimulationTime {
+        var t = start
+        for _ in 0..<12 {
+            guard let e = SkyEvents.eclipse(on: .earth, by: .moon, after: t) else { break }
+            let sky = EphemerisSnapshot(time: e.time)
+            if Eclipse.alignment(of: .moon, on: .earth, occluderAt: sky[.moon].position, bodyAt: sky[.earth].position).miss < 3200 { return e.time }
+            t = e.time + 20 * Astro.day
+        }
+        return t
+    }
+
+    /// The ship in front of a body. The viewer stands at an angle from the Sun as seen from the body.
+    static func stageView(_ m: AppModel, _ id: BodyID, at time: SimulationTime, phase: Double, tilt: Double, fill: Double, target: BodyID, lift: Double = 0.055, south: Bool = false) {
+        let body = Catalog.body(id), sky = EphemerisSnapshot(time: time), sun = (-sky[id].position).normalizedOrZero, pole = body.orientation(at: time).act([0, 0, 1])
+        let side = pole.cross(sun).normalizedOrZero, high = sun.cross(side), a = phase.radians, b = tilt.radians
+        let out = (sun * cos(a) + side * sin(a)) * cos(b) + high * sin(b)
+        stage(m, id, offset: out * (body.radius * (body.ring.map { $0.opacity > 0.5 ? $0.outer : 1.2 } ?? 1) / sin(23.0.radians * fill)), up: south ? -pole : pole, at: time, target: target, lift: lift)
+    }
+    /// A comet from the side, far enough back to hold both tails.
+    static func stageComet(_ m: AppModel, _ id: BodyID, at time: SimulationTime) {
+        let sky = EphemerisSnapshot(time: time), s = sky[id], tails = CometTails(id, in: sky), along = tails.ion.normalizedOrZero, across = tails.dustPosition(1).cross(along).normalizedOrZero
+        // Looking across the plane of the tails, with the comet at the left and the tails running to the right.
+        let middle = tails.ion * 0.36, up = across.cross(along).dot(tails.dustPosition(1)) < 0 ? across.cross(along) : along.cross(across)
+        stage(m, id, offset: middle + (across + along * 0.10).normalizedOrZero * 7.4e7, up: up, at: time, target: id, lift: 0.075, look: s.position + middle)
+        m.telescopePower = nil
+    }
+
+    private static func stage(_ m: AppModel, _ id: BodyID, offset: Vec3, up: Vec3, at time: SimulationTime, target: BodyID, lift: Double, look at: Vec3? = nil) {
+        let sim = m.simulation, sky = EphemerisSnapshot(time: time), far = offset.length > 5e6, look = ((at ?? sky[id].position) - (sky[id].position + offset)).normalizedOrZero
+        let right = look.cross(up).normalizedOrZero, above = right.cross(look), nose = (right * 0.62 + look * 0.74 + above * 0.12).normalizedOrZero
+        var ship = sim.ship
+        ship.reference = far ? .sol : id
+        let around = far ? sky[id].position + offset : offset, base = far ? StateVector(position: around, velocity: sky[id].velocity) : StateVector(position: around, velocity: right * (Catalog.body(id).mu / around.length).squareRoot())
+        ship.local = base
+        ship.attitude = .looking(along: nose, up: (above * 0.94 - look * 0.34).normalizedOrZero)
+        ship.throttle = 0
+        ship.propellant = 0.93 * sim.specification.propellantCapacity
+        sim.restore(SavedFlight(time: time, ship: ship, target: target))
+        sim.hold = .stabilize
+        let eye = sim.shipState.position - look * 0.205 + above * 0.026 + right * 0.034
+        m.stillPose = CameraPose(position: eye, forward: look - above * lift - right * 0.05, up: above, fieldOfView: 46, near: 0.002)
+        m.selected = target; m.tab = .flight
+        m.sync()
+    }
+
+    private static func fly(_ m: AppModel, _ seconds: Double) { for _ in 0..<Int(seconds * 60) { m.simulation.step(realSeconds: 1 / 60) }; _ = m.simulation.drainEvents() }
+
+    /// Behind the ship in sunlight, with the planet below. The view turns until the contact is in the frame.
+    private static func chase(_ m: AppModel, side: Double, up lift: Double, back: Double) {
+        let s = m.simulation, nose = s.ship.forward, above = s.ship.local.position.normalizedOrZero, right = nose.cross(above).normalizedOrZero, top = right.cross(nose)
+        let look = (nose * cos(side) + right * sin(side) - top * lift).normalizedOrZero, screenUp = (above - look * above.dot(look)).normalizedOrZero, across = look.cross(screenUp)
+        m.stillPose = CameraPose(position: s.shipState.position - look * back + screenUp * 0.012 - across * 0.004, forward: look, up: screenUp, fieldOfView: 46, near: 0.002)
+    }
+
+    /// A drone held by radar and lidar, with the nose on it.
+    static func stageHunt(_ m: AppModel) {
+        let s = m.simulation
+        m.newFlight(.fullSystems); m.notice = nil
+        fly(m, 14)
+        s.issue(.track(s.systems.tracks.first { $0.kind == .targetDrone }?.id)); s.issue(.radar(true)); s.issue(.lidar(true)); s.issue(.hold(.contact))
+        fly(m, 24); s.issue(.throttle(0.35)); fly(m, 3)
+        chase(m, side: 0.42, up: 0.16, back: 0.115)
+        m.sync()
+    }
+    /// Folded radiators under thrust: the sink is filling and the advisor speaks up.
+    static func stageHeat(_ m: AppModel) {
+        let s = m.simulation
+        m.newFlight(.fullSystems); m.notice = nil
+        s.issue(.hold(.prograde)); s.issue(.radiators(0)); fly(m, 12)
+        s.issue(.track(s.systems.tracks.first { $0.kind == .targetDrone }?.id)); s.issue(.throttle(1)); fly(m, 66)
+        chase(m, side: -0.34, up: 0.20, back: 0.115)
+        m.sync()
+    }
+    static func stageDamage(_ m: AppModel, folded: Bool = false) {
+        let s = m.simulation
+        m.newFlight(.fullSystems); m.notice = nil
+        s.issue(.throttle(0.8)); s.issue(.hold(.prograde)); fly(m, 20)
+        for _ in 0..<(folded ? 3 : 6) { s.issue(.damageDrill); fly(m, 2) }
+        if let worst = s.systems.damage.worst { s.issue(.repair(worst)) }
+        if let c = Compartment.radiators.filter({ s.systems.damage[$0].integrity < 0.9 }).first { s.issue(.isolate(c, true)) }
+        if folded { s.issue(.throttle(0.35)); s.issue(.radiators(0.5)) }
+        fly(m, 20); m.sync()
+    }
+    static func stageContacts(_ m: AppModel) {
+        let s = m.simulation
+        m.newFlight(.fullSystems); m.notice = nil
+        s.issue(.place(.earth, altitude: 26_000)); s.issue(.launchDrone); s.issue(.radar(true)); fly(m, 30)
+        s.issue(.track(s.systems.tracks.first { $0.name == "Corrigan Bay" }?.id)); fly(m, 1); m.sync()
+    }
+
+    private func wanted(_ name: String) -> Bool { only.map(name.contains) ?? true }
+
+    private func page(_ name: String, dark: Bool = true, _ prepare: (AppModel) -> Void) throws {
+        guard wanted(name) else { return }
+        try autoreleasepool {
+            let model = AppModel(still: true)
+            prepare(model)
+            let window = AppDelegate.makeWindow(model, size: CGSize(width: 1280, height: 800))
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            window.setFrameOrigin(CGPoint(x: -8000, y: 0))
+            window.orderFront(nil)
+            for _ in 0..<6 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            window.layoutIfNeeded()
+            let frame = window.contentView!.superview!, bounds = frame.bounds
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * 2), pixelsHigh: Int(bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { throw RendererError.render("no bitmap") }
+            rep.size = bounds.size
+            frame.cacheDisplay(in: bounds, to: rep)
+            guard let image = rep.cgImage else { throw RendererError.render("no picture") }
+            try Headless.writePNG(image, to: folder.appendingPathComponent(name + ".png"))
+            print("wrote \(name).png \(image.width)x\(image.height)")
+            window.close()
+        }
+    }
+
+    /// The ship under thrust 23,000 km above the evening side of the Americas.
+    static func stageFlight(_ m: AppModel) {
+        let sim = m.simulation, earth = Catalog.body(.earth), lat = 12.0.radians, lon = (-82.0).radians
+        let ground = Vec3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat))
+        // Find the minute of the day when the Sun is 14 degrees below the horizon there.
+        var time = SimulationTime.campaignStart, best = Double.infinity
+        for minute in 0..<1440 {
+            let t = SimulationTime.campaignStart + Double(minute) * 60
+            sim.setTime(t)
+            let up = earth.orientation(at: t).act(ground), sun = -sim.ephemeris[.earth].position.normalizedOrZero
+            let later = earth.orientation(at: t + 600).act(ground).dot(sun) < up.dot(sun)
+            let miss = abs(up.dot(sun) + 0.24)
+            if later, miss < best { best = miss; time = t }
+        }
+        sim.setTime(time)
+        let up = earth.orientation(at: time).act(ground), north = earth.orientation(at: time).act([0, 0, 1])
+        // The planet stands to the right of the ship with north upward.
+        let flat = (-up).cross(north).normalizedOrZero, across = flat * cos(34.0.radians) + north * sin(34.0.radians), turn = 19.5.radians
+        let look = (-up * cos(turn) - across * sin(turn)).normalizedOrZero
+        // A tilt towards the evening side lets sunlight fall on the back of the ship.
+        let level = look.cross(north).normalizedOrZero, tilt = 34.0.radians
+        let screenUp = level.cross(look) * cos(tilt) - level * sin(tilt), right = look.cross(screenUp)
+        let r = 31_000.0, speed = (earth.mu / r).squareRoot()
+        let nose = (right * 0.80 - screenUp * 0.16 - look * 0.50).normalizedOrZero
+        var ship = sim.ship
+        ship.reference = .earth
+        ship.local = StateVector(position: up * r, velocity: nose * speed * 1.15)
+        ship.attitude = .looking(along: nose, up: screenUp * 0.9 - look * 0.62)
+        ship.throttle = 0.62
+        ship.propellant = 0.814 * sim.specification.propellantCapacity
+        ship.radiatorTemperature = ThermalModel.equilibrium(throttle: 0.62, ship: sim.specification)
+        sim.restore(SavedFlight(time: time, ship: ship, target: .mars))
+        sim.hold = .prograde
+        sim.setThrottle(0.62)
+        sim.step(realSeconds: 1 / 60)
+        let centre = sim.shipState.position + right * 0.012 - screenUp * 0.001
+        m.stillPose = CameraPose(position: centre - look * 0.112, forward: look, up: screenUp, fieldOfView: 42, near: 0.002)
+        m.sync()
+    }
+}

@@ -1,0 +1,83 @@
+import Foundation
+import HelioraCore
+import simd
+
+/// Light and matter around bodies: shadows cast by neighbours, comet tails, ice jets and auroras.
+enum SkyEffects {
+    // MARK: Shadows
+
+    /// Tells the shader where the Sun is and which neighbours stand in its way.
+    static func shade(_ s: inout SphereInstance, _ id: BodyID, in sky: EphemerisSnapshot) {
+        let body = Catalog.body(id), sun = sky[id].position.length
+        guard sun > 0 else { return }
+        s.disc = SIMD4(Float(asin(min(1, Catalog.body(.sol).radius / sun))), Float(body.radius / sun), 0, 0)
+        let found = Eclipse.occluders(on: id, in: sky)
+        guard !found.isEmpty else { return }
+        var list = [SIMD4<Float>](repeating: .zero, count: 4)
+        for (i, o) in found.enumerated() { list[i] = SIMD4((o.offset / body.radius).float, Float(o.radius / body.radius)) }
+        s.occluders = (list[0], list[1], list[2], list[3])
+        s.disc.z = Float(found.count)
+        s.disc.w = found[0].id == .earth ? 1 : 0
+    }
+
+    // MARK: Comets
+
+    /// A comet's halo and tails. The scale turns kilometres into scene units; the bright point is drawn when the halo is small.
+    static func comet(_ id: BodyID, head: Vec3, tails t: CometTails, scale: Double) -> [CometInstance] {
+        guard t.isActive else { return [] }
+        let h = head.float, coma = Float(t.coma * scale), power = Float(min(1.7, 0.30 + 0.75 * t.activity.squareRoot())), seed = Float(Catalog.position(of: id)) * 1.37
+        func tail(_ axis: Vec3, _ bend: Vec3, kind: Float, color: SIMD3<Float>, brightness: Float) -> CometInstance {
+            let a = axis * scale, b = bend * scale, middle = a * 0.5 + b * 0.25, half = max(middle.length, (a + b - middle).length) * 1.22 + Double(coma) * 1.5
+            return CometInstance(bounds: SIMD4((head + middle).float, Float(half)), head: SIMD4(h, coma), axis: SIMD4(a.float, kind), bend: SIMD4(b.float, seed), color: SIMD4(color, brightness))
+        }
+        return [
+            tail(t.dust, t.dustBend, kind: 0, color: [1.0, 0.86, 0.66], brightness: 0.50 * power),
+            tail(t.ion, .zero, kind: 1, color: [0.20, 0.48, 1.25], brightness: 0.52 * power),
+            CometInstance(bounds: SIMD4(h, coma * 6), head: SIMD4(h, coma), axis: SIMD4(0, 0, 0, 2), bend: .zero, color: SIMD4(1, 1, 1, power))
+        ]
+    }
+
+    // MARK: Ice jets
+
+    /// Jets from the south polar cracks of Enceladus, and one faint plume on Europa.
+    static func jets(_ id: BodyID, center: Vec3, scale: Double, orientation q: simd_quatd, sun: Vec3) -> [PlumeInstance] {
+        let body = Catalog.body(id)
+        // Fine ice scatters light forwards, so the jets are brightest with the Sun behind them.
+        let forward = Float(pow(max(0, center.normalizedOrZero.dot(sun.normalizedOrZero)), 3))
+        func jet(_ latitude: Double, _ longitude: Double, lean: Double, height: Double, width: Double, color: SIMD3<Float>, brightness: Float, seed: Float) -> PlumeInstance {
+            let a = latitude.radians, o = longitude.radians, out = Vec3(cos(a) * cos(o), cos(a) * sin(o), sin(a)), side = out.anyPerpendicular
+            let axis = q.act((out + side * lean).normalizedOrZero), base = center + q.act(out) * body.radius * scale * 0.998
+            return PlumeInstance(origin: SIMD4(base.float, Float(height * scale)), axis: SIMD4(axis.float, Float(width * scale)), color: SIMD4(color, brightness * (0.55 + 2.2 * forward)), shape: SIMD4(2, seed, 0, 0))
+        }
+        let ice = SIMD3<Float>(0.70, 0.86, 1.0)
+        switch id {
+        case .enceladus:
+            let cracks: [(Double, Double, Double, Double)] = [(-81, 30, 0.10, 430), (-86, 110, -0.05, 560), (-79, 200, 0.16, 380), (-83, 285, -0.14, 480), (-88, 340, 0.02, 620)]
+            return cracks.enumerated().map { i, c in jet(c.0, c.1, lean: c.2, height: c.3, width: 40, color: ice, brightness: 0.62, seed: Float(i) * 3.1) }
+                + [jet(-90, 0, lean: 0, height: 520, width: 150, color: ice, brightness: 0.30, seed: 17)]
+        case .europa: return [jet(-55, 95, lean: 0.05, height: 420, width: 110, color: ice, brightness: 0.50, seed: 5.5)]
+        default: return []
+        }
+    }
+
+    // MARK: Auroras
+
+    struct Oval { /// Tilt of the magnetic axis from the spin axis and its longitude, then the oval's angle from the magnetic pole, all in degrees.
+        var tilt: Double, longitude: Double, angle: Double
+        /// Height of the tallest rays in body radii.
+        var height: Float; var low: SIMD3<Float>, high: SIMD3<Float>, brightness: Float }
+    /// Only the Earth's lights are this bright to the eye. The giants shine mostly in ultraviolet and infrared, shown here in soft visible colours.
+    static let ovals: [BodyID: Oval] = [
+        .earth: Oval(tilt: 9.4, longitude: -72.7, angle: 20, height: 0.052, low: [0.16, 1.0, 0.42], high: [0.92, 0.16, 0.44], brightness: 0.62),
+        .jupiter: Oval(tilt: 10.3, longitude: -159, angle: 14, height: 0.030, low: [0.42, 0.50, 1.25], high: [0.86, 0.34, 1.10], brightness: 0.60),
+        .saturn: Oval(tilt: 0.1, longitude: 0, angle: 14, height: 0.030, low: [0.95, 0.32, 0.62], high: [0.55, 0.26, 1.10], brightness: 0.50),
+        .uranus: Oval(tilt: 58.6, longitude: 60, angle: 16, height: 0.034, low: [0.36, 0.96, 0.90], high: [0.40, 0.50, 1.20], brightness: 0.36),
+        .neptune: Oval(tilt: 47, longitude: -72, angle: 17, height: 0.034, low: [0.34, 0.80, 1.05], high: [0.50, 0.42, 1.20], brightness: 0.36)
+    ]
+    static func aurora(_ id: BodyID, center: Vec3, radius: Double, orientation q: simd_quatd, sun: Vec3) -> AuroraInstance? {
+        guard let o = ovals[id] else { return nil }
+        let t = o.tilt.radians, l = o.longitude.radians, axis = q.act([sin(t) * cos(l), sin(t) * sin(l), cos(t)])
+        return AuroraInstance(center: SIMD4(center.float, Float(radius)), axis: SIMD4(axis.float, Float(o.angle.radians)), low: SIMD4(o.low, o.brightness), high: SIMD4(o.high, o.height),
+                              shape: SIMD4(Float(Catalog.position(of: id)) * 2.7, 0, 0, 0), sun: SIMD4(sun.normalizedOrZero.float, 0))
+    }
+}

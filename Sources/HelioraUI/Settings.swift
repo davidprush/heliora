@@ -1,0 +1,72 @@
+import Foundation
+import HelioraAudio
+import HelioraCore
+import HelioraInput
+import HelioraMetal
+
+public enum AtmosphereQuality: String, CaseIterable, Codable, Identifiable {
+    case low, balanced, high, ultra
+    public var id: String { rawValue }
+    public var title: String { rawValue.capitalized }
+    var steps: Int { switch self { case .low: 6; case .balanced: 10; case .high: 16; case .ultra: 28 } }
+}
+
+public struct GraphicsSettings: Codable, Hashable {
+    /// Share of the display's own resolution, 0.5 to 1.
+    public var resolutionScale = 1.0
+    public var atmosphere = AtmosphereQuality.balanced
+    public var bloom = 0.62
+    public var samples = 4
+    public var frameCap = 60
+    public var compute = ComputePreference.automatic
+    /// Ice jets and auroras.
+    public var showEffects = true
+    public init() {}
+
+    private enum CodingKeys: String, CodingKey { case resolutionScale, atmosphere, bloom, samples, frameCap, compute, showEffects }
+    /// Settings saved by an earlier version lack the newer keys, which then keep their defaults.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        resolutionScale = try c.decode(Double.self, forKey: .resolutionScale); atmosphere = try c.decode(AtmosphereQuality.self, forKey: .atmosphere)
+        bloom = try c.decode(Double.self, forKey: .bloom); samples = try c.decode(Int.self, forKey: .samples); frameCap = try c.decode(Int.self, forKey: .frameCap)
+        compute = try c.decode(ComputePreference.self, forKey: .compute); showEffects = try c.decodeIfPresent(Bool.self, forKey: .showEffects) ?? true
+    }
+
+    public func options(showOrbits: Bool, showTrajectory: Bool, showMarkers: Bool) -> RenderOptions {
+        var o = RenderOptions()
+        o.atmosphereSteps = atmosphere.steps
+        o.bloom = bloom; o.samples = samples; o.showEffects = showEffects
+        o.showOrbits = showOrbits; o.showTrajectory = showTrajectory; o.showMarkers = showMarkers
+        return o
+    }
+}
+
+public struct AppSettings: Codable, Hashable {
+    public var appearance = AppearanceChoice.system
+    public var audio = AudioSettings()
+    public var controls = ControlSettings()
+    public var graphics = GraphicsSettings()
+    public var showOrbits = true
+    public var showTrajectory = true
+    public var showMarkers = true
+    /// Set once a flight from the 2.0.0 test version has been moved to Free Flight.
+    public var hasMovedToFreeFlight = false
+    public init() {}
+
+    private enum CodingKeys: String, CodingKey { case appearance, audio, controls, graphics, showOrbits, showTrajectory, showMarkers, hasMovedToFreeFlight }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        appearance = try c.decode(AppearanceChoice.self, forKey: .appearance); audio = try c.decode(AudioSettings.self, forKey: .audio)
+        controls = try c.decode(ControlSettings.self, forKey: .controls); graphics = try c.decode(GraphicsSettings.self, forKey: .graphics)
+        showOrbits = try c.decode(Bool.self, forKey: .showOrbits); showTrajectory = try c.decode(Bool.self, forKey: .showTrajectory); showMarkers = try c.decode(Bool.self, forKey: .showMarkers)
+        hasMovedToFreeFlight = try c.decodeIfPresent(Bool.self, forKey: .hasMovedToFreeFlight) ?? false
+    }
+
+    private static let key = "heliora.settings.v1"
+    static func load(_ defaults: UserDefaults = .standard) -> AppSettings {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(AppSettings.self, from: $0) } ?? AppSettings()
+    }
+    func save(_ defaults: UserDefaults = .standard) {
+        if let d = try? JSONEncoder().encode(self) { defaults.set(d, forKey: AppSettings.key) }
+    }
+}

@@ -1,0 +1,76 @@
+import Foundation
+import HelioraCore
+import MLX
+import simd
+
+/// The same array mathematics as the CPU solver, run on the GPU through MLX. No model is loaded or run.
+public final class MLXComputeBackend: ComputeBackend, @unchecked Sendable {
+    public enum Failure: Error { case shaderLibraryMissing, selfCheckFailed }
+
+    public let name = "MLX GPU"
+    public let usesGPU = true
+    private let lock = NSLock()
+
+    /// Fails instead of crashing when the MLX shader library is missing or the GPU disagrees with the CPU solver.
+    public init() throws {
+        guard MLXComputeBackend.shaderLibraryURL() != nil else { throw Failure.shaderLibraryMissing }
+        let probe = AsteroidBelt(count: 64).batch, sources = [SIMD4<Float>(0, 0, 0, 1), SIMD4<Float>(5, 0, 0, 0.001)]
+        let reference = CPUComputeBackend(), points = reference.positions(probe, at: 1.7e10)
+        let gpu = try positions(probe, at: 1.7e10), pull = try accelerations(at: points, sources: sources)
+        guard zip(gpu, points).allSatisfy({ simd_distance($0, $1) < 1e-4 }),
+              zip(pull, reference.accelerations(at: points, sources: sources)).allSatisfy({ simd_distance($0, $1) < 1e-4 }) else { throw Failure.selfCheckFailed }
+    }
+
+    private func column(_ v: [SIMD3<Float>]) -> MLXArray { MLXArray(v.flatMap { [$0.x, $0.y, $0.z] }, [v.count, 3]) }
+    private func vectors(_ a: MLXArray) -> [SIMD3<Float>] {
+        let f = a.asArray(Float.self)
+        return stride(from: 0, to: f.count, by: 3).map { SIMD3(f[$0], f[$0 + 1], f[$0 + 2]) }
+    }
+
+    public func positions(_ batch: OrbitBatch, at seconds: Double) throws -> [SIMD3<Float>] {
+        guard batch.count > 0 else { return [] }
+        lock.lock(); defer { lock.unlock() }
+        return try withError {
+            let n = batch.count, m = MLXArray(batch.anomalies(at: seconds), [n, 1]), e = MLXArray(batch.eccentricity, [n, 1])
+            var E = m + e * sin(m)
+            for _ in 0..<keplerIterations { E = E - (E - e * sin(E) - m) / (1 - e * cos(E)) }
+            let out = (cos(E) - e) * column(batch.axisP) + sin(E) * column(batch.axisQ)
+            eval(out)
+            return vectors(out)
+        }
+    }
+
+    public func accelerations(at points: [SIMD3<Float>], sources: [SIMD4<Float>]) throws -> [SIMD3<Float>] {
+        guard !points.isEmpty, !sources.isEmpty else { return points.map { _ in .zero } }
+        lock.lock(); defer { lock.unlock() }
+        return try withError {
+            let p = column(points).reshaped([points.count, 1, 3])
+            let s = MLXArray(sources.flatMap { [$0.x, $0.y, $0.z] }, [1, sources.count, 3]), mu = MLXArray(sources.map(\.w), [1, sources.count, 1])
+            let d = s - p, r2 = maximum((d * d).sum(axis: 2, keepDims: true), MLXArray(Float(1e-12)))
+            let out = (d * mu / (r2 * sqrt(r2))).sum(axis: 1)
+            eval(out)
+            return vectors(out)
+        }
+    }
+
+    static func shaderLibraryURL() -> URL? {
+        let folders = [Bundle.main.executableURL?.deletingLastPathComponent(), Bundle.main.resourceURL].compactMap { $0 }
+        for folder in folders {
+            for path in ["mlx.metallib", "mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib", "mlx-swift_Cmlx.bundle/default.metallib"] {
+                let url = folder.appendingPathComponent(path)
+                if FileManager.default.fileExists(atPath: url.path) { return url }
+            }
+        }
+        return nil
+    }
+}
+
+public enum ComputeBackends {
+    private static let gpu: MLXComputeBackend? = try? MLXComputeBackend()
+
+    /// The GPU solver when this Mac may use it and it passes its self check, otherwise the CPU solver.
+    public static func make(_ preference: ComputePreference) -> any ComputeBackend {
+        if preference.resolved() == .cpu { return CPUComputeBackend() }
+        return gpu ?? CPUComputeBackend()
+    }
+}

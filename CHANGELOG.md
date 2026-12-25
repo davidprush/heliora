@@ -1,0 +1,70 @@
+# Changelog
+
+## 1.1.0 Sim Phase 1 (build 3)
+
+The simulator comes first. This version deepens the Solar System and its light, and leaves combat out of Free Flight. The version number belongs to the simulation track. This build is newer than 2.0.0 Milestone 1 and contains all of it.
+
+### Added
+
+- Ceres, Vesta and three periodic comets: 1P/Halley, 2P/Encke and 67P/Churyumov–Gerasimenko.
+- Comet tails. The blue ion tail points away from the Sun, the dust tail curves behind the comet, and both brighten towards perihelion.
+- Lagrange points: Earth–Sun L1 to L5 and Earth–Moon L4 and L5, with markers, live distance and phase angle. The ship can be placed at each one.
+- Eclipses worked out from the real geometry: umbra, penumbra and ring-shaped shadows of planets on moons, moons on planets, and either on the ship. The Moon turns copper red in the Earth's shadow.
+- Ring shadows that soften with distance, and rings that glow when lit from behind.
+- Ice plumes on Enceladus and Europa, and auroras on Earth, Jupiter, Saturn, Uranus and Neptune. One switch in Settings turns them off.
+- Optical telescope on the Flight Deck: a live magnified view of the target with one-way light time, apparent width, resolution, field, aperture and phase angle. It says when another body blocks the view.
+- Catalog on the Flight Deck and in the Solar Atlas, with live distance, light time, phase angle and apparent width for everything.
+- Events: the next eclipses, shadow transits, transits, oppositions and perihelia. **Jump** sets the clock. **Watch** also moves the ship to a good seat.
+
+### Changed
+
+- New flights start in Free Flight, with no contacts, weapon readouts, warnings or combat keys. Full Systems and Hardcore Sim remain in Settings.
+- A saved Milestone 1 flight in Full Systems opens once in Free Flight and is copied to `flight-2.0.0-m1.json` first. Saves from 1.0.0 still open and fly exactly as before.
+- Dyson staging notes no longer appear in Free Flight.
+- The names of bodies hidden behind another body are no longer drawn on top of it.
+- The Solar Orrery draws faster, because its stars and orbits are kept between frames.
+
+### Fixed
+
+- Pixels at the edge of a planet could differ slightly between two pictures of the same scene.
+
+## 2.0.0 Milestone 1 (build 2)
+
+Foundations for the game: commands, heat, damage and sensors.
+
+### Added
+
+- One command pipeline. Keyboard, mouse, controller, autopilot, crew stations and AURELIA-9 all act on the ship through the same ordered commands.
+- Flight recordings. A recording holds the starting state and every command, and replays to the identical result.
+- Three flight rules: Free Flight, Full Systems and Hardcore Sim. Hardcore Sim adds light delay to every sensor track.
+- Heat that matters. Radiators extend and fold, a heat sink buys time, the drive throttles back near the limit and shuts down at it.
+- Damage by compartment: 19 parts, each with its own effect on thrust, turning, cooling, sensors or weapons. Repair with spare parts, or seal a leaking radiator.
+- Ten contacts to find, from a derelict to freighters. Infrared listens silently. Radar and lidar see more and give the ship away.
+- Tracks on the Flight Deck and the Solar Orrery, with range, closing speed, error and light delay.
+- Target drones that can be tracked, hit and disabled.
+- Rule-based advice from AURELIA-9, which explains itself and acts only when you accept.
+- Synthesised sounds for radiators, contacts, hull stress, impacts and repairs.
+
+### Changed
+
+- New installs start in Full Systems. A 1.0.0 save opens as Free Flight, flies exactly as before, and is copied to `flight-1.0.0.json` first.
+- The smallest window is 1180 by 780 points.
+
+## 1.0.0 (build 1)
+
+The first release: the Solar System simulator.
+
+### Added
+
+- Solar System in the year 2549: Sol, eight planets, Pluto, 21 moons and a 6,000-rock main belt.
+- ISV Meridian with six-degree-of-freedom Newtonian flight, a fusion torch, finite propellant and radiators that heat up.
+- Torch transfers that depart, flip, brake and arrive in orbit on their own.
+- Maneuver Planner with launch-window search, Lambert transfers, burn breakdown and a hand-made burn with a live preview.
+- Time warp from 1× to 100,000×, held back near planets and during burns.
+- Metal renderer: Earth with coastlines, sea floor and city lights, atmospheres on every world that has one, rings, sunlight shadows, bloom and 4× MSAA.
+- Solar Orrery, Solar Atlas and Ship Engineering pages.
+- Synthesised spatial sound with a cinematic and a realistic vacuum mode.
+- Keyboard, mouse, Xbox, PlayStation and MFi controllers.
+- System, light and dark appearance.
+- Orbit math on the GPU through MLX, with a deterministic Swift CPU solver.
+- Staged interfaces for 2.0.0: combat, Dyson foundry, tactical advice, missions and co-op.
