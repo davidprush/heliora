@@ -31,6 +31,17 @@ enum Headless {
             try writePNG(try renderer.image(scene(), width: 2560, height: 1600), to: folder.appendingPathComponent(name + ".png"))
             print("wrote \(name).png")
         }
+        // Moments of a showcase that starts from Free Flight, in seconds from the start.
+        if let list = value(after: "--showcase-times") {
+            let m = AppModel(still: true)
+            m.startShowcase()
+            var now = 0.0
+            for t in list.split(separator: ",").compactMap({ Double($0) }).sorted() {
+                while now < t - 1e-9 { let d = min(1.0 / 60, t - now); m.playDeck(d); now += d }
+                try save(String(format: "showcase-%06.1f", t), m.deckScene(size))
+            }
+            return
+        }
         let sim = Simulation()
         try save("orrery", builder.orrery(sim, rig: .orrery, focus: .sol, size: size, options: options, clock: 40))
         try save("flight", builder.flight(sim, rig: .flight(.chase), size: size, options: options, clock: 40))
@@ -43,6 +54,7 @@ enum Headless {
         }
         for (name, sim, rig) in SurfaceScenes.flights where only == nil || name.contains(only!) { let s = sim(); try save(name, builder.flight(s, rig: rig, size: size, options: options, clock: 40)) }
         for (name, scene) in skyScenes(builder, size: size, options: options) { try save(name, scene(0)) }
+        for (name, model) in exploreScenes() where only == nil || name.contains(only!) { try save(name, model().deckScene(size)) }
         let scope = Simulation()
         for id in [BodyID.saturn, .jupiter, .moon, .pluto] {
             let power = Telescope.fitting(arcseconds: SceneBuilder.telescopeWidth(id, from: scope.shipState.position, in: scope.ephemeris))
@@ -74,6 +86,20 @@ enum Headless {
             ("sky-comet-near", { builder.closeUp(.halley, at: halley + 18 * 86400, phase: 60, tilt: 20, distance: 2.5e6, size: size, options: options, clock: 40 + $0, fieldOfView: 40) }),
             ("sky-comet-nucleus", { builder.closeUp(.halley, at: halley + 18 * 86400, phase: 60, tilt: 10, fill: 0.5, size: size, options: options, clock: 40 + $0) })
         ]
+    }
+
+    /// Every leg of the showcase near its start and its end, and every seat of every preset.
+    static func exploreScenes() -> [(String, () -> AppModel)] {
+        let tour = ShowcaseTour.standard
+        var list: [(String, () -> AppModel)] = []
+        for i in tour.legs.indices {
+            let stop = tour.stopOfLeg[i], leg = i - tour.firstLeg(ofStop: stop)
+            for (part, share) in [("a", 0.12), ("b", 0.92)] { list.append((String(format: "tour-%02d-%d%@", stop + 1, leg + 1, part), { let m = AppModel(still: true); m.holdShowcase(stop: stop, leg: leg, share: share); return m })) }
+        }
+        for p in ExplorationPreset.allCases {
+            for v in 0..<max(1, p.views.count) { list.append(("preset-\(p.rawValue)-\(v + 1)", { let m = AppModel(still: true); m.explore(p); m.chooseView(v); return m })) }
+        }
+        return list
     }
 
     /// The app icon, 1024 pixels: the ship climbing past the Earth's limb.
@@ -135,7 +161,22 @@ enum Headless {
             if let only = value(after: "--only"), !name.contains(only) { continue }
             try run(name, scene, warmup: 220)
         }
-        try run("Jupiter's rings, backlit") { i in builder.closeUp(.jupiter, at: SimulationTime.campaignStart, phase: 172, tilt: 3.2, fill: 0.62, size: size, options: options, clock: Double(i) / 60) }
+        if value(after: "--only") == nil { try run("Jupiter's rings, backlit") { i in builder.closeUp(.jupiter, at: SimulationTime.campaignStart, phase: 172, tilt: 3.2, fill: 0.62, size: size, options: options, clock: Double(i) / 60) } }
+        // Sim Phase 3: the tour in real time at its heavier stops, the whole tour in fast motion, every preset, and all overlays at once.
+        func deck(_ name: String, step: Double = 1 / 60, _ prepare: (AppModel) -> Void) throws {
+            if let only = value(after: "--only"), !name.contains(only) { return }
+            let m = AppModel(still: true)
+            m.settings.graphics.samples = 4
+            prepare(m)
+            try run(name) { i in m.playDeck(step); return m.deckScene(size, clock: Double(i) / 60) }
+        }
+        let tour = ShowcaseTour.standard
+        try deck("Showcase, whole tour in fast motion", step: tour.duration / Double(frames + 30)) { $0.holdShowcase(stop: 0, share: 0) }
+        try deck("Showcase, Earthrise") { $0.holdShowcase(stop: 1, leg: 1, share: 0.1) }
+        for (stop, leg, share) in [(1, 0, 0.1), (2, 0, 0.1), (4, 0, 0.98), (5, 0, 0.1), (6, 0, 0.1), (8, 1, 0.2)] { try deck("Showcase, \(tour.stops[stop].title.lowercased().replacingOccurrences(of: "earth", with: "Earth"))") { $0.holdShowcase(stop: stop, leg: leg, share: share) } }
+        for p in ExplorationPreset.allCases { try deck("Preset, \(p.title)") { $0.explore(p) } }
+        try deck("Showcase, Saturn with all overlays") { $0.settings.science = .all; $0.holdShowcase(stop: 5, share: 0.1) }
+        try deck("Preset, Galilean moons with all overlays") { $0.explore(.galilean); $0.chooseView(1); $0.science = .all }
         let ground = renderer.terrainUse
         print(String(format: "terrain cache %.0f MB, %d tiles held | sky and clouds %.0f MB", Double(ground.bytes) / 1048576, ground.held, Double(renderer.skyBytes) / 1048576))
         if value(after: "--only") != nil { return }

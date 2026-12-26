@@ -38,7 +38,7 @@ do {
 }
 
 if arguments.contains("--help") {
-    print("Heliora [--capture-screenshots <folder>] [--all-pages] [--only <name>] | [--benchmark-metal] [--frames <count>] | [--render-scenes <folder>] | [--verify-recording <file>] | [--self-check]")
+    print("Heliora [--capture-screenshots <folder>] [--all-pages] [--only <name>] [--showcase-stop <number> [--leg <number>] [--share <0 to 1>] [--light]] | [--benchmark-metal] [--frames <count>] [--only <name>] | [--render-scenes <folder>] [--only <name>] [--showcase-times <seconds,seconds>] | [--verify-recording <file>] | [--self-check]")
     exit(0)
 }
 

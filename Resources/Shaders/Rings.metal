@@ -49,7 +49,8 @@ fragment SurfaceOut dustRingFragment(SphereOut in [[stage_in]], constant Frame &
     float R = 71492, tall = 6250 / R, outer = s.ring.y, A = dot(d.xy, d.xy), B = dot(o.xy, d.xy), C = dot(o.xy, o.xy) - outer * outer, disc = B * B - A * C; if (disc < 0 || A < 1e-8) discard_fragment();
     float q = sqrt(disc), t0 = max((-B - q) / A, 0.0), t1 = (-B + q) / A, dz = abs(d.z) < 1e-5 ? 1e-5 : d.z, z0 = (-tall - o.z) / dz, z1 = (tall - o.z) / dz; t0 = max(t0, min(z0, z1)); t1 = min(t1, max(z0, z1));
     float3 stretch = float3(1, 1, 1 / (1 - s.ground.w)), oq = o * stretch, dq = d * stretch; float qa = dot(dq, dq), qb = dot(oq, dq), qc = dot(oq, oq) - 1, hit = qb * qb - qa * qc; if (hit > 0) { float t = (-qb - sqrt(hit)) / qa; if (t > 0) t1 = min(t1, t); } if (t1 <= t0) discard_fragment();
-    const int steps = 40; float dt = (t1 - t0) / steps, jitter = hash12(in.position.xy), dusk = 0; float3 sum = 0;
+    // The dust only shows when the Sun is behind it, so fewer steps do from elsewhere.
+    const int steps = int(mix(14.0, 40.0, smoothstep(0.0, 0.6, dot(w, s.sun.xyz)))); float dt = (t1 - t0) / steps, jitter = hash12(in.position.xy), dusk = 0; float3 sum = 0;
     for (int i = 0; i < steps; i++) {
         float3 p = o + d * (t0 + (i + jitter) * dt); float r = length(p.xy), z = abs(p.z), dense = 0;
         float x = saturate((r - 92000 / R) / ((122500.0 - 92000) / R)), thick = mix(tall * 0.42, 0.0045, sqrt(x)); if (r > 92000 / R && r < 123500 / R) dense += 0.46 * (0.12 + 0.88 * x * x) * exp(-z / thick) * smoothstep(0.0, 0.18, x) * mix(0.30, 1.0, x);

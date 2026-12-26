@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.3.0 Sim Phase 3 (build 5)
+
+Heliora can now show you around. This version adds a guided tour, seven ready-made scenes and drawings that explain what you see.
+
+### Added
+
+- Showcase Mode: nine stops from Sol to Pluto and Halley in about eleven minutes, with smooth camera moves, captions and live figures. Pause, step back and forward, loop it, or leave at any point.
+- Presets: Earth–Moon eclipse, Saturn ring shadow, Galilean resonance, Mars transfer window, Earth–Sun Lagrange points, Himalayan skim and Kraken Mare. Most have more than one view.
+- Four science overlays: orbital elements, eclipse and ring shadows, Lagrange points, and distance and scale. Turn each on alone, or choose All or Minimal. Heliora remembers the choice.
+- Shadow cones drawn at their real size, with umbra, penumbra and the share of sunlight that gets through.
+- **Fly from here** moves the ship to what the tour or a preset is showing.
+- An Explore menu with shortcuts, and a Science page on the Flight Deck.
+- Commands to picture any moment of the tour and to time single scenes.
+
+### Changed
+
+- Planets and moons that fill the view take less work to draw.
+- Tours and presets run beside your flight. Leaving one brings the flight back as it was.
+- Astrodynamics tools move to a later version on the roadmap.
+- Saves and recordings from earlier versions still open.
+
 ## 1.2.0 Sim Phase 2 (build 4)
 
 You can now land. This version brings real ground, real skies and rings you can fly into.

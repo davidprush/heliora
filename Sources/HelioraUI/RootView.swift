@@ -49,6 +49,7 @@ public struct RootView: View {
             }
         }
         .padding(.top, 5).padding(.bottom, 9).frame(maxWidth: .infinity)
+        .overlay(alignment: .bottomLeading) { SceneButtons(model: model).padding(.leading, 14).padding(.bottom, 10) }
         .overlay(alignment: .bottomTrailing) { RulesPill(store: model.telemetry).padding(.trailing, 14).padding(.bottom, 11) }
         .background(scheme == .dark ? Color.black.opacity(0.18) : Color.white.opacity(0.28))
     }
@@ -62,6 +63,27 @@ public struct RootView: View {
         case .engineering: EngineeringView(model: model)
         case .settings: SettingsView(model: model, store: model.telemetry)
         }
+    }
+}
+
+/// Starts the showcase or a preset from any page.
+private struct SceneButtons: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { model.toggleShowcase() } label: { label("Showcase", model.isTouring ? "stop.fill" : "play.fill", on: model.isTouring) }.buttonStyle(.plain).help("A guided flight past the best sights (⇧⌘S)")
+            Menu {
+                ForEach(ExplorationPreset.allCases) { p in Button { model.explore(p) } label: { Label(p.title, systemImage: p.symbol) } }
+                if model.deck != .flight { Divider(); Button("Return to Free Flight") { model.returnToFlight() } }
+            } label: { label("Presets", "square.grid.2x2.fill", on: model.deck.preset != nil) }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("Famous arrangements, ready to look at")
+        }
+    }
+    private func label(_ text: String, _ icon: String, on: Bool) -> some View {
+        HStack(spacing: 5) { Image(systemName: icon).font(.system(size: 9.5, weight: .bold)); Text(text).font(.system(size: 11.5, weight: .semibold)) }
+            .padding(.horizontal, 10).padding(.vertical, 5).foregroundStyle(on ? .white : .primary)
+            .background(Capsule().fill(on ? Theme.accent : Color.primary.opacity(0.06))).overlay(Capsule().strokeBorder(on ? .clear : Theme.border(scheme))).contentShape(Capsule())
     }
 }
 

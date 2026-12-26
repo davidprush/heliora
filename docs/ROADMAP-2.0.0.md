@@ -1,30 +1,30 @@
 # Heliora roadmap
 
-Status, Dec 25, 2026: the **Simulation Enhancement Track is active**. The 2.0.0 game (combat, co-op and the Dyson campaign) is **parked** after Milestone 1 as a low-priority, long-term option.
+Status, Dec 26, 2026: all three phases of the **Simulation Enhancement Track are built**, and the last one awaits its desk test. The 2.0.0 game (combat, co-op and the Dyson campaign) is **parked** after Milestone 1 as a low-priority, long-term option.
 
 ## 0. Direction: the simulator comes first
 
 On Dec 25, 2026, David P. Rush approved the Simulation Enhancement Plan. Heliora is to be judged on orbital physics, light, scale and visual fidelity. The game design in Sections 1 to 9 is kept in full, because it may be picked up again, but nothing in it is next.
 
-### The four phases
-Each phase ends in its own checked DMG and a desk test. On Dec 25, 2026 the ground, skies and rings moved ahead of astrodynamics.
+### The three phases
+Each phase ends in its own checked DMG and a desk test. Ground, skies and rings moved ahead on Dec 25, 2026, and tours moved ahead on Dec 26, 2026. Astrodynamics tools come later.
 
 | Phase | Content | Done when |
 | --- | --- | --- |
 | **Sim 1. Light and an expanded Solar System** (built, awaiting its desk test) | Free Flight by default. Ceres, Vesta, 1P/Halley, 2P/Encke, 67P/Churyumov–Gerasimenko and seven Lagrange points. Eclipses with umbra and penumbra, soft ring shadows, plumes and auroras. The optical telescope and the events list | Free Flight shows no combat clutter, the new bodies can be visited, a predicted eclipse is visible on the shadowed body at the predicted time, and the M1 frame budget holds |
 | **Sim 2. Real ground, skies and rings** (1.2.0, built, awaiting its desk test) | Measured heights for Earth, Mars and the Moon and made ground elsewhere, landings, hover and low flight, 74 landmarks, the surface camera, air drag and entry heating, layered skies, volumetric clouds, entry glow, flattened giants, Saturn's rings down to single lumps of ice, Jupiter's backlit rings, wind and entry sound | The ship lands and stays put, a landing replays identically, and every scene holds 60 frames a second at 2560×1600 on an M1 |
-| Sim 3. Astrodynamics | 3D burn handles, porkchop plot, gravity assists, full orbital elements and ground track, J2, optional radiation pressure, docking with three fictional stations, flyby probes | A porkchop choice flies the matching Lambert transfer, a gravity assist can be planned and flown, a docking succeeds, and recordings still replay identically |
-| Sim 4. Tours and discovery | Fact cards, four exploration scenarios, science overlays, cockpit overlay and the unattended Showcase Tour | The tour runs unattended and resets itself, and the four scenarios load |
+| **Sim 3. Tours, showcase and science overlays** (1.3.0, completed, awaiting its desk test) | Showcase Mode: nine stops in about eleven minutes, with captions, live figures, pause, stepping, loop and exit. Seven presets: Earth–Moon eclipse, Saturn ring shadow, Galilean resonance, Mars transfer window, Earth–Sun Lagrange points, Himalayan skim and Kraken Mare. Overlays for orbital elements, shadows, Lagrange points and scale | The tour runs unattended and can loop, every preset loads, leaving either returns the crew's flight unchanged, and every tour stop and preset holds 60 frames a second at 2560×1600 on an M1 |
+| Later. Astrodynamics | 3D burn handles, porkchop plot, gravity assists, ground track, J2, optional radiation pressure, docking with three fictional stations, flyby probes | A porkchop choice flies the matching Lambert transfer, a gravity assist can be planned and flown, a docking succeeds, and recordings still replay identically |
 
 ### Defaults, locked Dec 25, 2026
 
 | # | Question | Decision |
 | --- | --- | --- |
 | S1 | Where does the track start? | From Milestone 1, with new flights in Free Flight. Its physics and recordings stay, and combat clutter stays off |
-| S2 | How is the work split? | The four phases above, each with a checked DMG |
+| S2 | How is the work split? | The three phases above, each with a checked DMG. Astrodynamics follows if it is picked up |
 | S3 | What joins the catalog first? | Ceres, Vesta, Halley and a few periodic comets, and the Lagrange points. The 21 moons stay |
-| S4 | How far does gravity go in Sim 1? | The third-body fourth-order Runge–Kutta model stays as it is. Drag and entry heating belong to Sim 2, J2 and radiation pressure to Sim 3 |
-| S5 | What is the Showcase Tour? | Twelve minutes, unattended, exploration only: Earth at night, Earthrise, a lunar flyby, Mars, Saturn's rings, the Enceladus and Europa plumes, and a close pass of the Sun |
+| S4 | How far does gravity go in Sim 1? | The third-body fourth-order Runge–Kutta model stays as it is. Drag and entry heating belong to Sim 2, J2 and radiation pressure to the later astrodynamics work |
+| S5 | What is the Showcase Tour? | About eleven minutes, unattended, exploration only: Sol, Earth and Earthrise, Mars, the asteroid belt and Lagrange points, Jupiter, Saturn's rings, Enceladus and Titan, the ice giants, and Pluto with Halley |
 | S6 | What happens to combat and co-op? | Parked, not deleted. `Staging200` stays compiled, unregistered and invisible in Free Flight |
 
 ### What parking means
@@ -42,7 +42,7 @@ Everything below was approved on Dec 25, 2026, before the change of direction. I
 
 ## 1. From simulator to game
 
-1.0.0 is a simulator: real distances, real gravity and one honest ship. 2.0.0 puts a reason to fly on top of it. Two people crew ISV Meridian, build a Dyson swarm around the Sun, and defend it with physics that a client or a physicist can watch without wincing.
+1.0.0 is a simulator: real distances, real gravity and one honest ship. 2.0.0 puts a reason to fly on top of it. Two people crew ISV Meridian, build a Dyson swarm around the Sun, and defend it with physics that a physicist can watch without wincing.
 
 Four rules carry over:
 

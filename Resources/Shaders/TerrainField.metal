@@ -37,8 +37,12 @@ static float3 terrainRandom(uint h) { return float3(h & 1023, (h >> 10) & 1023, 
 
 static float terrainNoise(int3 cell, float3 f, uint seed) {
     float3 s = f * f * f * (f * (f * 6 - 15) + 10); float v = 0;
+    // The first step of terrainHash is shared by the eight corners. Whole-number products are slow on the GPU.
+    const uint3 m = uint3(0x8da6b343u, 0xd8163841u, 0xcb1ab31fu), near = uint3(cell) * m, far = near + m;
     for (int k = 0; k < 8; k++) {
-        int3 o = int3(k & 1, (k >> 1) & 1, k >> 2); float3 g = terrainRandom(terrainHash(cell + o, seed)) * 2 - 1, w = select(1 - s, s, o == 1);
+        bool3 o = bool3(k & 1, k & 2, k & 4); uint3 c = select(near, far, o); uint h = c.x ^ c.y ^ c.z ^ seed;
+        h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 14;
+        float3 g = terrainRandom(h) * 2 - 1, w = select(1 - s, s, o);
         v += w.x * w.y * w.z * dot(g, f - float3(o));
     }
     return v;
@@ -68,8 +72,9 @@ static float2 terrainCells(float3 p, uint seed) {
 /// Presses one landform into the ground. e is the offset from its centre in radii.
 static void landform(constant Landform &l, float3 e, thread float &h, thread float &sea) {
     float3 w = e / l.direction.w; float x = length(w); if (x >= 2) return;
-    float2 q = float2(dot(w, l.axis.xyz), dot(w, cross(l.direction.xyz, l.axis.xyz))); float H = l.shape.y, p = l.shape.z, ratio = l.axis.w; uint seed = uint(l.shape.w);
-    switch (int(l.shape.x)) {
+    float2 q = float2(dot(w, l.axis.xyz), dot(w, cross(l.direction.xyz, l.axis.xyz))); float H = l.shape.y, p = l.shape.z, ratio = l.axis.w; uint seed = uint(l.shape.w); int kind = int(l.shape.x);
+    if ((kind == 3 || kind == 5 || kind == 8) && abs(q.x) >= 1) return;
+    switch (kind) {
         case 1: {                   // crater
             float y = x * (1 + 0.08 * terrainFbm(w * 3, seed, 3)), rim = y < 1 ? smoothstep(0.72, 1.0, y) : exp(-(y - 1) * 5);
             h += -H * (1 - smoothstep(0.52, 1.0, y)) + 0.24 * H * rim * (1 - smoothstep(1.6, 2.0, x)) + p * H * max(0.0, 1 - x / 0.2) * (0.8 + 0.5 * terrainNoise(w * 14, seed + 9)); break; }
@@ -110,7 +115,11 @@ static void landform(constant Landform &l, float3 e, thread float &h, thread flo
 /// Colour of a landform: mixes its tint into the ground and returns the glow of lava.
 static float landformTint(constant Landform &l, float3 e, thread float3 &albedo) {
     float3 w = e / l.direction.w; float x = length(w); if (x >= 2 || l.tint.w <= 0) return 0;
-    float2 q = float2(dot(w, l.axis.xyz), dot(w, cross(l.direction.xyz, l.axis.xyz))); uint seed = uint(l.shape.w); float n = terrainFbm(w * 4, seed + 21, 4), mask = 0, glow = 0;
+    float2 q = float2(dot(w, l.axis.xyz), dot(w, cross(l.direction.xyz, l.axis.xyz))); uint seed = uint(l.shape.w); int kind = int(l.shape.x);
+    // Long shapes end at both tips, so most of the ground around them needs no more work.
+    if ((kind == 3 || kind == 5 || kind == 8) && abs(q.x) >= 1) return 0;
+    if (kind == 3 && abs(q.y) > 2.95 * l.axis.w) return 0;
+    float n = terrainFbm(w * 4, seed + 21, 4), mask = 0, glow = 0;
     switch (int(l.shape.x)) {
         case 1: mask = (1 - smoothstep(0.55, 1.25, x + 0.2 * n)) * (0.75 + 0.4 * n) ; break;
         case 2: mask = exp(-x * x * 4) * (0.8 + 0.6 * n); break;

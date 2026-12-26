@@ -127,7 +127,7 @@ public final class LabelStore: ObservableObject { @Published public var labels: 
 
 /// Owns the simulation, the renderer, sound and controls, and connects them to the interface. Main thread only.
 public final class AppModel: ObservableObject {
-    @Published public var tab = AppTab.flight { didSet { if tab != oldValue { input.release() } } }
+    @Published public var tab = AppTab.flight { didSet { if tab != oldValue { input.release(); leaveDeck() } } }
     @Published public var settings: AppSettings { didSet { applySettings(old: oldValue) } }
     @Published public var flightCamera = CameraRig.flight(.chase)
     @Published public var orreryCamera = CameraRig.orrery
@@ -140,6 +140,13 @@ public final class AppModel: ObservableObject {
     @Published public var showsCatalog = true
     /// The surface page of the left column, the world it lists and the chosen place.
     @Published public var showsSurface = false
+    /// The science page of the left column.
+    @Published public var showsScience = false
+    /// The crew's flight, the showcase or a preset.
+    @Published public internal(set) var deck = DeckScene.flight
+    @Published var presetScience = ScienceOverlays()
+    /// Black in front of the 3D view during a change of scene, 0 to 1.
+    @Published var curtain = 0.0
     @Published var surfaceWorld: BodyID?
     @Published var pickedPlace: String?
     /// Magnification set by hand. Nil fits the target.
@@ -155,7 +162,12 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var problem: String?
 
     public let telemetry = TelemetryStore(), flightLabels = LabelStore(), orreryLabels = LabelStore(), telescopeLabels = LabelStore()
+    let explore = ExploreStore()
     public let simulation: Simulation
+    /// The ship and clock of tours and presets. The crew's own flight waits untouched.
+    public let stage = Simulation()
+    var run = StageState()
+    var awake: NSObjectProtocol?
     public private(set) var renderer: Renderer?
     let scenes: SceneBuilder
     let sound = Soundscape()
@@ -167,7 +179,8 @@ public final class AppModel: ObservableObject {
     public var stillClock = 40.0
     public var stillPose: CameraPose?
 
-    private var clock = 0.0, sampled = 0.0, lastTick = CACurrentMediaTime(), tickedByFrame = true
+    private(set) var clock = 0.0
+    private var sampled = 0.0, lastTick = CACurrentMediaTime(), tickedByFrame = true
     private var fallback: Timer?, noticeTask: DispatchWorkItem?
     private var saveURL: URL? { ComputePreference.supportFolder?.appendingPathComponent("flight.json") }
 
@@ -218,11 +231,14 @@ public final class AppModel: ObservableObject {
             guard let self, [.flight, .orrery, .planner].contains(self.tab) else { return false }
             return !(NSApp.keyWindow?.firstResponder is NSText)
         }
+        input.isInScene = { [weak self] in self.map { $0.deck != .flight && $0.tab == .flight } ?? false }
         input.onAction = { [weak self] in self?.perform($0, from: $1) }
         input.onControllerChange = { [weak self] name in self?.controllerName = name; if let name { self?.show("\(name) connected") } }
         input.start()
         controllerName = input.controllerName
         if !isQuiet { sound.start() }
+        // The dates behind the tour and the presets take a moment to find, so that is done early.
+        DispatchQueue.global(qos: .utility).async { _ = ShowcaseTour.standard; for p in ExplorationPreset.allCases { _ = p.date } }
         soundStatus = sound.status
         // Keeps the flight going on pages without a 3D view.
         fallback = Timer.scheduledTimer(withTimeInterval: 1 / 30, repeats: true) { [weak self] _ in
@@ -265,6 +281,7 @@ public final class AppModel: ObservableObject {
     var options: RenderOptions {
         var o = settings.graphics.options(showOrbits: settings.showOrbits, showTrajectory: settings.showTrajectory, showMarkers: settings.showMarkers)
         o.showSwarm = simulation.systems.rules.hasSystems
+        o.overlays = sceneOverlays()
         return o
     }
 
@@ -274,11 +291,12 @@ public final class AppModel: ObservableObject {
         let step = min(dt, 0.1), frame = input.frame()
         clock += step
         // Stick and keys go through the same queue as every other command. Only changes are sent.
-        let demand = simulation.isPaused ? FlightInput() : frame.flight
+        let simulation = active, isWatching = simulation === stage && deck.preset?.stage != .surface
+        let demand = simulation.isPaused || isWatching ? FlightInput() : frame.flight
         if demand != simulation.input { simulation.submit(.steer(demand), from: input.source) }
-        if frame.throttleRate != 0, simulation.transfer == nil, !simulation.isPaused { simulation.submit(.throttle(simulation.ship.throttle + frame.throttleRate * step), from: input.source) }
-        if frame.cameraYaw != 0 || frame.cameraPitch != 0 { flightCamera.yaw += frame.cameraYaw * step; flightCamera.pitch = (flightCamera.pitch + frame.cameraPitch * step).clamped(-1.5, 1.5) }
-        simulation.step(realSeconds: step)
+        if frame.throttleRate != 0, !isWatching, simulation.transfer == nil, !simulation.isPaused { simulation.submit(.throttle(simulation.ship.throttle + frame.throttleRate * step), from: input.source) }
+        if frame.cameraYaw != 0 || frame.cameraPitch != 0 { if deck == .flight { flightCamera.yaw += frame.cameraYaw * step; flightCamera.pitch = (flightCamera.pitch + frame.cameraPitch * step).clamped(-1.5, 1.5) } else { dragDeck(-frame.cameraYaw * step / 0.006, frame.cameraPitch * step / 0.006) } }
+        if simulation === stage { advanceStage(step) } else { simulation.step(realSeconds: step) }
         for event in simulation.drainEvents() {
             if let c = Soundscape.chime(for: event) { sound.play(c) }
             if let e = Soundscape.effect(for: event) { sound.play(e) }
@@ -287,14 +305,14 @@ public final class AppModel: ObservableObject {
         updateSound()
         sampled += step
         if sampled >= 0.1 {
-            sampled = 0; telemetry.now = Telemetry(simulation)
+            sampled = 0; refresh()
             if tab == .orrery || (tab == .atlas && atlasMode == .events) { refreshEvents() }
         }
     }
 
     private func updateSound() {
         guard sound.isRunning else { return }
-        let s = simulation, pose = SceneBuilder.flightPose(flightCamera, simulation: s)
+        let s = active, pose = s === stage ? stagePose ?? SceneBuilder.flightPose(run.rig, simulation: s) : SceneBuilder.flightPose(flightCamera, simulation: s)
         func local(_ v: Vec3) -> Vec3 { Vec3(v.dot(pose.right), v.dot(pose.up), v.dot(pose.forward)) }
         let nozzle = s.shipState.position - pose.position + s.ship.attitude.act([-0.034, 0, 0])
         let use = min(1, s.rcsActivity.length + s.rotationActivity.length * 0.6)
@@ -306,7 +324,7 @@ public final class AppModel: ObservableObject {
 
     func flightScene(_ size: SIMD2<Float>, _ dt: Double) -> RenderScene? {
         if !isStill { tick(dt); framesDrawn += 1 }
-        let scene = scenes.flight(simulation, rig: flightCamera, pose: stillPose, size: size, options: options, clock: isStill ? stillClock : clock)
+        let scene = deck != .flight ? stageScene(size) : scenes.flight(simulation, rig: flightCamera, pose: stillPose, size: size, options: options, clock: isStill ? stillClock : clock)
         publish(scene.labels, to: flightLabels)
         return scene
     }
@@ -451,6 +469,8 @@ public final class AppModel: ObservableObject {
     }
 
     public func perform(_ action: ControlAction, from source: CommandSource = .player) {
+        if performOnDeck(action) { return }
+        let simulation = active
         // Free Flight has no contacts, weapons or radiator orders, so those keys rest.
         if !simulation.systems.rules.hasSystems, [.toggleRadiators, .toggleRadar, .nextContact, .faceContact, .fire, .takeAdvice].contains(action) { return }
         switch action {
@@ -488,21 +508,24 @@ public final class AppModel: ObservableObject {
         case .land: if order(.land(nil)) { sound.play(.click) }
         case .takeOff: if order(.takeOff) { sound.play(.click) }
         case .ascend: if order(.ascend) { sound.play(.click) }
+        case .showcase, .nextStop, .previousStop, .leaveScene: break
         }
         refresh()
     }
 
-    func refresh() { telemetry.now = Telemetry(simulation) }
+    func refresh() { telemetry.now = Telemetry(active); refreshExploration() }
+    /// Another page pauses a tour, and it waits there.
+    private func leaveDeck() { if tab != .flight, isTouring { run.director.isPaused = true }; keepAwake() }
     /// Sends one command to the engine and tells the crew when it is refused.
     @discardableResult func order(_ command: ShipCommand, from source: CommandSource = .player) -> Bool {
-        let outcome = simulation.issue(command, from: source)
+        let outcome = active.issue(command, from: source)
         if case .refused(let why) = outcome { show(why); sound.play(.refused) }
         refresh()
         return outcome.isApplied
     }
     func setHold(_ h: AttitudeHold) { if order(.hold(h)) { sound.play(.click) } }
     func setThrottle(_ t: Double) { order(.throttle(t)) }
-    func togglePause() { order(.pause(!simulation.isPaused)) }
+    func togglePause() { order(.pause(!active.isPaused)) }
     func toggleRadiators() { order(.radiators(simulation.systems.thermal.command > 0.5 ? 0 : 1)) }
     func selectContact(_ id: UUID?) { if order(.track(id)) { sound.play(.click) } }
     private func cycleContact() {
@@ -535,7 +558,7 @@ public final class AppModel: ObservableObject {
         } catch { show("The recording could not be saved.") }
     }
     func changeWarp(_ by: Int) {
-        let steps = Simulation.warpSteps, i = steps.lastIndex { $0 <= simulation.requestedWarp } ?? 0
+        let steps = Simulation.warpSteps, i = steps.lastIndex { $0 <= active.requestedWarp } ?? 0
         order(.warp(steps[min(max(0, i + by), steps.count - 1)]))
     }
     func setTarget(_ id: BodyID) { order(.target(id)); selected = id; pickedPoint = nil; telescopePower = nil }

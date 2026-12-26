@@ -1,4 +1,5 @@
 import AppKit
+import HelioraCore
 import HelioraUI
 import SwiftUI
 
@@ -40,9 +41,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func newFlight(_ sender: Any?) { model.newFlight(.allCases[(sender as? NSMenuItem)?.tag ?? 0]); model.tab = .flight }
     /// Items for full systems only show while those systems are on.
     func menuNeedsUpdate(_ menu: NSMenu) {
+        // Explore menu: ticks beside the overlays in use, and the exit only while there is something to leave.
+        for i in menu.items {
+            if i.action == #selector(overlay(_:)) { i.state = AppDelegate.isOn(i.tag, model.science) ? .on : .off }
+            if i.action == #selector(showcase(_:)) { i.title = model.isTouring ? "Stop Showcase" : "Start Showcase" }
+            if i.action == #selector(freeFlight(_:)) { i.isHidden = model.deck == .flight }
+        }
         let full = model.simulation.systems.rules.hasSystems
         for i in menu.items where i.action == #selector(launchDrone(_:)) || (i.action == #selector(newFlight(_:)) && i.tag > 0) { i.isHidden = !full }
     }
+    @objc func showcase(_ sender: Any?) { model.toggleShowcase() }
+    @objc func preset(_ sender: NSMenuItem) { model.explore(ExplorationPreset.allCases[sender.tag]) }
+    @objc func freeFlight(_ sender: Any?) { model.returnToFlight() }
+    @objc func overlay(_ sender: NSMenuItem) {
+        switch sender.tag { case 0: model.science.orbit.toggle(); case 1: model.science.shadow.toggle(); case 2: model.science.points.toggle(); case 3: model.science.scale.toggle(); case 4: model.science = .all; default: model.science = .none }
+    }
+    private static func isOn(_ tag: Int, _ s: ScienceOverlays) -> Bool { switch tag { case 0: s.orbit; case 1: s.shadow; case 2: s.points; case 3: s.scale; case 4: s == .all; default: s.isEmpty } }
     @objc func launchDrone(_ sender: Any?) { model.launchDrone() }
     @objc func record(_ sender: NSMenuItem) { model.toggleRecording(); sender.title = model.isRecording ? "Stop and Save Recording" : "Record Flight" }
     @objc func refuel(_ sender: Any?) { model.refuel() }
@@ -81,6 +95,10 @@ enum MainMenu {
         ])
         flight.delegate = d
         d.menuNeedsUpdate(flight)
+        let explore = menu("Explore", [item("Start Showcase", #selector(AppDelegate.showcase(_:)), "s", [.command, .shift], target: d), item("Return to Free Flight", #selector(AppDelegate.freeFlight(_:)), target: d), .separator()]
+            + ExplorationPreset.allCases.enumerated().map { item($1.title, #selector(AppDelegate.preset(_:)), "\($0 + 1)", [.command, .option], target: d, tag: $0) } + [.separator()]
+            + ["Orbital Elements", "Eclipses and Shadows", "Lagrange Points", "Distance and Scale", "All Science", "Minimal"].enumerated().map { item($1, #selector(AppDelegate.overlay(_:)), target: d, tag: $0) })
+        explore.delegate = d
         _ = menu("View", AppTab.allCases.enumerated().map { item($1.title, #selector(AppDelegate.openTab(_:)), "\($0 + 1)", target: d, tag: $0) }
             + [.separator(), item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
         NSApp.windowsMenu = menu("Window", [item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Zoom", #selector(NSWindow.performZoom(_:))), item("Close", #selector(NSWindow.performClose(_:)), "w")])

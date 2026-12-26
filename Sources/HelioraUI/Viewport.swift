@@ -46,9 +46,10 @@ struct SceneView: View {
         let speed = model.settings.controls.mouseSensitivity
         switch kind {
         case .flight:
-            v.onDrag = { model.flightCamera.drag(x: $0 * speed, y: $1 * speed) }
-            v.onZoom = { model.flightCamera.zoom($0, in: 60...4000) }
+            v.onDrag = { model.dragDeck($0 * speed, $1 * speed) }
+            v.onZoom = { model.zoomDeck($0) }
             v.onClick = { p in
+                guard model.deck == .flight else { return }
                 if let c = nearestContact(p, model.flightLabels.labels) { model.selectContact(c) } else if let o = nearest(p, model.flightLabels.labels) { model.pick(o) }
             }
         case .telescope: break
@@ -105,10 +106,12 @@ struct LabelCanvas: View {
                 let box = text.measure(in: size), below = l.offset >= 0
                 let y = (l.point.y + l.offset) * size.height + (below ? 3 : -box.height)
                 var rect = CGRect(x: l.point.x * size.width - box.width / 2, y: y, width: box.width, height: box.height), tries = 0
-                func blocked() -> Bool { taken.contains { $0.insetBy(dx: -3, dy: -1).intersects(rect) } }
+                func blocked() -> Bool { taken.contains { $0.insetBy(dx: l.id.hasPrefix("ring-") ? -9 : -3, dy: l.id.hasPrefix("ring-") ? -3 : -1).intersects(rect) } }
                 while blocked(), tries < 4, l.style != .moon { rect.origin.y += below ? 7 : -7; tries += 1 }
                 guard !blocked() else { continue }
                 taken.append(rect)
+                // Names on the bright rings get a dark plate.
+                if l.id.hasPrefix("ring-") { context.fill(Path(roundedRect: rect.insetBy(dx: -4, dy: -1), cornerRadius: 4), with: .color(.black.opacity(0.62))) }
                 var shade = context
                 shade.addFilter(.shadow(color: .black.opacity(0.9), radius: 3))
                 shade.draw(text, in: rect)

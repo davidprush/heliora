@@ -25,29 +25,11 @@ enum SurfaceScenes {
         }
     }
 
-    /// The first time after the start when the Sun stands at a height over a place.
-    static func time(_ id: BodyID, _ d: Vec3, sun wanted: Double, evening: Bool) -> SimulationTime {
-        let body = Catalog.body(id), start = SimulationTime.campaignStart, day = min(body.dayLength, 400 * Astro.day), step = day / 720
-        func elevation(_ t: SimulationTime) -> Double { let p = Ephemeris.state(of: id, at: t).position; return 90 - acos(body.orientation(at: t).act(d).dot(-p.normalizedOrZero).clamped(-1, 1)).degrees }
-        var best = start, least = Double.infinity, last = elevation(start)
-        // Near the poles the wanted Sun may only come in another season.
-        for season in 0..<16 where least > 4 {
-            let from = start + Double(season) * 1.9 * 365.25 * Astro.day
-            last = elevation(from)
-            for i in 1...760 {
-                let t = from + step * Double(i), e = elevation(t), score = abs(e - wanted) + ((e < last) == evening ? 0 : 30)
-                if score < least { least = score; best = t }
-                last = e
-            }
-        }
-        return best
-    }
-
     static func simulation(_ s: Shot) -> Simulation { let sim = Simulation(); stage(sim, s); return sim }
     /// Puts a flight into a moment.
     static func stage(_ sim: Simulation, _ s: Shot) {
         var d = Landmark.direction(latitude: s.latitude, longitude: s.longitude)
-        sim.setTime(time(s.body, d, sun: s.sun, evening: s.evening))
+        sim.setTime(SunClock.time(s.body, d, sun: s.sun, evening: s.evening))
         if s.height == nil, !s.exact, let g = GroundModel.of(s.body) { d = g.landingSpot(near: d) }
         let point = SurfacePoint(d)
         if let h = s.height { sim.issue(.placeOver(s.body, point, height: h)) } else { sim.issue(.placeOnGround(s.body, point, heading: s.heading)) }
@@ -82,7 +64,7 @@ enum SurfaceScenes {
         }
         /// Skims over the ground at a steady speed, so new ground is made in every frame.
         func skim(_ id: BodyID, _ latitude: Double, _ longitude: Double, height: Double, speed: Double) -> (Int) -> RenderScene {
-            let sim = Simulation(time: time(id, Landmark.direction(latitude: latitude, longitude: longitude), sun: 24, evening: false)), step = (speed / 60 / Catalog.body(id).radius).degrees
+            let sim = Simulation(time: SunClock.time(id, Landmark.direction(latitude: latitude, longitude: longitude), sun: 24, evening: false)), step = (speed / 60 / Catalog.body(id).radius).degrees
             return { i in
                 sim.issue(.placeOver(id, SurfacePoint(latitude: latitude + Double(i) * step, longitude: longitude), height: height)); sim.advance(by: 1.0 / 60)
                 return builder.flight(sim, rig: CameraRig(preset: .surface, yaw: 3.0, pitch: 0.10, distance: 90, fieldOfView: 52), size: size, options: options, clock: Double(i) / 60)

@@ -99,12 +99,14 @@ static float ridged(texture3d<float> t, float3 p, int octaves) {
 /// One layer of impact craters: slope and height, plus a fresh-ejecta brightness.
 static float4 craterLayer(float3 p, float density, thread float &bright) {
     float3 cell = floor(p - 0.5); float4 sum = 0;
+    // hash33 written out: the corners share its first step, and most of them hold no crater.
+    const float3 K = float3(.1031, .1030, .0973), near = fract(cell * K), far = fract((cell + 1) * K);
     for (int k = 0; k < 8; k++) {
-        float3 id = cell + float3(k & 1, (k >> 1) & 1, k >> 2), h = hash33(id);
-        if (h.z > density) continue;
-        float3 d = p - (id + 0.5 + (h - 0.5) * 0.55);
-        float r = mix(0.13, 0.44, h.x * h.x), l = length(d), x = l / r;
-        if (x > 1.9) continue;
+        bool3 o = bool3(k & 1, k & 2, k & 4); float3 q = select(near, far, o); q += dot(q, q.yxz + 33.33);
+        float3 h = fract((q.xxy + q.yxx) * q.zyx); if (h.z > density) continue;
+        float3 d = p - (cell + float3(o) + 0.5 + (h - 0.5) * 0.55);
+        float r = mix(0.13, 0.44, h.x * h.x), far2 = dot(d, d); if (far2 > 3.61 * r * r) continue;
+        float l = sqrt(far2), x = l / r;
         float bowl = saturate(1 - x * x), rim = exp(-(x - 1) * (x - 1) * 15);
         float slope = (x < 1 ? 3.2 * x * bowl : 0) - 0.36 * rim * 30 * (x - 1);
         sum += float4(d / max(l, 1e-4) * slope, (-0.8 * bowl * bowl + 0.36 * rim) * r);
@@ -114,6 +116,7 @@ static float4 craterLayer(float3 p, float density, thread float &bright) {
 }
 
 static float4 craters(float3 n, float scale, int layers, float density, float pixel, thread float &bright) {
+    if (density <= 0) return 0;
     float4 sum = 0; float weight = 1;
     for (int i = 0; i < layers; i++) {
         float fade = 1 - smoothstep(0.12, 0.45, pixel * scale);
@@ -233,6 +236,10 @@ vertex SphereOut surfaceVertex(uint id [[vertex_id]], uint instance [[instance_i
 
 struct SurfaceOut { float4 color [[color(0)]]; float depth [[depth(any)]]; };
 
+/// Set when the program is built for one kind of body. Leaving the other kinds out makes it much faster.
+constant int onlyKind [[function_constant(0)]];
+static int bodyKind(constant Sphere &s) { if (is_function_constant_defined(onlyKind)) return onlyKind; return int(s.axisY.w + 0.5); }
+
 struct Surface { float3 albedo; float3 slope; float relief; float3 glow; float gloss; };
 
 static float3 mix3(float3 a, float3 b, float3 c, float t) { return t < 0.5 ? mix(a, b, t * 2) : mix(b, c, t * 2 - 1); }
@@ -256,30 +263,37 @@ static float4 mapRelief(texture2d<float> map, float3 n, float pixel, float km) {
     float3 east = float3(-n.y, n.x, 0) / max(length(n.xy), 1e-4), north = cross(n, east); float step_ = 2 * grid * M_PI_F / size.y * km;
     return float4((east * (r - l) / across + north * (u - d)) / step_, map.sample(mapSampler, uv, level(lod)).r);
 }
-static float3 place(float latitude, float longitude) { float a = latitude * M_PI_F / 180, b = longitude * M_PI_F / 180; return float3(cos(a) * cos(b), cos(a) * sin(b), sin(a)); }
 
+// Tables stay in constant memory. A copy for each pixel is very slow.
+// Directions worked out from latitude and longitude, then one over the radius in radians.
+constant float4 seas[20] = { float4(0.8061819, -0.2311689, 0.5446390, 2.864789), float4(0.8420821, 0.2655075, 0.4694716, 4.774649), float4(0.8477521, 0.5093808, 0.1478094, 3.819718), float4(0.4925334, 0.8197132, 0.2923717, 6.366199), float4(0.6231959, 0.7695828, -0.1391731, 4.407368), float4(0.7856349, 0.5603879, -0.2621892, 8.814735), float4(0.8927874, -0.2729525, -0.3583679, 4.774649), float4(0.7139545, -0.5699424, -0.4067366, 7.639437), float4(0.5117933, -0.7880925, 0.3420201, 3.015567), float4(0.6675006, -0.7413346, 0.0697565, 3.370340), float4(0.9065203, -0.3847950, -0.1736482, 8.185115), float4(0.9724474, 0.0611812, 0.2249511, 11.459151), float4(0.5117933, -0.1862775, 0.8386706, 6.366199), float4(0.5570650, 0.0487369, 0.8290376, 7.161974), float4(0.4982445, 0.2538683, 0.8290376, 7.161974), float4(0.8507781, -0.5111991, 0.1218693, 6.366199), float4(-0.0494846, -0.9442228, -0.3255682, 11.459151), float4(-0.7556164, 0.4721615, 0.4539905, 12.732398), float4(0.4545195, -0.5416752, 0.7071068, 4.774649), float4(0.9834581, -0.1734102, -0.0523360, 9.549292) };
+constant float3 young[6] = { float3(0.7139124, -0.1413585, -0.6858184), float3(0.9259432, -0.3388471, 0.1667687), float3(0.7801493, -0.6095194, 0.1409012), float3(0.6186127, -0.6750973, 0.4019478), float3(0.6576986, 0.7003779, 0.2773147), float3(0.4789724, 0.8640892, -0.1547104) };
+// How bright each one is, and how fast its rays fade.
+constant float2 youngRays[6] = { float2(1, 2.4), float2(0.55, 5.5), float2(0.42, 8), float2(0.6, 10), float2(0.5, 9), float2(0.35, 8) };
 static Surface moonSurface(constant Sphere &s, float3 n, texture3d<float> t, float pixel, texture2d<float> map) {
-    // The near side is +x. Maria are the low plains inside the great near-side basins: latitude, longitude, radius in degrees.
-    const float3 seas[20] = { float3(33, -16, 20), float3(28, 17.5, 12), float3(8.5, 31, 15), float3(17, 59, 9), float3(-8, 51, 13), float3(-15.2, 35.5, 6.5), float3(-21, -17, 12), float3(-24, -38.6, 7.5), float3(20, -57, 19), float3(4, -48, 17), float3(-10, -23, 7), float3(13, 3.6, 5), float3(57, -20, 9), float3(56, 5, 8), float3(56, 27, 8), float3(7, -31, 9), float3(-19, -93, 5), float3(27, 148, 4.5), float3(45, -50, 12), float3(-3, -10, 6) };
+    // The near side is +x. Maria are the low plains inside the great near-side basins.
     Surface o = rocky(s, n, t, pixel, 3.1); float4 h = mapRelief(map, n, pixel, 1737.4), w = fbm(t, n * 6.5, 4, 0.55); float maria = 0;
-    for (int i = 0; i < 20; i++) { float d = distance(n, place(seas[i].x, seas[i].y)) + w.w * 0.09, r = seas[i].z * M_PI_F / 180; maria = max(maria, 1 - smoothstep(r * 0.88, r * 1.10, d)); }
+    float nearest = 9; for (int i = 0; i < 20; i++) nearest = min(nearest, (distance(n, seas[i].xyz) + w.w * 0.09) * seas[i].w);
+    maria = 1 - smoothstep(0.88, 1.10, nearest);
     maria *= smoothstep(-0.55, -1.25, h.w + 0.5 * w.w);
     // Bright rays of the youngest craters.
-    const float4 young[6] = { float4(-43.3, -11.2, 1, 2.4), float4(9.6, -20.1, 0.55, 5.5), float4(8.1, -38, 0.42, 8), float4(23.7, -47.5, 0.6, 10), float4(16.1, 46.8, 0.5, 9), float4(-8.9, 61, 0.35, 8) }; float rays = 0;
+    float rays = 0;
     for (int i = 0; i < 6; i++) {
-        float3 c = place(young[i].x, young[i].y), e = normalize(cross(float3(0, 0, 1), c)), q = n - c; float d = length(q), a = atan2(dot(q, cross(c, e)), dot(q, e));
-        rays += exp(-d * young[i].w) * young[i].z * (0.22 + 0.9 * pow(saturate(0.5 + 1.1 * noise(t, float3(cos(a) * 1.1, sin(a) * 1.1, i * 3 + 0.5) * 2.2 + d * 0.5).w), 3.0)) + exp(-d * d * 1800) * young[i].z * 0.5;
+        float3 c = young[i], e = normalize(cross(float3(0, 0, 1), c)), q = n - c; float d = length(q); if (d * youngRays[i].y > 7) continue;
+        float a = atan2(dot(q, cross(c, e)), dot(q, e));
+        rays += exp(-d * youngRays[i].y) * youngRays[i].x * (0.22 + 0.9 * pow(saturate(0.5 + 1.1 * noise(t, float3(cos(a) * 1.1, sin(a) * 1.1, i * 3 + 0.5) * 2.2 + d * 0.5).w), 3.0)) + exp(-d * d * 1800) * youngRays[i].x * 0.5;
     }
     o.albedo = mix(o.albedo, o.albedo * float3(0.44, 0.45, 0.48), maria * 0.9) * (1 + 0.05 * clamp(h.w, -3.0, 3.0)) + rays * 0.17;
     o.slope = o.slope * (1 - 0.7 * maria) * 0.7 + h.xyz * 3.0;
     return o;
 }
 
+// Tables stay in constant memory. A copy for each pixel is very slow.
+constant float4 dunes[15] = { float4(9, 69, 14, 8), float4(46, -28, 14, 20), float4(-30, -155, 9, 26), float4(-24, 142, 10, 30), float4(-18, 110, 11, 18), float4(-2, -4, 6, 12), float4(-11, 25, 6, 22), float4(-28, -38, 14, 22), float4(-26, -88, 6, 9), float4(-62, 90, 8, 60), float4(-55, -20, 9, 50), float4(40, 100, 9, 16), float4(-9, -65, 6, 20), float4(12, -40, 5, 8), float4(-45, -110, 9, 34) };
 static Surface marsSurface(constant Sphere &s, float3 n, texture3d<float> t, float pixel, texture2d<float> map) {
     Surface o; o.glow = 0; o.gloss = 0; float bright = 0;
     float4 h = mapRelief(map, n, pixel, 3389.5), broad = fbm(t, n * 2.6 + 4.2, 6, 0.6), fine = fbm(t, n * 17, 4, 0.6);
     // Dark sand sheets and bright dust plains: latitude, longitude, reach north and east in degrees. Negative ones are bright.
-    const float4 dunes[15] = { float4(9, 69, 14, 8), float4(46, -28, 14, 20), float4(-30, -155, 9, 26), float4(-24, 142, 10, 30), float4(-18, 110, 11, 18), float4(-2, -4, 6, 12), float4(-11, 25, 6, 22), float4(-28, -38, 14, 22), float4(-26, -88, 6, 9), float4(-62, 90, 8, 60), float4(-55, -20, 9, 50), float4(40, 100, 9, 16), float4(-9, -65, 6, 20), float4(12, -40, 5, 8), float4(-45, -110, 9, 34) };
     float dark = 0; float lat = asin(clamp(n.z, -1.0, 1.0)) * 180 / M_PI_F, lon = atan2(n.y, n.x) * 180 / M_PI_F;
     for (int i = 0; i < 15; i++) { float dl = lon - dunes[i].y; dl -= 360 * round(dl / 360); float d = length(float2((lat - dunes[i].x) / dunes[i].z, dl * cos(dunes[i].x * M_PI_F / 180) / dunes[i].w)) + 1.6 * broad.w + 0.5 * fine.w; dark = max(dark, 1 - smoothstep(0.65, 1.15, d)); }
     float4 pits = craters(n + 2.2, 6.5, 4, 0.34 * smoothstep(0.35, -0.3, n.z), pixel, bright);
@@ -298,9 +312,9 @@ static Surface iapetusSurface(constant Sphere &s, float3 n, texture3d<float> t, 
     o.albedo = mix(o.albedo, float3(0.075, 0.050, 0.035), leading); return o;
 }
 
-static Surface icySurface(constant Sphere &s, float3 n, texture3d<float> t, float pixel) {
+static Surface icySurface(constant Sphere &s, float3 n, texture3d<float> t, float pixel, int kind) {
     // colorA ice, colorB cracks or dark terrain, colorC warm tint. axisY.w picks the kind.
-    Surface o; o.glow = 0; o.gloss = 0.25; float bright = 0; int kind = int(s.axisY.w + 0.5); float seed = s.axisX.w;
+    Surface o; o.glow = 0; o.gloss = 0.25; float bright = 0; float seed = s.axisX.w;
     float3 q = n + seed; float4 broad = fbm(t, q * 2.4, 5, 0.55), fine = fbm(t, q * 16, 4, 0.6);
     o.albedo = s.colorA.rgb * (1 + 0.35 * fine.w + 0.25 * broad.w); o.slope = fine.xyz * 0.04; o.relief = s.axisZ.w;
     if (kind == 7) {            // Europa: long red-brown fractures
@@ -358,8 +372,8 @@ static Surface plutoSurface(constant Sphere &s, float3 n, texture3d<float> t, fl
     return o;
 }
 
-static Surface gasGiant(constant Sphere &s, float3 n, texture3d<float> t) {
-    Surface o; o.slope = 0; o.relief = 0; o.glow = 0; o.gloss = 0; int kind = int(s.axisY.w + 0.5); float time = s.sun.w;
+static Surface gasGiant(constant Sphere &s, float3 n, texture3d<float> t, int kind) {
+    Surface o; o.slope = 0; o.relief = 0; o.glow = 0; o.gloss = 0; float time = s.sun.w;
     // Zonal winds: neighbouring belts drift at different rates.
     float jet = sin(n.z * 17) * 0.5 + sin(n.z * 41) * 0.2, turn = time * 0.004 * jet;
     float3 q = float3(n.x * cos(turn) - n.y * sin(turn), n.x * sin(turn) + n.y * cos(turn), n.z);
@@ -486,7 +500,7 @@ fragment SurfaceOut surfaceFragment(SphereOut in [[stage_in]], constant Frame &f
     float3 p = c - b * d; float m = length(p), edge = max(fwidth(m), 1e-6), cover = saturate((1 - m) / edge + 0.5);
     float h = sqrt(max(1 - m * m, 0.0)); float3 world = normalize(d * -h - p);
     float3 n = float3(dot(world, s.axisX.xyz), dot(world, s.axisY.xyz), dot(world, s.axisZ.xyz));
-    float pixel = length(fwidth(n)); int kind = int(s.axisY.w + 0.5); float2 uv = 0, dx = 0, dy = 0;
+    float pixel = length(fwidth(n)); int kind = bodyKind(s); float2 uv = 0, dx = 0, dy = 0;
     if (kind == 1) {
         // The map wraps, so slopes across the seam are taken from the nearest copy.
         uv = float2(atan2(n.y, n.x) / (2 * M_PI_F) + 0.5, acos(clamp(n.z, -1.0, 1.0)) / M_PI_F);
@@ -515,19 +529,21 @@ fragment SurfaceOut surfaceFragment(SphereOut in [[stage_in]], constant Frame &f
         if (kind == 2) f = rocky(s, n, noiseMap, pixel, s.axisX.w);
         else if (kind == 3) f = marsSurface(s, n, noiseMap, pixel, marsRelief);
         else if (kind == 11) f = moonSurface(s, n, noiseMap, pixel, moonRelief);
-        else if (kind >= 7 && kind <= 9) f = icySurface(s, n, noiseMap, pixel);
+        else if (kind >= 7 && kind <= 9) f = icySurface(s, n, noiseMap, pixel, kind);
         else if (kind == 10) f = ioSurface(s, n, noiseMap);
         else if (kind == 12) f = plutoSurface(s, n, noiseMap, pixel);
         else if (kind == 14) f = iapetusSurface(s, n, noiseMap, pixel);
-        else f = gasGiant(s, n, noiseMap);
+        else f = gasGiant(s, n, noiseMap, kind);
         if (pixel < 0.02 && s.ground.y > 0) {
             // Named landforms, pressed deeper than they are so they show from orbit.
-            float3 e1 = normalize(cross(n, abs(n.z) < 0.9 ? float3(0, 0, 1) : float3(1, 0, 0))), e2 = cross(n, e1); float gap = max(pixel, 0.0004), a = 0, b_ = 0, c_ = 0, sea = 0, lava = 0; bool touched = false;
+            float a = 0, sea = 0, lava = 0; bool touched = false;
             for (int i = 0; i < int(s.ground.y); i++) {
                 constant Landform &l = landforms[int(s.ground.x) + i]; float3 e = n - l.direction.xyz; if (dot(e, e) > 4 * l.direction.w * l.direction.w) continue;
-                touched = true; landform(l, e, a, sea); landform(l, e + e1 * gap, b_, sea); landform(l, e + e2 * gap, c_, sea); lava = max(lava, landformTint(l, e, f.albedo));
+                touched = true; landform(l, e, a, sea); lava = max(lava, landformTint(l, e, f.albedo));
             }
-            if (touched) { float3 g = (e1 * (b_ - a) + e2 * (c_ - a)) / (gap * s.ground.z * 1000) * 2.6; f.slope += g / (1 + 0.6 * length(g)); f.glow += float3(1.7, 0.42, 0.06) * lava * 1.3; }
+            // The neighbouring pixels give the slope, which saves working the shapes out three times.
+            float3 nx = dfdx(n), ny = dfdy(n), across = cross(ny, n), down = cross(n, nx); float area = dot(nx, across), ax = dfdx(a), ay = dfdy(a);
+            if (touched && abs(area) > 1e-14) { float3 g = (across * ax + down * ay) / (area * s.ground.z * 1000) * 2.6; f.slope += g / (1 + 0.6 * length(g)); f.glow += float3(1.7, 0.42, 0.06) * lava * 1.3; }
         }
         float3 slope = f.slope.x * s.axisX.xyz + f.slope.y * s.axisY.xyz + f.slope.z * s.axisZ.xyz; slope -= dot(slope, world) * world;
         float3 normal = normalize(world - slope * f.relief); float lit = dot(normal, s.sun.xyz);
@@ -570,6 +586,8 @@ fragment SurfaceOut airFragment(SphereOut in [[stage_in]], constant Frame &frame
     if (hit) end = -sqrt(1 - m * m);
     if (end <= start) discard_fragment();
     float scale = s.airShape.x, shell = 1 + scale * 6; int steps = int(frame.options.x);
+    // Looking straight down there is little air to cross, so fewer samples do.
+    if (hit) steps = clamp(int(steps * 1.3 * m * m * m + 0.5), min(steps, 5), steps);
     // Samples only cover the dense layer; the halo beyond it is analytic.
     float dense = m < shell ? sqrt(shell * shell - m * m) : 0; float s0 = max(start, -dense), s1 = min(end, dense);
     float3 rayleigh = s.air.rgb * s.airShape.z, mie = s.haze.rgb * s.haze.w * s.airShape.z, sum = 0; float depth = 0;

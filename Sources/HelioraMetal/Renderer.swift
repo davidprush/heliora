@@ -115,21 +115,47 @@ public final class Renderer {
         }()
     }
 
+    /// Surface programs built for one kind of body, by kind and samples. They are made in the background, and the general one stands in until then.
+    private final class KindPrograms: @unchecked Sendable {
+        private let lock = NSLock(); private var ready: [Int: MTLRenderPipelineState] = [:], asked: Set<Int> = []
+        func state(_ key: Int, make: (@escaping @Sendable (MTLRenderPipelineState?) -> Void) -> Void) -> MTLRenderPipelineState? {
+            lock.lock(); let p = ready[key], first = p == nil && asked.insert(key).inserted; lock.unlock()
+            if first { make { made in if let made { self.lock.lock(); self.ready[key] = made; self.lock.unlock() } } }
+            return p
+        }
+    }
+    private let kindPrograms = KindPrograms()
+    private func surfaceFunction(kind: Int32? = nil) throws -> MTLFunction {
+        let values = MTLFunctionConstantValues()
+        if var kind { values.setConstantValue(&kind, type: .int, index: 0) }
+        return try library.makeFunction(name: "surfaceFragment", constantValues: values)
+    }
+    private func surface(kind: Int, samples: Int) -> MTLRenderPipelineState? {
+        kindPrograms.state(kind * 16 + samples) { done in
+            guard let v = library.makeFunction(name: "surfaceVertex"), let f = try? surfaceFunction(kind: Int32(kind)) else { return }
+            device.makeRenderPipelineState(descriptor: sceneDescriptor(v, f, samples: samples)) { state, _ in done(state) }
+        }
+    }
+
+    private func sceneDescriptor(_ v: MTLFunction, _ f: MTLFunction, samples: Int, blend: Bool = true) -> MTLRenderPipelineDescriptor {
+        let d = MTLRenderPipelineDescriptor()
+        d.vertexFunction = v; d.fragmentFunction = f
+        d.rasterSampleCount = samples
+        d.depthAttachmentPixelFormat = Renderer.depthFormat
+        let c = d.colorAttachments[0]!
+        c.pixelFormat = Renderer.hdr
+        // Premultiplied colour: alpha 0 adds light, alpha 1 covers.
+        c.isBlendingEnabled = blend
+        c.sourceRGBBlendFactor = .one; c.sourceAlphaBlendFactor = .one
+        c.destinationRGBBlendFactor = .oneMinusSourceAlpha; c.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        return d
+    }
+
     private func pipelines(samples: Int) throws -> ScenePipelines {
         if let p = scenePipelines[samples] { return p }
         func make(_ vertex: String, _ fragment: String, blend: Bool = true) throws -> MTLRenderPipelineState {
-            let d = MTLRenderPipelineDescriptor()
-            guard let v = library.makeFunction(name: vertex), let f = library.makeFunction(name: fragment) else { throw RendererError.shader("\(vertex) or \(fragment) is missing") }
-            d.vertexFunction = v; d.fragmentFunction = f
-            d.rasterSampleCount = samples
-            d.depthAttachmentPixelFormat = Renderer.depthFormat
-            let c = d.colorAttachments[0]!
-            c.pixelFormat = Renderer.hdr
-            // Premultiplied colour: alpha 0 adds light, alpha 1 covers.
-            c.isBlendingEnabled = blend
-            c.sourceRGBBlendFactor = .one; c.sourceAlphaBlendFactor = .one
-            c.destinationRGBBlendFactor = .oneMinusSourceAlpha; c.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-            return try device.makeRenderPipelineState(descriptor: d)
+            guard let v = library.makeFunction(name: vertex), let f = fragment == "surfaceFragment" ? try surfaceFunction() : library.makeFunction(name: fragment) else { throw RendererError.shader("\(vertex) or \(fragment) is missing") }
+            return try device.makeRenderPipelineState(descriptor: sceneDescriptor(v, f, samples: samples, blend: blend))
         }
         let p = ScenePipelines(sky: try make("screenVertex", "skyFragment", blend: false), surface: try make("surfaceVertex", "surfaceFragment"), corona: try make("coronaVertex", "coronaFragment"),
                                air: try make("airVertex", "airFragment"), ring: try make("ringVertex", "ringFragment"), dust: try make("dustRingVertex", "dustRingFragment"), line: try make("lineVertex", "lineFragment"), sprite: try make("spriteVertex", "spriteFragment"),
@@ -326,7 +352,13 @@ public final class Renderer {
         }
         let split = hasAir ? min(scene.farSprites, scene.sprites.count) : 0
         instances(scene.suns, p.surface, writeDepth)
-        instances(scene.spheres, p.surface, writeDepth)
+        // Bodies that fill a good part of the view get their own program. The order stays as it was.
+        var small: [SphereInstance] = []
+        for s in scene.spheres {
+            let away = simd_length(SIMD3(s.center.x, s.center.y, s.center.z))
+            if s.center.w > away * 0.12, let own = surface(kind: Int(s.axisY.w), samples: samples) { instances(small, p.surface, writeDepth); small = []; instances([s], own, writeDepth) } else { small.append(s) }
+        }
+        instances(small, p.surface, writeDepth)
         instances(scene.underlay, p.surface, readDepth)
         if hasAir {
             sprites(0..<split)

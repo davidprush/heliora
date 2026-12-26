@@ -69,7 +69,7 @@ kernel void terrainColors(uint3 id [[thread_position_in_grid]], constant Terrain
         if (kind == 2) f = rocky(s, n, noiseMap, texel, s.axisX.w);
         else if (kind == 3) f = marsSurface(s, n, noiseMap, texel, marsRelief);
         else if (kind == 11) f = moonSurface(s, n, noiseMap, texel, moonRelief);
-        else if (kind >= 7 && kind <= 9) f = icySurface(s, n, noiseMap, texel);
+        else if (kind >= 7 && kind <= 9) f = icySurface(s, n, noiseMap, texel, kind);
         else if (kind == 10) f = ioSurface(s, n, noiseMap);
         else if (kind == 12) f = plutoSurface(s, n, noiseMap, texel);
         else if (kind == 14) f = iapetusSurface(s, n, noiseMap, texel);

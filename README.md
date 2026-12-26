@@ -2,8 +2,11 @@
 
 A native Solar System flight simulator for Apple Silicon Macs, set in the year 2549 and written in Swift, SwiftUI and Metal.
 
-![ISV Meridian landed on Mars](docs/screenshots/sim2/sim2-03-surface-hud-mars.png)
+![Showcase Mode at Saturn](docs/screenshots/v130/v130-07-showcase-saturn.png)
 
+- **Take the tour.** One click starts an eleven-minute guided flight from Sol to Pluto, with captions and live figures.
+- **Open a scene.** Seven presets show an eclipse, Saturn's ring shadow, the dance of Jupiter's moons, a Mars transfer window and more.
+- **See the science.** Overlays draw orbits, shadow cones, Lagrange points and scale over the view, in light or dark.
 - **Fly ISV Meridian.** Six degrees of freedom, real gravity, a fusion torch with a 1,497 km/s budget, and radiators that glow as they load up.
 - **Land.** Stand on the Moon, Mars, Earth or any world with solid ground. Heights for those three come from NASA and NOAA surveys, and 74 landmarks are a click away.
 - **Fly through air.** Skies change colour with height and Sun, clouds have depth, and a fast entry wraps the ship in glowing gas.
@@ -20,6 +23,18 @@ A native Solar System flight simulator for Apple Silicon Macs, set in the year 2
 - **Sound made live.** Hear the torch through the hull, or switch to realistic vacuum.
 - **Keyboard, mouse or controller.** Xbox, PlayStation and MFi controllers connect while you fly.
 - **Private.** No accounts, no network access and no analytics.
+
+| Saturn's ring shadow | Earth–Moon eclipse |
+| --- | --- |
+| ![Saturn ring shadow preset](docs/screenshots/v130/v130-23-preset-saturn-ring-shadow.png) | ![The Moon's shadow on Earth](docs/screenshots/v130/v130-20-preset-eclipse.png) |
+| **Jupiter's moons in step** | **Mars transfer window** |
+| ![Galilean resonance preset](docs/screenshots/v130/v130-26-preset-galilean-io-shadow.png) | ![Mars transfer window preset](docs/screenshots/v130/v130-29-preset-mars-window.png) |
+| **Science overlays at Saturn** | **Lagrange points in light mode** |
+| ![All overlays during the tour](docs/screenshots/v130/v130-15-showcase-science.png) | ![Lagrange points preset](docs/screenshots/v130/v130-32-preset-lagrange-light.png) |
+| **Halley, end of the tour** | **Kraken Mare on Titan** |
+| ![Halley's two tails](docs/screenshots/v130/v130-14-showcase-halley.png) | ![Over Kraken Mare](docs/screenshots/v130/v130-34-preset-kraken-light.png) |
+
+From Sim Phase 2:
 
 | Entry over Earth | Among Saturn's ring ice |
 | --- | --- |
@@ -41,7 +56,7 @@ From Sim Phase 1:
 | **Catalog** | **Events** |
 | ![Catalog with live distances](docs/screenshots/sim1-08-solar-atlas-catalog.png) | ![Predicted events in light mode](docs/screenshots/sim1-11-solar-atlas-events-light.png) |
 
-Every picture is in [docs/screenshots](docs/screenshots). Those in [sim2](docs/screenshots/sim2) show this version.
+Every picture is in [docs/screenshots](docs/screenshots). Those in [v130](docs/screenshots/v130) show this version.
 
 ## Install
 
@@ -66,10 +81,17 @@ Requires macOS 15 or later on Apple Silicon.
 | Torch to the target | `T` | |
 | Gear, hover, land | `Y`, `M`, `8` | |
 | Pause | `P` | Menu |
+| Start or stop the showcase | `⇧⌘S` | |
+| Tour: pause, step, leave | `P`, `←` `→`, `Esc` | |
+| Presets | `⌥⌘1` to `⌥⌘7` | |
 
 New to it? Press `Tab` until the target is the one you want, then `T`. The autopilot does the rest.
 
 To land, open the **Surface** tab on the Flight Deck, pick a place, press **Go there**, then **Land here**. **Climb to orbit** takes you back up. For Saturn's ring ice, choose Saturn there and press **Fly among the ring ice**.
+
+For a guided start, press **Showcase** at the top left, or pick a scene from **Presets**. Both leave your flight as it was. **Fly from here** takes the ship to what you are looking at.
+
+The **Science** page on the Flight Deck turns each overlay on or off.
 
 To see an eclipse, open Solar Atlas, choose **Events** and press **Watch**.
 
@@ -106,12 +128,14 @@ swift test -j 4
 scripts/build_dmg.sh
 ```
 
-The script writes `dist/Heliora-1.2.0.dmg` with its checksums.
+The script writes `dist/Heliora-1.3.0.dmg` with its checksums.
 
 | Command | Result |
 | --- | --- |
-| `HelioraApp --capture-screenshots <folder>` | The numbered, `m1-`, `sim1-` and `sim2-` screenshots, 2560×1600. Add `--only sim2-` for one set |
-| `HelioraApp --benchmark-metal` | Frame times off screen at 2560×1600 |
+| `HelioraApp --capture-screenshots <folder>` | The numbered, `m1-`, `sim1-`, `sim2-` and `v130-` screenshots, 2560×1600. Add `--only v130-` for one set |
+| `HelioraApp --capture-screenshots <folder> --showcase-stop 6` | One stop of the tour. `--leg`, `--share` and `--light` choose the moment and the look |
+| `HelioraApp --render-scenes <folder> --showcase-times 30,120` | The tour's view at those seconds, without panels |
+| `HelioraApp --benchmark-metal` | Frame times off screen at 2560×1600. Add `--only Showcase` for part of it |
 | `HelioraApp --verify-recording <file>` | Replays a recorded flight and checks that it ends in the same state |
 | `HelioraApp --self-check` | Opens every page live for a few seconds and reports what it drew |
 
@@ -157,7 +181,7 @@ MLX positions the asteroid belt and the beacons on the GPU. Heliora checks it ag
 
 ## Next
 
-[The roadmap](docs/ROADMAP-2.0.0.md) puts the simulator first. Sim Phase 3 brings burn handles in 3D, porkchop plots, gravity assists, J2 gravity, docking and probes. Combat, the Dyson foundry and two-player flight are parked as a long-term option.
+[The roadmap](docs/ROADMAP-2.0.0.md) puts the simulator first. Its three phases are built. Burn handles in 3D, porkchop plots, gravity assists, J2 gravity, docking and probes may follow. Combat, the Dyson foundry and two-player flight are parked as a long-term option.
 
 ## License
 

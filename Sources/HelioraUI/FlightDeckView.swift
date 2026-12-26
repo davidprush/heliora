@@ -8,25 +8,48 @@ struct FlightDeckView: View {
     var body: some View {
         ZStack {
             SceneView(model: model, kind: .flight)
-            FlightHUD(model: model, store: model.telemetry).padding(12)
+            Color.black.opacity(model.curtain).allowsHitTesting(false)
+            GeometryReader { g in
+                switch model.deck {
+                case .flight: FlightHUD(model: model, store: model.telemetry, height: g.size.height).padding(12)
+                case .showcase: TourHUD(model: model, store: model.explore, height: g.size.height).padding(12)
+                case .preset(let p): PresetHUD(model: model, store: model.explore, preset: p, height: g.size.height).padding(12)
+                }
+            }
         }
     }
+}
+
+/// Pages of the Flight Deck's left column.
+enum DeckPage: CaseIterable {
+    case catalog, instruments, surface, science
+    var title: String { switch self { case .catalog: "Catalog"; case .instruments: "Flight"; case .surface: "Surface"; case .science: "Science" } }
+}
+extension AppModel {
+    var deckPage: DeckPage {
+        get { showsScience ? .science : showsSurface ? .surface : showsCatalog ? .catalog : .instruments }
+        set { showsScience = newValue == .science; showsSurface = newValue == .surface; if newValue == .catalog || newValue == .instruments { showsCatalog = newValue == .catalog } }
+    }
+}
+private struct ScaleReader: View {
+    @ObservedObject var store: ExploreStore
+    let height: Double
+    var body: some View { ScaleCard(now: store.science, height: height) }
 }
 
 struct FlightHUD: View {
     @ObservedObject var model: AppModel
     @ObservedObject var store: TelemetryStore
+    let height: Double
 
     var body: some View {
         let t = store.now
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
-                    Button { model.showsCatalog = true; model.showsSurface = false } label: { pill("Catalog", on: model.showsCatalog && !model.showsSurface) }.buttonStyle(.plain)
-                    Button { model.showsCatalog = false; model.showsSurface = false } label: { pill("Instruments", on: !model.showsCatalog && !model.showsSurface) }.buttonStyle(.plain)
-                    Button { model.showsSurface = true } label: { pill("Surface", on: model.showsSurface) }.buttonStyle(.plain)
+                HStack(spacing: 4) {
+                    ForEach(DeckPage.allCases, id: \.self) { p in Button { model.deckPage = p } label: { pill(p.title, on: model.deckPage == p, tight: true) }.buttonStyle(.plain) }
                 }
-                if model.showsSurface { SurfacePanel(model: model, t: t) } else if model.showsCatalog { CatalogDrawer(model: model, t: t); FlightStrip(t: t) } else {
+                if model.showsScience { SciencePanel(model: model, store: model.explore); Spacer(minLength: 0) } else if model.showsSurface { SurfacePanel(model: model, t: t) } else if model.showsCatalog { CatalogDrawer(model: model, t: t); FlightStrip(t: t) } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Caption("6-DOF navball")
                     Navball(t: t).frame(width: 150, height: 150).frame(maxWidth: .infinity)
@@ -46,6 +69,7 @@ struct FlightHUD: View {
                 Text(t.time + (t.paused ? " · Paused" : "") + (t.sunlight.share < 0.999 && t.shadedBy != nil ? " · In the shadow of \(t.shadedBy!.name)" : "")).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.88)).shadow(color: .black, radius: 3)
                 if let a = t.advice, a.action != .hold { advice(a) }
                 Spacer(minLength: 0)
+                if model.science.scale { ScaleReader(store: model.explore, height: height).frame(maxWidth: 536, alignment: .leading) }
                 if let s = t.shadow, !t.rules.hasSystems { ShadowCard(report: s) }
                 controls(t)
             }.frame(maxWidth: .infinity)
@@ -60,8 +84,8 @@ struct FlightHUD: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private func pill(_ text: String, on: Bool) -> some View {
-        Text(text).font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize().padding(.horizontal, 9).padding(.vertical, 5).foregroundStyle(on ? .white : .white.opacity(0.75))
+    private func pill(_ text: String, on: Bool, tight: Bool = false) -> some View {
+        Text(text).font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize().padding(.horizontal, tight ? 7.5 : 9).padding(.vertical, 5).foregroundStyle(on ? .white : .white.opacity(0.75))
             .background(Capsule().fill(on ? Theme.accent : Color.black.opacity(0.55))).overlay(Capsule().strokeBorder(.white.opacity(on ? 0 : 0.18))).contentShape(Capsule())
     }
 

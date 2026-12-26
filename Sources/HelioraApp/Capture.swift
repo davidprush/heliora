@@ -14,6 +14,14 @@ struct Capture {
         app.finishLaunching()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
+        // One place of the showcase, by stop number and share of the stay.
+        if let n = Headless.value(after: "--showcase-stop").flatMap(Int.init) {
+            let stops = ShowcaseTour.standard.stops
+            guard stops.indices.contains(n - 1) else { throw RendererError.render("--showcase-stop runs from 1 to \(stops.count)") }
+            let leg = min(max(Headless.value(after: "--leg").flatMap(Int.init) ?? 1, 1), stops[n - 1].legs.count), share = Headless.value(after: "--share").flatMap(Double.init) ?? 0.5, light = CommandLine.arguments.contains("--light")
+            try page("showcase-stop-\(n)-\(leg)", dark: !light) { m in m.settings.appearance = light ? .light : .dark; m.holdShowcase(stop: n - 1, leg: leg - 1, share: share) }
+            return
+        }
         try page("01-solar-system-overview") { m in m.tab = .orrery; m.selected = .saturn }
         if wanted("02-earth-fresnel-closeup") {
             var o = RenderOptions()
@@ -29,6 +37,7 @@ struct Capture {
         try milestonePages()
         try simulatorPages()
         try surfacePages()
+        try explorePages()
         guard extras else { return }
         try page("07-solar-atlas") { m in m.tab = .atlas; m.selected = .saturn }
         try page("08-ship-engineering") { m in m.tab = .engineering; Capture.stageFlight(m) }
@@ -94,11 +103,57 @@ struct Capture {
         }
     }
 
+    /// Sim Phase 3 pictures: the showcase, the presets and the science overlays, in both themes.
+    private func explorePages() throws {
+        func tour(_ name: String, _ stop: Int, leg: Int = 0, share: Double = 0.7, dark: Bool = true, science: ScienceOverlays = .none) throws {
+            try page("v130-" + name, dark: dark) { m in m.settings.appearance = dark ? .dark : .light; m.settings.science = science; m.holdShowcase(stop: stop, leg: leg, share: share) }
+        }
+        func preset(_ name: String, _ p: ExplorationPreset, view: Int = 0, dark: Bool = true, science: ScienceOverlays? = nil) throws {
+            try page("v130-" + name, dark: dark) { m in m.settings.appearance = dark ? .dark : .light; m.explore(p); if view > 0 { m.chooseView(view) }; if let science { m.science = science } }
+        }
+        try tour("01-showcase-sol", 0, share: 0.85)
+        try tour("02-showcase-earth", 1)
+        try tour("03-showcase-moon-light", 1, leg: 1, dark: false)
+        try tour("04-showcase-mars", 2)
+        try tour("05-showcase-belt-lagrange", 3, leg: 1)
+        try tour("06-showcase-jupiter-light", 4, dark: false)
+        try tour("07-showcase-saturn", 5)
+        try tour("08-showcase-saturn-backlit", 5, leg: 1)
+        try tour("09-showcase-enceladus", 6)
+        try tour("10-showcase-titan-light", 6, leg: 1, dark: false)
+        try tour("11-showcase-uranus", 7)
+        try tour("12-showcase-neptune-light", 7, leg: 1, dark: false)
+        try tour("13-showcase-pluto", 8)
+        try tour("14-showcase-halley", 8, leg: 1, share: 0.9)
+        try tour("15-showcase-science", 5, share: 0.3, science: .all)
+        try tour("16-showcase-science-light", 4, share: 0.3, dark: false, science: .all)
+        try preset("20-preset-eclipse", .eclipse)
+        try preset("21-preset-eclipse-cone-light", .eclipse, view: 1, dark: false)
+        try preset("22-preset-eclipse-from-the-moon", .eclipse, view: 2)
+        try preset("23-preset-saturn-ring-shadow", .saturnRings)
+        try preset("24-preset-saturn-cassini-light", .saturnRings, view: 1, dark: false)
+        try preset("25-preset-saturn-backlit", .saturnRings, view: 2)
+        try preset("26-preset-galilean-io-shadow", .galilean)
+        try preset("27-preset-galilean-moons-light", .galilean, view: 1, dark: false)
+        try preset("28-preset-jupiter-backlit-rings", .galilean, view: 2)
+        try preset("29-preset-mars-window", .marsWindow)
+        try preset("30-preset-mars-window-light", .marsWindow, dark: false)
+        try preset("31-preset-lagrange", .lagrange)
+        try preset("32-preset-lagrange-light", .lagrange, dark: false)
+        try preset("33-preset-himalaya", .himalaya)
+        try preset("34-preset-kraken-light", .kraken, dark: false)
+        try preset("35-all-overlays-dark", .saturnRings, science: .all)
+        try preset("36-all-overlays-light", .galilean, dark: false, science: .all)
+        for (name, dark) in [("40-free-flight-science-dark", true), ("41-free-flight-science-light", false)] {
+            try page("v130-" + name, dark: dark) { m in m.settings.appearance = dark ? .dark : .light; m.tab = .flight; m.showsScience = true; m.settings.science = .all; Capture.stageFlight(m); m.sync() }
+        }
+    }
+
     /// Sim Phase 1 pictures: Free Flight at real moments found by the event finder.
     private func simulatorPages() throws {
         let start = SimulationTime.campaignStart, day = Astro.day
         func next(_ on: BodyID, _ by: BodyID) -> SimulationTime { SkyEvents.eclipse(on: on, by: by, after: start)?.time ?? start }
-        let lunar = next(.moon, .earth), solar = Capture.centralSolarEclipse(after: start), halley = SkyEvents.perihelion(of: .halley, after: start)?.time ?? start
+        let lunar = next(.moon, .earth), solar = SkyEvents.centralSolarEclipse(after: start), halley = SkyEvents.perihelion(of: .halley, after: start)?.time ?? start
 
         try page("sim1-01-flight-deck-telescope") { m in m.tab = .flight; Capture.stageFlight(m); m.simulation.setTarget(.saturn); m.sync() }
         try page("sim1-02-flight-deck-lunar-eclipse") { m in Capture.stageView(m, .moon, at: lunar + 2700, phase: 14, tilt: 4, fill: 0.56, target: .mars) }
@@ -139,18 +194,6 @@ struct Capture {
             try Headless.writePNG(try renderer.image(scenes[n]!(0), width: 2560, height: 1600), to: folder.appendingPathComponent(file))
             print("wrote \(file)")
         }
-    }
-
-    /// The first solar eclipse whose shadow axis passes well inside the Earth's disc.
-    static func centralSolarEclipse(after start: SimulationTime) -> SimulationTime {
-        var t = start
-        for _ in 0..<12 {
-            guard let e = SkyEvents.eclipse(on: .earth, by: .moon, after: t) else { break }
-            let sky = EphemerisSnapshot(time: e.time)
-            if Eclipse.alignment(of: .moon, on: .earth, occluderAt: sky[.moon].position, bodyAt: sky[.earth].position).miss < 3200 { return e.time }
-            t = e.time + 20 * Astro.day
-        }
-        return t
     }
 
     /// The ship in front of a body. The viewer stands at an angle from the Sun as seen from the body.

@@ -17,6 +17,11 @@ public struct RenderOptions: Hashable, Sendable {
     public var showBeacons = true
     /// Ice jets and auroras.
     public var showEffects = true
+    /// The ship's own marks: its target, its path and its direction of travel.
+    public var showNavigation = true
+    /// Strength of the planets' orbit lines in space.
+    public var orbitGlow = 1.0
+    public var overlays = SceneOverlays()
     public init() {}
 }
 
@@ -112,7 +117,7 @@ public final class SceneBuilder {
     }
 
     /// A body's path around its host in km, or in orrery units. Kept until the body has moved a thousandth of its distance.
-    private func path(_ body: Body, _ sky: EphemerisSnapshot, isOrrery: Bool) -> [Vec3] {
+    func path(_ body: Body, _ sky: EphemerisSnapshot, isOrrery: Bool) -> [Vec3] {
         let key = PathKey(id: body.id, isOrrery: isOrrery), rel = sky[body.id] - sky[body.parent ?? .sol]
         if let p = paths[key], abs(p.time - sky.time.seconds) < 1e-3 * rel.position.length / max(rel.velocity.length, 1e-9) { return p.points }
         let raw = Ephemeris.orbitPath(of: body, at: sky.time, segments: body.parent != .sol ? 160 : isOrrery ? 240 : 200), points = isOrrery ? raw.map(SceneBuilder.orreryPoint) : raw
@@ -183,7 +188,7 @@ public final class SceneBuilder {
         scene.rings.sort { d($0) > d($1) }
     }
 
-    private func polyline(_ points: [Vec3], alpha: (Int) -> Float, color: SIMD3<Float>, width: Float, dash: Float = 0, scale: Float, to scene: inout RenderScene) {
+    func polyline(_ points: [Vec3], alpha: (Int) -> Float, color: SIMD3<Float>, width: Float, dash: Float = 0, scale: Float, to scene: inout RenderScene) {
         guard points.count > 1 else { return }
         var run: Float = 1
         for i in 0..<(points.count - 1) {
@@ -245,9 +250,10 @@ public final class SceneBuilder {
             add(body, center: center, radius: body.radius, sun: -eph.states[i].position, time: sim.time, clock: clock, to: &scene, size: size, brightness: 1.25, sky: eph)
             if body.id == reference { addGround(body, center: center, sim, to: &scene); addAir(body, center: center, sim, clock: clock, to: &scene) }
             if body.kind == .comet { addComet(body.id, center: center, scale: 1, eph, to: &scene, size: size) }
-            guard options.showMarkers, body.id != reference, let p = pose.project(center, aspect: aspect), !isCovered(center, eph, camera: camera, except: body.id) else { continue }
+            // Without the ship's own marks, a home world that is only a dot gets its name too.
+            guard options.showMarkers, body.id != reference || (!options.showNavigation && apparent(body.radius, center.length, pose) < 0.02), let p = pose.project(center, aspect: aspect), !isCovered(center, eph, camera: camera, except: body.id) else { continue }
             let near = body.kind == .asteroid || body.kind == .comet ? body.id == sim.target || center.length < Astro.au * 0.5 : body.parent == nil || body.parent == .sol || body.parent == reference || body.parent == Catalog.body(reference).parent || body.id == sim.target
-            if near, body.id != sim.target { scene.labels.append(SceneLabel(id: body.id.rawValue, text: body.name, point: p, offset: 0.012 + apparent(body.radius, center.length, pose), style: body.id == .sol ? .sun : body.kind == .planet || body.kind == .dwarfPlanet ? .planet : .moon, body: body.id)) }
+            if near || body.id == reference, body.id != sim.target || !options.showNavigation { scene.labels.append(SceneLabel(id: body.id.rawValue, text: body.name, point: p, offset: 0.012 + apparent(body.radius, center.length, pose), style: body.id == .sol ? .sun : body.kind == .planet || body.kind == .dwarfPlanet ? .planet : .moon, body: body.id)) }
         }
         if options.showMarkers { addLagrange(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
 
@@ -286,11 +292,12 @@ public final class SceneBuilder {
         // Orbit lines belong to space. Inside the air they only clutter the sky.
         let isAirborne = isLow || scene.ice != nil || (scene.air?.opacity ?? 0) > 0.6
         if options.showOrbits, !isAirborne { addFlightOrbits(sim, camera: camera, scale: scale, to: &scene) }
-        if options.showTrajectory, !isAirborne { addShipOrbit(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
+        if options.showTrajectory, options.showNavigation, !isAirborne { addShipOrbit(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
         if options.showMarkers {
-            addMarkers(sim, camera: camera, aspect: aspect, scale: scale, to: &scene)
+            if options.showNavigation { addMarkers(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
             addContacts(sim, camera: camera, aspect: aspect, scale: scale, to: &scene)
         }
+        addOverlays(eph, camera: camera, aspect: aspect, scale: scale, to: &scene)
         if options.showBeacons, options.showMarkers { addBeacons(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
         sort(&scene)
         return scene
@@ -454,7 +461,8 @@ public final class SceneBuilder {
             // Small bodies would crowd the sky, so only the target's path is drawn.
             if body.id == planet || ((body.kind == .comet || body.kind == .asteroid || body.id == .ceres) && body.id != sim.target) { continue }
             let points = path(body, sim.ephemeris, isOrrery: false).map { origin + $0 }
-            polyline(points, alpha: { _ in isMoon ? 0.26 : 0.10 }, color: tint * 0.5, width: 1.0, scale: scale, to: &scene)
+            let glow = Float((isMoon ? 0.26 : 0.10) * scene.options.orbitGlow)
+            polyline(points, alpha: { _ in glow }, color: tint * 0.5, width: 1.0, scale: scale, to: &scene)
         }
     }
 
@@ -556,7 +564,7 @@ public final class SceneBuilder {
                 let tint = BodyAppearance.of(body.id).tint
                 if !isMoon {
                     let points = path(body, eph, isOrrery: true).map { $0 - camera }, small = body.kind == .comet || body.kind == .asteroid
-                    let active = body.id == sim.target || body.id == focus, half = Double(points.count) / 2
+                    let active = body.id == sim.target || body.id == focus || body.id == options.overlays.orbitOf, half = Double(points.count) / 2
                     // The trail behind the body is brighter, which shows the direction of travel.
                     polyline(points, alpha: { i in let u = (half - Double(i)) / half; return Float((active ? 0.55 : small ? 0.13 : 0.28) + (u > 0 ? 0.55 * pow(1 - u, 2) : 0)) }, color: tint * 0.42 + SIMD3(0.05, 0.09, 0.16), width: active ? 1.8 : small ? 1.0 : 1.3, scale: scale, to: &scene)
                 } else if close {
@@ -587,9 +595,9 @@ public final class SceneBuilder {
         // Ship marker: next to its reference body, on the side it really is.
         let host = Catalog.body(sim.ship.reference)
         let shipPoint = (host.id == .sol ? SceneBuilder.orreryPoint(sim.shipState.position) : SceneBuilder.orreryCenter(host, eph) + sim.ship.local.position.normalizedOrZero * SceneBuilder.orreryRadius(host) * 1.45) - camera
-        scene.sprites.append(SpriteInstance(position: SIMD4(shipPoint.float, 11 * scale), color: SIMD4(0.55, 1.3, 1.9, 1)))
+        if options.showNavigation { scene.sprites.append(SpriteInstance(position: SIMD4(shipPoint.float, 11 * scale), color: SIMD4(0.55, 1.3, 1.9, 1))) }
         let anchor = host.id == .sol ? shipPoint : SceneBuilder.orreryCenter(host, eph) - camera, room = host.id == .sol ? 0.012 : 0.034 + apparent(SceneBuilder.orreryRadius(host), anchor.length, pose)
-        if options.showMarkers, let s = pose.project(anchor, aspect: aspect) { scene.labels.append(SceneLabel(id: "ship", text: "ISV Meridian", point: s, offset: room, style: .ship, body: nil)) }
+        if options.showMarkers, options.showNavigation, let s = pose.project(anchor, aspect: aspect) { scene.labels.append(SceneLabel(id: "ship", text: "ISV Meridian", point: s, offset: room, style: .ship, body: nil)) }
 
         if options.showMarkers { addOrreryContacts(sim, focus: focus, camera: camera, aspect: aspect, scale: scale, to: &scene) }
         if let plan, options.showTrajectory { addPlan(plan, eph: eph, camera: camera, aspect: aspect, scale: scale, to: &scene) }
@@ -615,7 +623,7 @@ public final class SceneBuilder {
         polyline(points, alpha: { _ in 0.98 }, color: [0.35, 1.05, 1.1], width: 2.4, dash: 34, scale: scale, to: &scene)
         for (p, color, name) in [(points[0], SIMD4<Float>(0.5, 1.5, 1.6, 1), "Depart \(Catalog.body(plan.origin).name)"), (points.last!, SIMD4<Float>(1.6, 1.0, 0.35, 1), "Arrive \(Catalog.body(plan.destination).name)")] {
             scene.sprites.append(SpriteInstance(position: SIMD4(p.float, 12 * scale), color: color))
-            if let s = scene.pose.project(p, aspect: aspect) { scene.labels.append(SceneLabel(id: name, text: name, point: s, offset: 0.012, style: .node, body: nil)) }
+            if let s = scene.pose.project(p, aspect: aspect) { scene.labels.append(SceneLabel(id: name, text: name, point: s, offset: name.hasPrefix("Depart") ? -0.045 : 0.012, style: .node, body: nil)) }
         }
         if let f = plan.flipIndex, points.indices.contains(f) {
             scene.sprites.append(SpriteInstance(position: SIMD4(points[f].float, 12 * scale), color: SIMD4(1.7, 1.2, 0.5, 1)))
@@ -643,11 +651,13 @@ public final class SceneBuilder {
         let ship = sim.shipState.position, isNearEarth = (ship - sim.ephemeris[.earth].position).length < 0.02 * Astro.au
         for id in LagrangeID.allCases {
             let at = LagrangePoints.state(of: id, in: sim.ephemeris).position, chosen = id == chosenPoint, range = (at - ship).length
-            guard chosen || (isNearEarth && (id.isLunar || id.number < 3)) || range < 0.02 * Astro.au else { continue }
+            // From far away the Moon's points only crowd the Earth.
+            if id.isLunar, !chosen, range > 1_200_000 { continue }
+            guard chosen || scene.options.overlays.points || (isNearEarth && (id.isLunar || id.number < 3)) || range < 0.02 * Astro.au else { continue }
             let p = at - camera
             scene.sprites.append(SpriteInstance(position: SIMD4(p.float, (chosen ? 11 : 6) * scale), color: SIMD4(SIMD3(0.66, 0.60, 1.25) * (chosen ? 1.3 : 0.7), 1)))
             guard let s = scene.pose.project(p, aspect: aspect), !isCovered(p, sim.ephemeris, camera: camera, except: nil) else { continue }
-            var label = SceneLabel(id: id.rawValue, text: chosen ? "\(id.name) · \(Readout.distance(range))" : id.name, point: s, offset: 0.012, style: .lagrange, body: nil)
+            var label = SceneLabel(id: id.rawValue, text: scene.options.overlays.points ? "\(id.isLunar ? "Moon " : "")\(id.shortName) · \(id.isStable ? "stable" : "unstable") · \(Readout.distance(range))" : chosen ? "\(id.name) · \(Readout.distance(range))" : id.name, point: s, offset: 0.012, style: .lagrange, body: nil)
             label.lagrange = id
             scene.labels.append(label)
         }
@@ -668,9 +678,9 @@ public final class SceneBuilder {
             }
             guard chosen || !id.isLunar || isClose else { continue }
             let q = p - camera
-            scene.sprites.append(SpriteInstance(position: SIMD4(q.float, (chosen ? 13 : 7) * scale), color: SIMD4(SIMD3(0.72, 0.64, 1.35) * (chosen ? 1.5 : 1), 1)))
+            scene.sprites.append(SpriteInstance(position: SIMD4(q.float, (chosen || scene.options.overlays.points ? 13 : 7) * scale), color: SIMD4(SIMD3(0.72, 0.64, 1.35) * (chosen || scene.options.overlays.points ? 1.5 : 1), 1)))
             guard let s = scene.pose.project(q, aspect: aspect) else { continue }
-            var label = SceneLabel(id: id.rawValue, text: id.isLunar ? "Moon \(id.shortName)" : id.shortName, point: s, offset: 0.010, style: .lagrange, body: nil)
+            var label = SceneLabel(id: id.rawValue, text: (id.isLunar ? "Moon \(id.shortName)" : id.shortName) + (scene.options.overlays.points ? id.isStable ? " · stable" : " · unstable" : ""), point: s, offset: 0.010, style: .lagrange, body: nil)
             label.lagrange = id
             scene.labels.append(label)
         }

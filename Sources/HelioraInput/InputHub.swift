@@ -13,6 +13,8 @@ public final class InputHub {
     public private(set) var source = CommandSource.keyboard
     /// Asked before a key is taken, so text fields and other pages keep their typing.
     public var acceptsKeys: () -> Bool = { true }
+    /// True while a tour or a preset is on.
+    public var isInScene: () -> Bool = { false }
     public var onControllerChange: ((String?) -> Void)?
 
     private var keys: Set<UInt16> = [], shift = false, control = false
@@ -57,7 +59,7 @@ public final class InputHub {
         if event.type == .keyUp { return keys.remove(code) != nil }
         guard settings.keyboardEnabled, acceptsKeys(), !event.modifierFlags.contains(.command), !event.modifierFlags.contains(.option) else { return false }
         if map.held[code] != nil { keys.insert(code); return true }
-        guard let action = map.pressed[code] else { return false }
+        guard let action = map.pressed[code], !action.isForScenes || isInScene() else { return false }
         if !event.isARepeat { onAction?(action == .nextTarget && event.modifierFlags.contains(.shift) ? .previousTarget : action, .keyboard) }
         return true
     }

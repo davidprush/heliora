@@ -51,15 +51,19 @@ public struct AppSettings: Codable, Hashable {
     public var showMarkers = true
     /// Set once a flight from the 2.0.0 test version has been moved to Free Flight.
     public var hasMovedToFreeFlight = false
+    /// Science overlays in Free Flight and in the showcase, and whether the showcase starts again at its end.
+    public var science = ScienceOverlays()
+    public var loopsTour = true
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case appearance, audio, controls, graphics, showOrbits, showTrajectory, showMarkers, hasMovedToFreeFlight }
+    private enum CodingKeys: String, CodingKey { case appearance, audio, controls, graphics, showOrbits, showTrajectory, showMarkers, hasMovedToFreeFlight, science, loopsTour }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         appearance = try c.decode(AppearanceChoice.self, forKey: .appearance); audio = try c.decode(AudioSettings.self, forKey: .audio)
         controls = try c.decode(ControlSettings.self, forKey: .controls); graphics = try c.decode(GraphicsSettings.self, forKey: .graphics)
         showOrbits = try c.decode(Bool.self, forKey: .showOrbits); showTrajectory = try c.decode(Bool.self, forKey: .showTrajectory); showMarkers = try c.decode(Bool.self, forKey: .showMarkers)
         hasMovedToFreeFlight = try c.decodeIfPresent(Bool.self, forKey: .hasMovedToFreeFlight) ?? false
+        science = try c.decodeIfPresent(ScienceOverlays.self, forKey: .science) ?? ScienceOverlays(); loopsTour = try c.decodeIfPresent(Bool.self, forKey: .loopsTour) ?? true
     }
 
     private static let key = "heliora.settings.v1"

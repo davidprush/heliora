@@ -44,6 +44,18 @@ public enum SkyEvents {
         return SkyEvent(kind: .shadowTransit, body: id, other: other, time: time, title: "\(by) shadow transit", detail: "\(by)'s shadow crosses \(name).")
     }
 
+    /// The first solar eclipse whose shadow axis passes well inside the Earth's disc.
+    public static func centralSolarEclipse(after start: SimulationTime) -> SimulationTime {
+        var t = start
+        for _ in 0..<12 {
+            guard let e = eclipse(on: .earth, by: .moon, after: t) else { break }
+            let sky = EphemerisSnapshot(time: e.time)
+            if Eclipse.alignment(of: .moon, on: .earth, occluderAt: sky[.moon].position, bodyAt: sky[.earth].position).miss < 3200 { return e.time }
+            t = e.time + 20 * Astro.day
+        }
+        return t
+    }
+
     /// The next time an inner planet crosses the Sun's face as seen from the Earth.
     public static func transit(of id: BodyID, after start: SimulationTime) -> SkyEvent? {
         let sun = Catalog.body(.sol).radius

@@ -7,6 +7,10 @@ public enum ControlAction: String, CaseIterable, Codable, Hashable, Sendable {
     case toggleGear, hover, land, takeOff, ascend
     case prograde, retrograde, normal, antinormal, radialOut, radialIn, faceTarget
     case toggleRadiators, toggleRadar, nextContact, faceContact, fire, takeAdvice
+    /// Tours and presets.
+    case showcase, nextStop, previousStop, leaveScene
+    /// Only taken while a tour or a preset is on, so other pages keep the arrow and Escape keys.
+    public var isForScenes: Bool { self == .nextStop || self == .previousStop || self == .leaveScene }
 }
 
 /// Axes that act while a key is held.
@@ -24,7 +28,8 @@ public struct KeyMap: Codable, Hashable, Sendable {
         49: .toggleSAS, 48: .nextTarget, 47: .warpUp, 43: .warpDown, 7: .cutThrottle, 6: .fullThrottle, 8: .cycleCamera, 35: .pause, 45: .executeNode, 17: .beginTransfer,
         18: .prograde, 19: .retrograde, 20: .normal, 21: .antinormal, 23: .radialOut, 22: .radialIn, 26: .faceTarget,
         15: .toggleRadiators, 5: .toggleRadar, 9: .nextContact, 11: .faceContact, 3: .fire, 4: .takeAdvice,
-        16: .toggleGear, 46: .hover, 28: .land, 25: .takeOff, 29: .ascend
+        16: .toggleGear, 46: .hover, 28: .land, 25: .takeOff, 29: .ascend,
+        124: .nextStop, 123: .previousStop, 53: .leaveScene
     ]
     public init() {}
 }
