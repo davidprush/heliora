@@ -10,7 +10,11 @@ public struct SceneOverlays: Hashable, Sendable {
     public var orbitOf: BodyID?
     /// Shadow cones around this body, and the names of its rings.
     public var shadowsOf: BodyID?
-    public init(points: Bool = false, orbitOf: BodyID? = nil, shadowsOf: BodyID? = nil) { self.points = points; self.orbitOf = orbitOf; self.shadowsOf = shadowsOf }
+    /// The pull of the bulge, the push of sunlight and the dark part of the orbit, on the map.
+    public var forces = false
+    /// An orbit that the bulge does not turn, for comparison.
+    public var fixedOrbit: StateVector?
+    public init(points: Bool = false, orbitOf: BodyID? = nil, shadowsOf: BodyID? = nil, forces: Bool = false, fixedOrbit: StateVector? = nil) { self.points = points; self.orbitOf = orbitOf; self.shadowsOf = shadowsOf; self.forces = forces; self.fixedOrbit = fixedOrbit }
 }
 
 extension CameraPose {
@@ -28,7 +32,7 @@ extension SceneBuilder {
         }
     }
 
-    private func label(_ id: String, _ text: String, at p: Vec3, offset: Double, style: SceneLabel.Style, aspect: Double, to scene: inout RenderScene) {
+    func label(_ id: String, _ text: String, at p: Vec3, offset: Double, style: SceneLabel.Style, aspect: Double, to scene: inout RenderScene) {
         guard let s = scene.pose.project(p, aspect: aspect) else { return }
         scene.labels.append(SceneLabel(id: id, text: text, point: s, offset: offset, style: style, body: nil))
     }

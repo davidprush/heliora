@@ -42,6 +42,9 @@ struct ScienceNow {
     var time = "", warp = 1.0, isPaused = false
     /// Numbers that go with a preset.
     var facts: [TourCard.Fact] = []
+    /// The small forces on the ship, and on the chosen probe.
+    var forces: PerturbationReadout?
+    var probe: (name: String, telemetry: ProbeTelemetry)?
 }
 
 final class ExploreStore: ObservableObject {
@@ -56,6 +59,8 @@ struct StageState {
     var shot: ViewShot?, from: ViewShot?, blend = 1.0
     var view = 0
     var rig = CameraRig.flight(.surface), orrery = CameraRig.orrery
+    /// Start of an orbit preset, and the seconds it still has to run ahead.
+    var start: OrbitStart?, lapse = 0.0
     var isCutting = false
 }
 
@@ -130,6 +135,7 @@ extension AppModel {
                 run.rig = .flight(.surface)
                 run.rig.yaw = p == .himalaya ? 2.6 : 1.0; run.rig.distance = p == .himalaya ? 90 : 74
                 for _ in 0..<4 { stage.advance(by: 1.0 / 60) }
+            case .orbit: beginOrbit(p)
             }
             stage.issue(.warp(p.warp))
             _ = stage.drainEvents()
@@ -138,7 +144,12 @@ extension AppModel {
     }
     /// Moves an observer to another good seat.
     public func chooseView(_ i: Int) {
-        guard let p = deck.preset, p.views.indices.contains(i) else { return }
+        guard let p = deck.preset, p.seats.indices.contains(i) else { return }
+        if p.stage == .orbit {
+            sound.play(.click)
+            cut { [self] in run.view = i; run.rig = p.rig(i, in: stage.ephemeris, orbit: stage.ship.local); refresh() }
+            return
+        }
         let to = p.views[i].shot
         run.view = i; sound.play(.click)
         guard !isStill, let now = run.shot, now.anchor == to.anchor else { cut { [self] in run.shot = to; run.from = nil; run.blend = 1; refresh() }; return }
@@ -157,10 +168,20 @@ extension AppModel {
     /// Leaves the tour or the preset and carries on flying from the place in the picture, at its date.
     public func flyFromHere() {
         guard deck != .flight, !run.isCutting else { return }
-        let time = stage.time, preset = deck.preset, id = preset?.subject ?? run.director.current.subject
+        let time = stage.time, preset = deck.preset, id = preset?.subject ?? run.director.current.subject, orbit = stage.ship.local, wanted = stage.perturbations
         cut { [self] in
             deck = .flight; keepAwake()
             guard order(.jump(time)) else { return }
+            if let preset, preset.stage == .orbit {
+                // The ship takes the same orbit, with the forces that make it work.
+                forces = wanted
+                guard order(.placeInOrbit(id, orbit)) else { return }
+                if preset == .solarSail { order(.launchProbe(.prograde, speed: 0)) }
+                flightCamera = .flight(.map); settings.science.forces = true
+                order(.hold(.prograde)); order(.target(preset.target)); selected = preset.target
+                show("On the \(preset.title.prefix(1).lowercased() + preset.title.dropFirst())")
+                return
+            }
             if let place = preset?.landmark { visit(place) } else { visit(id) }
             order(.target(preset?.target ?? id)); selected = preset?.target ?? id
         }
@@ -196,7 +217,7 @@ extension AppModel {
         case .preset(let p):
             if run.blend < 1 { run.blend = min(1, run.blend + dt / 2.6) }
             // An observer only watches the clock. Near the ground the ship really flies.
-            if p.stage == .surface { stage.step(realSeconds: dt) } else if !stage.isPaused { stage.setTime(stage.time + dt * stage.requestedWarp) }
+            if p.stage == .surface { stage.step(realSeconds: dt) } else if p.stage == .orbit { if !stage.isPaused { advanceOrbit(dt) } } else if !stage.isPaused { stage.setTime(stage.time + dt * stage.requestedWarp) }
         }
         placeStage()
     }
@@ -238,6 +259,12 @@ extension AppModel {
             return scenes.orrery(stage, rig: run.orrery, focus: .sol, plan: p == .marsWindow ? ExplorationPreset.marsPlan : nil, size: size, options: o, clock: time)
         case .preset(let p) where p.stage == .surface:
             return scenes.flight(stage, rig: run.rig, pose: stillPose, size: size, options: o, clock: time)
+        case .preset(let p) where p.stage == .orbit:
+            o.showSwarm = false; o.showOrbits = false; o.showStations = false; o.showTrajectory = true; o.showMarkers = true
+            o.overlays.fixedOrbit = p == .sunSynchronous ? run.start?.state : nil
+            scenes.groundTrackTurns = p == .molniya ? 2 : 0
+            defer { scenes.groundTrackTurns = 0 }
+            return scenes.flight(stage, rig: run.rig, pose: stillPose, size: size, options: o, clock: time)
         default:
             o.showNavigation = false; o.showSwarm = false; o.showTrajectory = false; o.showMarkers = true
             if isTouring {
@@ -272,7 +299,7 @@ extension AppModel {
             switch p.stage {
             case .observer: guard run.blend >= 1 else { return }; run.shot?.drag(yaw: -x * 0.005, pitch: y * 0.005)
             case .orrery: run.orrery.drag(x: x, y: y)
-            case .surface: run.rig.drag(x: x, y: y)
+            case .surface, .orbit: run.rig.drag(x: x, y: y)
             }
         }
     }
@@ -284,7 +311,7 @@ extension AppModel {
             switch p.stage {
             case .observer: guard run.blend >= 1 else { return }; run.shot?.zoom(by)
             case .orrery: run.orrery.zoom(by, in: 6...320)
-            case .surface: run.rig.zoom(by, in: 60...4000)
+            case .surface, .orbit: run.rig.zoom(by, in: 60...4000)
             }
         }
     }
@@ -302,7 +329,7 @@ extension AppModel {
         let s = science, id = scienceSubject
         // The rings and the shadow cones belong to the body that the camera is at.
         let home = deck == .flight ? simulation.ship.reference : id
-        return SceneOverlays(points: s.points, orbitOf: s.orbit ? orbitSubject : nil, shadowsOf: s.shadow ? home : nil)
+        return SceneOverlays(points: s.points, orbitOf: s.orbit && deck.preset?.stage != .orbit ? orbitSubject : nil, shadowsOf: s.shadow ? home : nil, forces: s.forces)
     }
 
     func refreshExploration() {
@@ -312,8 +339,20 @@ extension AppModel {
         var now = ScienceNow()
         now.subject = id; now.time = s.time.label; now.warp = s.requestedWarp; now.isPaused = isTouring ? run.director.isPaused : s.isPaused
         let pose = deck == .flight ? stillPose ?? SceneBuilder.flightPose(flightCamera, simulation: s) : stagePose ?? SceneBuilder.flightPose(run.rig, simulation: s), eye = pose.position
-        if wants.orbit { now.orbit = OrbitReadout(orbitSubject, in: sky) }
-        if wants.shadow { now.shadow = deck == .flight ? ShadowReadout(ship: s.shipState.position, near: s.ship.reference, in: sky) : ShadowReadout(on: id, in: sky) }
+        if wants.orbit {
+            now.orbit = OrbitReadout(orbitSubject, in: sky)
+            if deck.preset?.stage == .orbit {
+                // These scenes are about the ship's own orbit, measured from the equator that bends it.
+                var o = OrbitReadout(ship: s.ship.local, around: s.ship.reference, in: sky)
+                o.inclination = OrbitDrift.equatorial(s.ship.local, around: Catalog.body(s.ship.reference)).inclination.degrees; o.plane = "to the equator"; o.name = "Ship"
+                now.orbit = o
+            }
+        }
+        if wants.forces, s.ship.reference != .sol || deck == .flight {
+            now.forces = s.perturbationReadout
+            if let p = s.fleet?.probes.first(where: { $0.id == s.fleet?.selected && $0.isActive }), deck == .flight || deck.preset?.stage == .orbit { now.probe = (p.name, s.telemetry(of: p)) }
+        }
+        if wants.shadow { now.shadow = deck == .flight || deck.preset?.stage == .orbit ? ShadowReadout(ship: s.shipState.position, near: s.ship.reference, in: sky) : ShadowReadout(on: id, in: sky) }
         if wants.points || deck == .preset(.lagrange) {
             let from = deck.preset?.stage == .orrery ? sky[.earth].position : eye
             now.points = LagrangeID.allCases.map { ScienceNow.Point(id: $0, range: (LagrangePoints.state(of: $0, in: sky).position - from).length) }
@@ -358,6 +397,7 @@ extension AppModel {
         case .himalaya, .kraken:
             let r = stage.readings
             return [fact("Over the ground", Readout.distance(r.clearance.isFinite ? r.clearance : stage.altitude)), fact("Ground speed", Readout.speed(r.groundSpeed / 1000)), fact("Air pressure", String(format: "%.2f bar", r.pressure)), p == .himalaya ? fact("Mount Everest", "8,849 m") : fact("Sea", "Liquid methane")]
+        case .sunSynchronous, .molniya, .solarSail: return orbitFacts(p, sky)
         }
     }
 
@@ -400,8 +440,8 @@ extension AppModel {
         }
         guard let p = deck.preset else { return true }
         switch a {
-        case .nextStop where p.stage == .observer, .cycleCamera where p.stage == .observer: chooseView((run.view + 1) % max(1, p.views.count)); return true
-        case .previousStop where p.stage == .observer: chooseView((run.view + max(1, p.views.count) - 1) % max(1, p.views.count)); return true
+        case .nextStop where !p.seats.isEmpty, .cycleCamera where !p.seats.isEmpty: chooseView((run.view + 1) % p.seats.count); return true
+        case .previousStop where !p.seats.isEmpty: chooseView((run.view + p.seats.count - 1) % p.seats.count); return true
         case .cycleCamera where p.stage == .surface:
             let all = CameraPreset.allCases.filter { $0 != .map }
             run.rig = .flight(all[(all.firstIndex(of: run.rig.preset)! + 1) % all.count]); return true

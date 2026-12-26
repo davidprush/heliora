@@ -18,14 +18,26 @@ struct SciencePanel: View {
     @ObservedObject var model: AppModel
     @ObservedObject var store: ExploreStore
 
+    /// The forces card shows the ship's surface, or that of the probes.
+    @State private var onProbes = false
+
     var body: some View {
+        // With every card open a small window has no room for all of them, so the controls fold away first and then the cards scroll.
+        ViewThatFits(in: .vertical) {
+            cards(controls: true)
+            cards(controls: false)
+            ScrollView(showsIndicators: false) { cards(controls: true) }
+        }
+    }
+    private func cards(controls: Bool) -> some View {
         let now = store.science, on = model.science
-        VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 8) {
             switches(on).sceneCard()
+            if on.forces { ForcesCard(model: model, now: now, onProbes: $onProbes, controls: controls).sceneCard() }
             if on.orbit { orbit(now).sceneCard() }
             if on.shadow { shadow(now).sceneCard() }
             if on.points { points(now).sceneCard() }
-        }
+        }.fixedSize(horizontal: false, vertical: true)
     }
 
     private func switches(_ on: ScienceOverlays) -> some View {
@@ -40,6 +52,7 @@ struct SciencePanel: View {
                 toggle("Shadows", "moon.haze.fill", on.shadow) { model.science.shadow.toggle() }
                 toggle("Lagrange", "scope", on.points) { model.science.points.toggle() }
                 toggle("Scale", "ruler.fill", on.scale) { model.science.scale.toggle() }
+                toggle("Forces", "arrow.up.left.and.arrow.down.right", on.forces) { model.science.forces.toggle() }
             }
         }
     }

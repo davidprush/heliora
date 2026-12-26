@@ -98,7 +98,8 @@ extension Simulation {
         if v.phase == .waiting, !v.isReady, v.nextEvent - time > 3 * period {
             // Many turns on a parking orbit: the plain conic carries the ship over them.
             let gap = ((v.nextEvent - time) / period - 1).rounded(.down) * period
-            ship.local = Kepler.propagate(ship.local, mu: Catalog.body(ship.reference).mu, seconds: gap)
+            // A bulge turns the orbit slowly on the way.
+            ship.local = perturbations.oblateness ? carried(ship.local, seconds: gap) : Kepler.propagate(ship.local, mu: Catalog.body(ship.reference).mu, seconds: gap)
             setClock(time + gap)
         }
         let leg = v.leg, phase = v.phase, step = v.approachStep, count = v.corrections.count, ready = v.isReady
@@ -270,7 +271,7 @@ extension Simulation {
                 for k in 0...240 { look(200 + turn * Double(k) / 240) }
                 if v.plan.kind != .rendezvous, let leg = v.plan.leg(0) {
                     let at = time + best.at, point = Kepler.propagate(ship.local, mu: mu, seconds: best.at).position
-                    v.wanted = CourseCorrection.refine(leg.excessOut, leaving: ship.reference, from: point, at: at, arrival: v.plan.times[1], target: v.to, offset: aim(v, incoming: leg.excessIn))
+                    v.wanted = CourseCorrection.refine(leg.excessOut, leaving: ship.reference, from: point, at: at, arrival: v.plan.times[1], target: v.to, offset: aim(v, incoming: leg.excessIn), field: shipField)
                 }
                 let centre = best.at
                 best.cost = .infinity
@@ -345,7 +346,7 @@ extension Simulation {
             if next - time > 0.01 { return min(fall(), next - time) }
             v.corrections.removeFirst()
             v.nextEvent = v.corrections.first ?? v.plan.times[v.leg + 1]
-            if ship.reference == .sol, let leg = v.plan.leg(v.leg), let found = CourseCorrection.solve(FreeBody(local: ship.local, reference: .sol), at: time, arrival: v.plan.times[v.leg + 1], target: v.to, offset: aim(v, incoming: leg.excessIn)), found.change.length > 1e-6 {
+            if ship.reference == .sol, let leg = v.plan.leg(v.leg), let found = CourseCorrection.solve(FreeBody(local: ship.local, reference: .sol), at: time, arrival: v.plan.times[v.leg + 1], target: v.to, offset: aim(v, incoming: leg.excessIn), field: shipField), found.change.length > 1e-6 {
                 v.correction = found.change
             }
             return 0.5
@@ -370,7 +371,7 @@ extension Simulation {
                 v.wanted = next.excessOut
                 for _ in 0..<2 {
                     low = FlybyEstimate(body: v.to, incoming: incoming, outgoing: v.wanted).periapsis; side = incoming.normalizedOrZero - v.wanted.normalizedOrZero
-                    v.wanted = CourseCorrection.refine(next.excessOut, leaving: v.to, from: side.normalizedOrZero * low, at: pass, arrival: v.plan.times[v.leg + 2], target: after.to, offset: aim(after, incoming: next.excessIn))
+                    v.wanted = CourseCorrection.refine(next.excessOut, leaving: v.to, from: side.normalizedOrZero * low, at: pass, arrival: v.plan.times[v.leg + 2], target: after.to, offset: aim(after, incoming: next.excessIn), field: shipField)
                 }
                 // A turn that gravity cannot give in full is flown as far as it goes. The rest is a correction later on.
                 v.wanted = FlybyEstimate.within(v.wanted, after: incoming, at: v.to)

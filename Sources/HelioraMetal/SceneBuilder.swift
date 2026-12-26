@@ -22,6 +22,8 @@ public struct RenderOptions: Hashable, Sendable {
     /// Strength of the planets' orbit lines in space.
     public var orbitGlow = 1.0
     public var overlays = SceneOverlays()
+    /// Stations with their orbits and names.
+    public var showStations = true
     public init() {}
 }
 
@@ -321,6 +323,7 @@ public final class SceneBuilder {
             addContacts(sim, camera: camera, aspect: aspect, scale: scale, to: &scene)
         }
         addOverlays(eph, camera: camera, aspect: aspect, scale: scale, to: &scene)
+        if options.overlays.forces, isMap, reference != .sol { addForces(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
         if options.showBeacons, options.showMarkers { addBeacons(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
         sort(&scene)
         return scene
@@ -684,7 +687,8 @@ public final class SceneBuilder {
             let at = LagrangePoints.state(of: id, in: sim.ephemeris).position, chosen = id == chosenPoint, range = (at - ship).length
             // From far away the Moon's points only crowd the Earth.
             if id.isLunar, !chosen, range > 1_200_000 { continue }
-            guard chosen || scene.options.overlays.points || (isNearEarth && (id.isLunar || id.number < 3)) || range < 0.02 * Astro.au else { continue }
+            // A preset without the ship's stations keeps the sky clear of other names too.
+            guard chosen || scene.options.overlays.points || scene.options.showStations && (isNearEarth && (id.isLunar || id.number < 3) || range < 0.02 * Astro.au) else { continue }
             let p = at - camera
             scene.sprites.append(SpriteInstance(position: SIMD4(p.float, (chosen ? 11 : 6) * scale), color: SIMD4(SIMD3(0.66, 0.60, 1.25) * (chosen ? 1.3 : 0.7), 1)))
             guard let s = scene.pose.project(p, aspect: aspect), !isCovered(p, sim.ephemeris, camera: camera, except: nil) else { continue }

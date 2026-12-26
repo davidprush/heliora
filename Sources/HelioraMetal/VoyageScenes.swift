@@ -35,9 +35,9 @@ extension SceneBuilder {
     public func forecast(for sim: Simulation) -> NodeForecast? {
         guard let n = sim.node else { lastForecast = nil; return nil }
         let at = sim.stateAtNode(n).position
-        if let f = lastForecast, f.node == n, f.after.body == sim.ship.reference, (f.state.position - at).length < at.length * 2e-4, abs(f.propellant - sim.ship.propellant) < 1 { return f.forecast }
+        if let f = lastForecast, f.node == n, f.after.body == sim.ship.reference, f.perturbations == sim.perturbations, (f.state.position - at).length < at.length * 2e-4, abs(f.propellant - sim.ship.propellant) < 1 { return f.forecast }
         let f = sim.forecast(n)
-        lastForecast = KeptForecast(node: n, state: f.state, after: f.after, propellant: sim.ship.propellant, forecast: f)
+        lastForecast = KeptForecast(node: n, state: sim.stateAtNode(n), after: f.after, propellant: sim.ship.propellant, perturbations: sim.perturbations, forecast: f)
         return f
     }
 
@@ -91,7 +91,7 @@ extension SceneBuilder {
         // The path hardly moves in a few seconds, so it is kept until the ship has gone on a little or its orbit has changed.
         let el = sim.orbit, shape = SIMD4(el.semiMajorAxis, el.eccentricity, el.inclination, el.ascendingNode)
         if let k = keptTrack, k.body == id, k.turns == groundTrackTurns, abs(sim.time - k.time) < el.period / 2500, simd_reduce_max(simd_abs(k.shape - shape) / simd_max(simd_abs(shape), SIMD4(repeating: 0.01))) < 1e-5 {} else {
-            keptTrack = KeptTrack(body: id, turns: groundTrackTurns, time: sim.time, shape: shape, points: GroundTrack.trace(sim.ship.local, around: id, at: sim.time, turns: groundTrackTurns, before: before, samplesPerTurn: 150))
+            keptTrack = KeptTrack(body: id, turns: groundTrackTurns, time: sim.time, shape: shape, points: GroundTrack.trace(sim.ship.local, around: id, at: sim.time, turns: groundTrackTurns, before: before, samplesPerTurn: el.eccentricity > 0.3 ? 480 : 150, oblate: sim.perturbations.oblateness))
         }
         let track = keptTrack!.points, n = Double(track.count)
         let now = before / (before + groundTrackTurns) * n
@@ -117,6 +117,7 @@ extension SceneBuilder {
     }
 
     func addStations(_ sim: Simulation, camera: Vec3, aspect: Double, isMap: Bool, scale: Float, clock: Double, to scene: inout RenderScene) {
+        guard scene.options.showStations else { return }
         let eph = sim.ephemeris, home = sim.ship.reference
         for st in Station.table {
             let local = st.local(at: sim.time), at = eph[st.body].position + local.position, p = at - camera, chosen = sim.docking?.station == st.id || sim.voyage?.plan.station == st.id, range = (at - sim.shipState.position).length
@@ -191,5 +192,5 @@ extension SceneBuilder {
 
 /// A ground track with what it was made from.
 struct KeptTrack { var body: BodyID; var turns: Double; var time: SimulationTime; var shape: SIMD4<Double>; var points: [GroundTrack.Point] }
-/// A forecast with what it was made from.
-struct KeptForecast { var node: ManeuverNode; var state: StateVector; var after: OrbitReport; var propellant: Double; var forecast: NodeForecast }
+/// A forecast with what it was made from. The state is the plain two-body one at the node, which is quick to compare.
+struct KeptForecast { var node: ManeuverNode; var state: StateVector; var after: OrbitReport; var propellant: Double; var perturbations: Perturbations; var forecast: NodeForecast }

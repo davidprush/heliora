@@ -108,7 +108,8 @@ final class ExploreTests: XCTestCase {
         let m = AppModel(still: true)
         XCTAssertEqual(m.sceneOverlays(), SceneOverlays())
         m.science = .all
-        XCTAssertEqual(m.sceneOverlays(), SceneOverlays(points: true, orbitOf: m.scienceSubject, shadowsOf: .earth))
+        XCTAssertEqual(m.sceneOverlays(), SceneOverlays(points: true, orbitOf: m.scienceSubject, shadowsOf: .earth, forces: true))
+        XCTAssertNotNil(m.explore.science.forces)
         let now = m.explore.science
         XCTAssertNotNil(now.orbit); XCTAssertNotNil(now.shadow); XCTAssertEqual(now.points.count, 7); XCTAssertGreaterThan(now.barRange, 0); XCTAssertTrue(now.points.allSatisfy { $0.range.isFinite && $0.range > 0 })
         let l1 = now.points.first { $0.id == .earthSunL1 }!; XCTAssertEqual(l1.range, 1.5e6, accuracy: 6e4)

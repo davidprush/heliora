@@ -74,6 +74,9 @@ public final class Simulation {
     public internal(set) var lastVoyage: VoyageReport?
     /// Work at a station, from its choice on.
     public internal(set) var docking: DockingState?
+    /// The small forces in play. All off unless a crew asks for them, so older recordings fly as they did.
+    public internal(set) var perturbations = Perturbations.none { didSet { shipField = ForceField(perturbations, perturbations.ship) } }
+    private(set) var shipField: ForceField?
     /// Probes that have been released. Nil until the first one.
     public internal(set) var fleet: ProbeFleet?
 
@@ -172,6 +175,20 @@ public final class Simulation {
         case .fly, .rendezvous, .cancelVoyage, .skipCoast: return applyVoyage(command)
         case .station, .placeAtStation, .dock, .undock: return applyDocking(command)
         case .launchProbe, .selectProbe, .removeProbe: return applyProbe(command)
+        case .perturbations(let p):
+            guard p.isValid else { return .refused("Those surfaces are outside what a craft can have.") }
+            guard p != perturbations else { break }
+            perturbations = p
+            pairProbes()
+        case .placeInOrbit(let id, let s):
+            let r = s.position.length, body = Catalog.body(id)
+            guard r.isFinite, s.velocity.length.isFinite, r > body.radius * 1.001, id == .sol || r < Ephemeris.sphereOfInfluence[Catalog.position(of: id)] else { return .refused("There is no orbit there.") }
+            ship = ShipState(local: s, reference: id, attitude: .looking(along: s.velocity.normalizedOrZero, up: s.position.normalizedOrZero), propellant: ship.propellant)
+            transfer = nil; voyage = nil; docking = nil
+            surface = SurfaceState(); liftOutput = .zero
+            plan(nil)
+            hold = .stabilize
+            systems.sensors.clear(); systems.shots = []; systems.selected = nil
         case .executeNode:
             guard !surface.isLanded, surface.assist == nil else { return .refused("Climb to orbit first.") }
             guard let n = node else { return .refused("Plan a burn first on Maneuver Planner.") }
@@ -501,16 +518,18 @@ public final class Simulation {
         input = FlightInput(); queue = CommandQueue()
         transfer = nil
         voyage = save.voyage; docking = save.docking; fleet = save.fleet; lastVoyage = nil
+        perturbations = save.perturbations ?? .none
         plan(nil)
         if hold == .contact { hold = .stabilize }
         refreshPerformance()
         pendingEvents.removeAll()
     }
-    public var saved: SavedFlight { SavedFlight(time: time, ship: ship, target: target, systems: systems, surface: surface == SurfaceState() ? nil : surface, voyage: voyage, docking: docking, fleet: fleet) }
+    public var saved: SavedFlight { SavedFlight(time: time, ship: ship, target: target, systems: systems, surface: surface == SurfaceState() ? nil : surface, voyage: voyage, docking: docking, fleet: fleet, perturbations: usedPerturbations) }
+    private var usedPerturbations: Perturbations? { perturbations == .none ? nil : perturbations }
 
     public var snapshot: SimulationSnapshot {
         SimulationSnapshot(time: time, ship: ship, target: target, systems: systems, input: input, hold: hold, node: node, transfer: transfer, isBurningNode: isBurningNode, executeNodeArmed: executeNodeArmed,
-                           requestedWarp: requestedWarp, effectiveWarp: effectiveWarp, isPaused: isPaused, nodeRemaining: nodeRemaining, warnedHot: warnedHot, surface: surface == SurfaceState() ? nil : surface, voyage: voyage, docking: docking, fleet: fleet)
+                           requestedWarp: requestedWarp, effectiveWarp: effectiveWarp, isPaused: isPaused, nodeRemaining: nodeRemaining, warnedHot: warnedHot, surface: surface == SurfaceState() ? nil : surface, voyage: voyage, docking: docking, fleet: fleet, perturbations: usedPerturbations)
     }
     public convenience init(snapshot s: SimulationSnapshot, specification: ShipSpecification = .init()) {
         self.init(time: s.time, specification: specification)
@@ -519,6 +538,9 @@ public final class Simulation {
         nodeRemaining = s.nodeRemaining; warnedHot = s.warnedHot
         surface = s.surface ?? SurfaceState()
         voyage = s.voyage; docking = s.docking; fleet = s.fleet
+        perturbations = s.perturbations ?? .none
+        // An observer does not run inside an initializer.
+        shipField = ForceField(perturbations, perturbations.ship)
         performance = systems.performance(of: specification)
     }
 
@@ -535,6 +557,23 @@ public final class Simulation {
     public func stateAtNode(_ n: ManeuverNode) -> StateVector {
         Kepler.propagate(ship.local, mu: Catalog.body(ship.reference).mu, seconds: max(0, n.time - time))
     }
+    /// The ship at a later time in the full field, bulges and sunlight included. Long waits follow the slow turn of the orbit instead of every step.
+    public func coasted(to t: SimulationTime) -> StateVector {
+        let wait = t - time
+        guard perturbations.isActive, wait > 0 else { return Kepler.propagate(ship.local, mu: Catalog.body(ship.reference).mu, seconds: max(0, wait)) }
+        let el = orbit
+        if el.isBound, wait > 4 * el.period { return carried(ship.local, seconds: wait) }
+        let end = NBody.fly(FreeBody(local: ship.local, reference: ship.reference), from: time, to: t, fineness: 0.03, skySteps: 4, field: shipField)
+        return end.reference == ship.reference ? end.local : Kepler.propagate(ship.local, mu: Catalog.body(ship.reference).mu, seconds: wait)
+    }
+    /// A state around the ship's reference body, moved along its orbit with the slow turn of the bulge.
+    func carried(_ s: StateVector, seconds t: Double) -> StateVector {
+        guard perturbations.oblateness, let drift = OrbitDrift(s, around: ship.reference) else { return Kepler.propagate(s, mu: Catalog.body(ship.reference).mu, seconds: t) }
+        return drift.carry(s, seconds: t)
+    }
+    /// What the bulge and sunlight do to the ship now.
+    public var perturbationReadout: PerturbationReadout { PerturbationReadout(ship.local, around: ship.reference, craft: perturbations.ship, in: ephemeris) }
+
     public func orbitAfterNode(_ n: ManeuverNode) -> OrbitalElements {
         var s = stateAtNode(n)
         s.velocity += n.vector(in: s)
@@ -617,7 +656,7 @@ public final class Simulation {
         let powered = ship.throttle > 0 || transfer != nil || executeNodeArmed || !input.isIdle || voyage?.isBurning == true || docking?.isGuided == true
         // Coasting far from other bodies follows the exact conic, so long steps cost nothing.
         let coasting = !powered && limit > 1
-        var h = min(limit, coasting ? dynamical * 0.05 : dynamical * 0.01)
+        var h = min(limit, coasting ? dynamical * (shipField == nil ? 0.05 : 0.04) : dynamical * 0.01)
         if powered {
             if let t = transfer { h = min(h, max(0.05, 0.004 * (t.arrival - time)), 1200) } else { h = min(h, 10) }
             // Folded radiators heat up in seconds, so the balance is worked out in small steps.
@@ -669,13 +708,18 @@ public final class Simulation {
             let dl = max(d.length, body.radius * 0.5), el = e.length
             g += body.mu * (d / (dl * dl * dl) - e / (el * el * el))
         }
+        if let field = shipField {
+            g += field.acceleration(at: local, bodies: bodies, reference: reference)
+            // Stations keep round orbits, so beside one only the difference of the bulge's pull is felt.
+            if field.oblateness { for s in Station.table where s.body == ship.reference { let p = s.local(at: time).position; if (p - local).length < 50 { g -= field.bulges(at: p, bodies: bodies, reference: reference) } } }
+        }
         return g
     }
 
     /// Fourth-order step of the n-body field. The reference body's own motion is removed, so small orbits keep their precision.
     func integrate(_ thrust: Vec3, seconds h: Double, coasting: Bool) {
         let ref = Catalog.position(of: ship.reference), s = ship.local
-        if coasting, h > 1, tidalRatio(ref) < 1e-6 {
+        if coasting, h > 1, tidalRatio(ref) < 1e-6, shipField?.matters(at: s.position, bodies: ephemeris.states, reference: ref) != true {
             ship.local = Kepler.propagate(s, mu: Catalog.bodies[ref].mu, seconds: h)
             return
         }
@@ -933,7 +977,9 @@ public struct SavedFlight: Codable, Hashable, Sendable {
     public var voyage: Voyage?
     public var docking: DockingState?
     public var fleet: ProbeFleet?
-    public init(time: SimulationTime, ship: ShipState, target: BodyID, systems: FlightSystems? = nil, surface: SurfaceState? = nil, voyage: Voyage? = nil, docking: DockingState? = nil, fleet: ProbeFleet? = nil) {
-        self.time = time; self.ship = ship; self.target = target; self.systems = systems; self.surface = surface; self.voyage = voyage; self.docking = docking; self.fleet = fleet
+    /// Only written while the small forces are in play, since 1.5.0.
+    public var perturbations: Perturbations?
+    public init(time: SimulationTime, ship: ShipState, target: BodyID, systems: FlightSystems? = nil, surface: SurfaceState? = nil, voyage: Voyage? = nil, docking: DockingState? = nil, fleet: ProbeFleet? = nil, perturbations: Perturbations? = nil) {
+        self.time = time; self.ship = ship; self.target = target; self.systems = systems; self.surface = surface; self.voyage = voyage; self.docking = docking; self.fleet = fleet; self.perturbations = perturbations
     }
 }

@@ -50,13 +50,14 @@ public enum GroundTrack {
         let d = body.orientation(at: t).inverse.act(local).normalizedOrZero, p = Landmark.latitudeLongitude(d)
         return Point(time: t, latitude: p.latitude, longitude: p.longitude, altitude: local.length - body.radius)
     }
-    /// The track over a number of turns, from a share of a turn before now. An open orbit is followed for a day on each side at most.
-    public static func trace(_ s: StateVector, around id: BodyID, at now: SimulationTime, turns: Double = 3, before: Double = 0.25, samplesPerTurn: Int = 180) -> [Point] {
+    /// The track over a number of turns, from a share of a turn before now, with the slow turn of the orbit when the bulge counts. An open orbit is followed for a day on each side at most.
+    public static func trace(_ s: StateVector, around id: BodyID, at now: SimulationTime, turns: Double = 3, before: Double = 0.25, samplesPerTurn: Int = 180, oblate: Bool = false) -> [Point] {
         let body = Catalog.body(id), el = OrbitalElements(state: s, mu: body.mu)
         let turn = el.isBound ? el.period : min(Astro.day, 20 * sqrt(pow(s.position.length, 3) / body.mu)), n = max(2, Int((turns + before) * Double(samplesPerTurn)))
+        let drift = oblate ? OrbitDrift(s, around: id)?.path(from: s) : nil
         return (0...n).map { k in
             let dt = turn * (Double(k) / Double(n) * (turns + before) - before)
-            return point(Kepler.propagate(s, mu: body.mu, seconds: dt).position, over: body, at: now + dt)
+            return point((drift?(dt) ?? Kepler.propagate(s, mu: body.mu, seconds: dt)).position, over: body, at: now + dt)
         }
     }
     /// Splits a track where it crosses the edge of the map.

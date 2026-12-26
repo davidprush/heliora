@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.5.0 Precision Perturbations (build 7)
+
+Planets are not perfect balls, and sunlight pushes. This version adds both, so orbits now turn and drift the way real ones do.
+
+### Added
+
+- The pull of flattened planets (J2) for the Earth, Mars, Jupiter, Saturn and every other body with a published figure, tilted with the body's real pole. It acts on the ship, on probes and on planned paths.
+- Sunlight pressure, off until you switch it on. It follows distance from the Sun, stops in full shadow and fades in half shadow. Ship and probes each have an area-to-mass ratio and a reflectivity.
+- Three presets: a Sun-synchronous orbit, a Molniya orbit with its ground track, and a solar sail that drifts away from a twin that feels no light.
+- **+30 days** in those presets flies a month ahead and shows the drift that was flown beside the drift that theory gives.
+- A fifth science overlay, Forces: arrows for the bulge and for sunlight, the shadowed part of the orbit, and live rates for the node and the periapsis.
+- Drift rates on the Orbit & Ground Track page, and the push of sunlight on each probe.
+
+### Changed
+
+- The bulge is on in new and saved flights. Switch it off on the Science page to fly as before.
+- Ground tracks and planned burns include the small forces.
+- Saves and recordings from earlier versions still open. Recordings from 1.3.0 and 1.4.0 replay to the same state.
+
 ## 1.4.0 Astrodynamics (build 6)
 
 Plan a trip the way mission designers do, then fly the trip you planned. This version also gives you somewhere to dock and probes to send ahead.

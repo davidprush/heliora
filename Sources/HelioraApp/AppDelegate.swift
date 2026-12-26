@@ -96,7 +96,7 @@ enum MainMenu {
         flight.delegate = d
         d.menuNeedsUpdate(flight)
         let explore = menu("Explore", [item("Start Showcase", #selector(AppDelegate.showcase(_:)), "s", [.command, .shift], target: d), item("Return to Free Flight", #selector(AppDelegate.freeFlight(_:)), target: d), .separator()]
-            + ExplorationPreset.allCases.enumerated().map { item($1.title, #selector(AppDelegate.preset(_:)), "\($0 + 1)", [.command, .option], target: d, tag: $0) } + [.separator()]
+            + ExplorationPreset.allCases.enumerated().map { item($1.title, #selector(AppDelegate.preset(_:)), "\(($0 + 1) % 10)", [.command, .option], target: d, tag: $0) } + [.separator()]
             + ["Orbital Elements", "Eclipses and Shadows", "Lagrange Points", "Distance and Scale", "All Science", "Minimal"].enumerated().map { item($1, #selector(AppDelegate.overlay(_:)), target: d, tag: $0) })
         explore.delegate = d
         _ = menu("View", AppTab.allCases.enumerated().map { item($1.title, #selector(AppDelegate.openTab(_:)), "\($0 + 1)", target: d, tag: $0) }

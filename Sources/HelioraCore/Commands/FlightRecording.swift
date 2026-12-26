@@ -21,6 +21,8 @@ public struct SimulationSnapshot: Codable, Hashable, Sendable {
     public var voyage: Voyage?
     public var docking: DockingState?
     public var fleet: ProbeFleet?
+    /// Missing while the small forces are off, as in every recording before 1.5.0.
+    public var perturbations: Perturbations?
 
     /// A short fingerprint of the whole state. Two runs that agree to the last bit give the same one.
     public var digest: String {

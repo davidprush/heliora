@@ -21,7 +21,8 @@ public enum Readout {
     }
     public static func duration(_ seconds: Double) -> String {
         guard seconds.isFinite else { return "∞" }
-        let s = abs(seconds), sign = seconds < 0 ? "-" : ""
+        // The clock adds up in small parts, so a full day may be a millionth of a second short.
+        let s = abs(seconds) >= 60 ? abs(seconds).rounded() : abs(seconds), sign = seconds < 0 ? "-" : ""
         if s >= 2 * 365.25 * 86400 { return sign + String(format: "%.1f y", s / 365.25 / 86400) }
         if s >= 86400 { return sign + String(format: "%d d %02d h", Int(s / 86400), Int(s / 3600) % 24) }
         if s >= 3600 { return sign + String(format: "%d h %02d m", Int(s / 3600), Int(s / 60) % 60) }

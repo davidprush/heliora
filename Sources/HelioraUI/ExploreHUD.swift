@@ -88,7 +88,10 @@ struct PresetHUD: View {
             VStack(alignment: .leading, spacing: 8) { brief(now).sceneCard(padding: 13); Spacer(minLength: 0); others.sceneCard() }.frame(width: 262)
             VStack(alignment: .leading, spacing: 10) {
                 Spacer(minLength: 0)
-                if model.science.scale { ScaleCard(now: now, height: height) }
+                HStack(alignment: .bottom, spacing: 10) {
+                    if model.science.scale { ScaleCard(now: now, height: height) }
+                    if preset == .molniya { Spacer(minLength: 0); TrackCard(model: model, store: store) }
+                }
                 controls(now).frame(maxWidth: .infinity)
             }
             SciencePanel(model: model, store: store).frame(width: 262)
@@ -125,13 +128,14 @@ struct PresetHUD: View {
             HStack(spacing: 6) {
                 Text(now.time).font(.system(size: 12.5, weight: .semibold)).monospacedDigit().lineLimit(1).fixedSize()
                 Spacer(minLength: 6)
+                if preset.stage == .orbit { SceneChip("+30 days", icon: "forward.fill", on: model.run.lapse > 0, help: "Run ahead by 30 days") { model.lapse(days: 30) } }
                 SceneChip("", icon: now.isPaused ? "play.fill" : "pause.fill", on: now.isPaused, help: now.isPaused ? "Resume" : "Pause") { model.togglePause() }
                 SceneChip("", icon: "minus", help: "Slower") { model.changeWarp(-1) }
                 Text(Readout.warp(now.warp)).font(.system(size: 12.5, weight: .bold)).monospacedDigit().frame(width: 66)
                 SceneChip("", icon: "plus", help: "Faster") { model.changeWarp(1) }
             }
             HStack(spacing: 6) {
-                ForEach(preset.views.indices, id: \.self) { i in SceneChip(preset.views[i].name, on: model.run.view == i) { model.chooseView(i) } }
+                ForEach(preset.seats.indices, id: \.self) { i in SceneChip(preset.seats[i], on: model.run.view == i) { model.chooseView(i) } }
                 Spacer(minLength: 6)
                 SceneChip("Fly from here", icon: "paperplane.fill") { model.flyFromHere() }
                 SceneChip("Free Flight", icon: "xmark", on: true, help: "Return to Free Flight") { model.returnToFlight() }

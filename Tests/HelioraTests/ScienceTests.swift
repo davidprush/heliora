@@ -86,7 +86,7 @@ final class ScienceTests: XCTestCase {
     // MARK: Presets
 
     func testEveryPresetIsReady() throws {
-        XCTAssertEqual(ExplorationPreset.allCases.count, 7)
+        XCTAssertEqual(ExplorationPreset.allCases.count, 10)
         for p in ExplorationPreset.allCases {
             let sky = EphemerisSnapshot(time: p.date)
             XCTAssertTrue((2549...2590).contains(p.date.calendar.year), p.title); XCTAssertFalse(p.note.isEmpty); XCTAssertFalse(p.overlays.isEmpty)

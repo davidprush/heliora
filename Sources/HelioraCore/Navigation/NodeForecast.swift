@@ -68,7 +68,7 @@ public struct NodeForecast: Sendable {
 extension Simulation {
     /// Flies the plan ahead of time: the coast to the node, the change of velocity, and the path that follows.
     public func forecast(_ n: ManeuverNode, samples: Int = 360) -> NodeForecast {
-        let body = Catalog.body(ship.reference), before = stateAtNode(n)
+        let body = Catalog.body(ship.reference), before = coasted(to: n.time)
         var s = before
         s.velocity += n.vector(in: before)
         let after = OrbitReport(local: s, around: ship.reference), burn = specification.burnTime(forDeltaV: n.deltaV, from: ship.propellant)
@@ -78,7 +78,7 @@ extension Simulation {
         var f = NodeForecast(node: n, state: before, after: after, burnTime: burn, budgetLeft: deltaVRemaining - n.deltaV, ignition: n.time + -burn / 2, propellantShare: ship.propellant > 0 ? specification.propellant(forDeltaV: n.deltaV, from: ship.propellant) / ship.propellant : 1, path: [s.position])
         var lastAt = n.time
         let home = ship.reference
-        _ = NBody.fly(FreeBody(local: s, reference: home), from: n.time, to: n.time + span, skySteps: 6) { t, b, sky in
+        _ = NBody.fly(FreeBody(local: s, reference: home), from: n.time, to: n.time + span, skySteps: 6, field: shipField) { t, b, sky in
             let p = b.reference == home ? b.local.position : b.state(in: sky).position - sky[home].position
             if b.reference != home, b.reference != body.parent {
                 let h = b.local.position.length - Catalog.body(b.reference).radius

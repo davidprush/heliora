@@ -28,6 +28,7 @@ enum SelfCheck {
         }
         try scenes(model, window)
         try voyages(model, window)
+        try forces(model, window)
         model.shutDown()
         window.close()
         print("Self check passed")
@@ -154,6 +155,21 @@ enum SelfCheck {
         print(String(format: "Probe released: %.0f km from the ship, %.1f Mb collected", sim.telemetry(of: p).rangeToShip, p.data))
         model.showsProbes = false
         try verify(sim, "The probe flight")
+    }
+
+    /// Everything new in 1.5.0: the three orbit presets against theory, the shadow cutting the push of sunlight, and a recording with all of it.
+    private static func forces(_ model: AppModel, _ window: NSWindow) throws {
+        model.tab = .flight; model.science = .all
+        let before = model.settings.forces
+        try PerturbationStages.check(model) { name in
+            let frames = model.framesDrawn
+            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+            if model.framesDrawn == frames, let view = find(window.contentView) { for _ in 0..<8 { autoreleasepool { view.draw() } } }
+            guard model.framesDrawn > frames else { throw RendererError.render("nothing was drawn in \(name)") }
+        }
+        guard model.settings.forces == before else { throw RendererError.render("a preset changed the crew's own forces") }
+        try verify(model.simulation, "The flight with J2 and sunlight")
+        model.science = .none
     }
 
     /// Plays a recording again and compares where it ends.

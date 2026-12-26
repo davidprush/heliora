@@ -202,6 +202,7 @@ struct ProbePanel: View {
             SmallRow("Near", t.reference.name); SmallRow("Altitude", Readout.distance(t.altitude)); SmallRow("Speed", Readout.speed(t.speed))
             SmallRow("Range to Earth", Readout.distance(t.rangeToEarth)); SmallRow("Signal delay", Readout.lightTime(t.signalDelay)); SmallRow("Temperature", String(format: "%.0f K", t.temperature))
             SmallRow("Data now", String(format: "%.2f Mb/s", t.dataRate))
+            if let push = t.push, let drift = t.drift { SmallRow("Push of sunlight", push > 0 ? Readout.push(push) : "None, in shadow"); SmallRow("Carried by sunlight", Readout.distance(drift)) }
         }
         SmallRow("Out for", Readout.duration(sim.time - p.launched)); SmallRow("Aim", p.aim.title)
         SmallRow("Science data", p.data >= 1000 ? Readout.grouped(p.data / 1000, digits: 1) + " Gb" : Readout.grouped(p.data) + " Mb")

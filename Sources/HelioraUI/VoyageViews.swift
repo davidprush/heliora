@@ -369,11 +369,16 @@ struct CompareCard: View {
 struct GroundTrackMap: View {
     @ObservedObject var model: AppModel
     @ObservedObject var store: TelemetryStore
+    var body: some View { GroundTrackView(model: model, sim: model.simulation, turns: model.trackTurns, before: 0.5) }
+}
+struct GroundTrackView: View {
+    @ObservedObject var model: AppModel
+    let sim: Simulation, turns: Double, before: Double
     var body: some View {
-        let sim = model.simulation, id = sim.ship.reference, body = Catalog.body(id)
+        let id = sim.ship.reference, body = Catalog.body(id)
         GeometryReader { g in
             if id == .sol { Text("The ship circles the Sun. A ground track needs a planet or a moon below.").font(.system(size: 13)).foregroundStyle(.white.opacity(0.7)).fillFrame(.center).background(.black) } else {
-                let track = GroundTrack.trace(sim.ship.local, around: id, at: sim.time, turns: model.trackTurns, before: 0.5, samplesPerTurn: 150), here = GroundTrack.point(sim.ship.local.position, over: body, at: sim.time)
+                let track = GroundTrack.trace(sim.ship.local, around: id, at: sim.time, turns: turns, before: before, samplesPerTurn: sim.orbit.eccentricity > 0.3 ? 480 : 150, oblate: sim.perturbations.oblateness), here = GroundTrack.point(sim.ship.local.position, over: body, at: sim.time)
                 let q = body.orientation(at: sim.time).inverse, sun = Landmark.latitudeLongitude(q.act(-sim.ephemeris[id].position).normalizedOrZero)
                 ZStack(alignment: .topLeading) {
                     if let i = GroundMaps.shared.image(id, wait: model.isStill, ready: { model.objectWillChange.send() }) { Image(decorative: i, scale: 1).resizable().interpolation(.high).frame(width: g.size.width, height: g.size.height) } else { Color.black }
@@ -442,6 +447,10 @@ struct ElementsCard: View {
             Row("Argument of periapsis ω", String(format: "%.3f°", turn(e.argumentOfPeriapsis)))
             Row("True anomaly ν", String(format: "%.3f°", turn(e.trueAnomaly)))
             Row("Period T", e.isBound ? Readout.duration(e.period) : "Open orbit")
+            if sim.perturbations.oblateness, let d = OrbitDrift(sim.ship.local, around: sim.ship.reference) {
+                Row("Node drift dΩ/dt", Readout.turnRate(d.nodePerDay))
+                Row("Periapsis drift dω/dt", Readout.turnRate(d.apsisPerDay))
+            }
             Divider()
             Row("Periapsis altitude", Readout.distance(r.periapsisAltitude), tint: r.periapsisAltitude < 0 ? Theme.red : nil)
             Row("Apoapsis altitude", Readout.distance(r.apoapsisAltitude))

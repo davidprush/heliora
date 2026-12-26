@@ -40,6 +40,8 @@ public struct Probe: Codable, Hashable, Sendable, Identifiable {
     public var passes: [Pass] = []
     /// The body it hit, if it did.
     public var impact: BodyID?
+    /// The same probe without the push of sunlight, for comparison. It is there only while sunlight pushes.
+    public var twin: FreeBody?
 
     public var name: String { "Probe \(id)" }
     /// Megabits collected in all.
@@ -69,13 +71,28 @@ public struct ProbeTelemetry: Hashable, Sendable {
     /// One-way signal time to Earth in seconds, and temperature in kelvin.
     public var signalDelay, temperature: Double
     public var dataRate: Double
+    /// Push of sunlight now in km/s², and how far it has carried the probe from the path without it in km. Nil while sunlight does not push.
+    public var push: Double?
+    public var drift: Double?
 }
 
 extension Simulation {
     public func telemetry(of p: Probe) -> ProbeTelemetry {
         let s = p.free.state(in: ephemeris), body = Catalog.body(p.free.reference), r = p.free.local.position.length, earth = (ephemeris[.earth].position - s.position).length
+        var light: (push: Double, drift: Double)?
+        if perturbations.sunlight, let gap = drift(of: p) { light = ((SunPressure.acceleration(at: s.position, on: perturbations.probe) * Eclipse.sunlight(at: s.position, in: ephemeris).view.share).length, gap.length) }
         return ProbeTelemetry(reference: body.id, altitude: r - body.radius, speed: p.free.local.velocity.length, rangeToShip: (s.position - shipState.position).length, rangeToEarth: earth, signalDelay: earth / Observation.speedOfLight,
-                              temperature: 262 / sqrt(max(s.position.length / Astro.au, 0.01)), dataRate: p.isActive ? Probe.dataRate(distance: r, radius: body.radius) * (body.id == .sol ? 0.02 : 1) : 0)
+                              temperature: 262 / sqrt(max(s.position.length / Astro.au, 0.01)), dataRate: p.isActive ? Probe.dataRate(distance: r, radius: body.radius) * (body.id == .sol ? 0.02 : 1) : 0, push: light?.push, drift: light?.drift)
+    }
+    /// How far sunlight has carried a probe from the path without it, in km and ecliptic axes.
+    public func drift(of p: Probe) -> Vec3? { p.twin.map { p.free.state(in: ephemeris).position - $0.state(in: ephemeris).position } }
+
+    /// Gives every probe a twin that feels no sunlight when sunlight is switched on, and takes them away again.
+    func pairProbes() {
+        guard let count = fleet?.probes.count else { return }
+        for i in 0..<count {
+            if !perturbations.sunlight { fleet!.probes[i].twin = nil } else if fleet!.probes[i].twin == nil, fleet!.probes[i].isActive { fleet!.probes[i].twin = fleet!.probes[i].free }
+        }
     }
 
     func applyProbe(_ command: ShipCommand) -> CommandOutcome {
@@ -104,7 +121,9 @@ extension Simulation {
             }
             // It starts just outside the bay, on the side it leaves to.
             let place = ship.local.position + (out.length > 0 ? out.normalizedOrZero : ship.forward) * 0.045
-            fleet.probes.append(Probe(id: fleet.next, free: FreeBody(local: StateVector(position: place, velocity: ship.local.velocity + out), reference: ship.reference), launched: time, aim: aim, separation: out))
+            var new = Probe(id: fleet.next, free: FreeBody(local: StateVector(position: place, velocity: ship.local.velocity + out), reference: ship.reference), launched: time, aim: aim, separation: out)
+            if perturbations.sunlight { new.twin = new.free }
+            fleet.probes.append(new)
             fleet.selected = fleet.next
             fleet.next += 1
             self.fleet = fleet
@@ -145,7 +164,7 @@ extension Simulation {
         }
         let start = FreeBody(local: StateVector(position: here.position, velocity: best.velocity), reference: ship.reference)
         let aim = CourseCorrection.offset(speed: best.arrival.length, incoming: best.arrival, side: best.arrival.cross(Vec3(0, 0, 1)), periapsis: low * 1.15, mu: target.mu)
-        guard let fix = CourseCorrection.solve(start, at: time, arrival: time + best.seconds, target: id, offset: aim, rounds: 9, limit: 1.5) else { return .failure(Reason(sentence: "There is no steady course to \(id.name) from here.")) }
+        guard let fix = CourseCorrection.solve(start, at: time, arrival: time + best.seconds, target: id, offset: aim, rounds: 9, limit: 1.5, field: ForceField(perturbations, perturbations.probe)) else { return .failure(Reason(sentence: "There is no steady course to \(id.name) from here.")) }
         let out = best.velocity + fix.change - here.velocity
         guard out.length <= Probe.kick else { return .failure(Reason(sentence: "\(id.name) needs \(Readout.speed(out.length)) from here. The kick stage gives up to \(Readout.speed(Probe.kick)).")) }
         return .success(out)
@@ -184,12 +203,14 @@ extension Simulation {
     /// Every probe falls on to the present time and records what it passes.
     func stepProbes(since start: SimulationTime) {
         guard let count = fleet?.probes.count, count > 0, time > start else { return }
+        let field = ForceField(perturbations, perturbations.probe), fineness = field == nil ? 0.04 : 0.02
         for i in 0..<count where fleet!.probes[i].isActive {
             var p = fleet!.probes[i], last = start, passed: BodyID?
             let released = max(start, p.launched)
             guard released < time else { continue }
             last = released
-            p.free = NBody.fly(p.free, from: released, to: time) { t, b, _ in
+            if let twin = p.twin { p.twin = NBody.fly(twin, from: released, to: time, fineness: fineness, field: field?.withoutSunlight) }
+            p.free = NBody.fly(p.free, from: released, to: time, fineness: fineness, field: field) { t, b, _ in
                 let body = Catalog.body(b.reference), r = b.local.position.length, h = t - last
                 last = t
                 guard b.reference != .sol else { return true }
@@ -216,7 +237,14 @@ extension Simulation {
             let mu = Catalog.body(p.free.reference).mu, el = OrbitalElements(state: p.free.local, mu: mu)
             guard el.isBound, el.apoapsis < Ephemeris.sphereOfInfluence[Catalog.position(of: p.free.reference)] else { return nil }
             var p = p
-            p.free.local = Kepler.propagate(p.free.local, mu: mu, seconds: t - time)
+            func moved(_ b: FreeBody) -> FreeBody {
+                var b = b
+                b.local = (perturbations.oblateness ? OrbitDrift(b.local, around: b.reference)?.carry(b.local, seconds: t - time) : nil) ?? Kepler.propagate(b.local, mu: Catalog.body(b.reference).mu, seconds: t - time)
+                return b
+            }
+            p.free = moved(p.free)
+            // The jump leaves out the push of sunlight, so the comparison starts again.
+            if p.twin != nil { p.twin = p.free }
             return p
         }
         if !next.probes.contains(where: { $0.id == next.selected }) { next.selected = next.probes.last?.id }

@@ -2,11 +2,11 @@
 
 A native Solar System flight simulator for Apple Silicon Macs, set in the year 2549 and written in Swift, SwiftUI and Metal.
 
-![ISV Meridian approaching Meridian Orbital Dock](docs/screenshots/v140/v140-06-docking-approach-dark.png)
+![A Sun-synchronous orbit turning with the Earth's bulge](docs/screenshots/v150/v150-02-sun-synchronous-pole-dark.png)
 
 - **Take the tour.** One click starts an eleven-minute guided flight from Sol to Pluto, with captions and live figures.
-- **Open a scene.** Seven presets show an eclipse, Saturn's ring shadow, the dance of Jupiter's moons, a Mars transfer window and more.
-- **See the science.** Overlays draw orbits, shadow cones, Lagrange points and scale over the view, in light or dark.
+- **Open a scene.** Ten presets show an eclipse, Saturn's ring shadow, a Mars transfer window, a Sun-synchronous orbit, a solar sail and more.
+- **See the science.** Overlays draw orbits, shadow cones, Lagrange points, scale and small forces over the view, in light or dark.
 - **Fly ISV Meridian.** Six degrees of freedom, real gravity, a fusion torch with a 1,497 km/s budget, and radiators that glow as they load up.
 - **Land.** Stand on the Moon, Mars, Earth or any world with solid ground. Heights for those three come from NASA and NOAA surveys, and 74 landmarks are a click away.
 - **Fly through air.** Skies change colour with height and Sun, clouds have depth, and a fast entry wraps the ship in glowing gas.
@@ -21,6 +21,7 @@ A native Solar System flight simulator for Apple Silicon Macs, set in the year 2
 - **Borrow speed from a planet.** Six gravity-assist routes can be planned and flown, with what each one saves.
 - **Compare.** A slow Hohmann transfer and the fusion torch, side by side.
 - **Follow your orbit.** All the orbital elements, and the ground track on a flat map and on the globe.
+- **Feel the small forces.** Flattened planets turn orbits, and sunlight pushes on ships and probes if you switch it on. Run 30 days ahead and watch the orbit move.
 - **Dock.** Three stations wait at Earth, the Moon and Mars. Bring the ship in by hand or let the autopilot do it.
 - **Send a probe.** Release up to eight. Each flies its own path and reports back.
 - **Skip the waiting.** Time warp runs from 1× to 100,000× and slows by itself near planets and burns.
@@ -28,6 +29,16 @@ A native Solar System flight simulator for Apple Silicon Macs, set in the year 2
 - **Sound made live.** Hear the torch through the hull, or switch to realistic vacuum.
 - **Keyboard, mouse or controller.** Xbox, PlayStation and MFi controllers connect while you fly.
 - **Private.** No accounts, no network access and no analytics.
+
+| Molniya orbit | Solar sail and its twin |
+| --- | --- |
+| ![Molniya orbit with its ground track](docs/screenshots/v150/v150-03-molniya-ground-track-dark.png) | ![A solar sail pushed off its path](docs/screenshots/v150/v150-04-solar-sail-drift-dark.png) |
+| **The push stops in shadow** | **How fast an orbit turns** |
+| ![The sail in the Earth's shadow, light mode](docs/screenshots/v150/v150-05-solar-sail-shadow-light.png) | ![Drift rates beside the ground track, light mode](docs/screenshots/v150/v150-08-orbit-drift-rates-light.png) |
+| **Bulge and sunlight at Jupiter** | **A probe carried by sunlight** |
+| ![Force arrows at Jupiter](docs/screenshots/v150/v150-06-force-overlay-dark.png) | ![A probe and its twin](docs/screenshots/v150/v150-07-probe-drift-dark.png) |
+
+From 1.4.0:
 
 | Porkchop plot | Gravity assist |
 | --- | --- |
@@ -71,7 +82,7 @@ From Sim Phase 1:
 | **Catalog** | **Events** |
 | ![Catalog with live distances](docs/screenshots/sim1-08-solar-atlas-catalog.png) | ![Predicted events in light mode](docs/screenshots/sim1-11-solar-atlas-events-light.png) |
 
-Every picture is in [docs/screenshots](docs/screenshots). Those in [v140](docs/screenshots/v140) show this version.
+Every picture is in [docs/screenshots](docs/screenshots). Those in [v150](docs/screenshots/v150) show this version.
 
 ## Install
 
@@ -98,7 +109,7 @@ Requires macOS 15 or later on Apple Silicon.
 | Pause | `P` | Menu |
 | Start or stop the showcase | `⇧⌘S` | |
 | Tour: pause, step, leave | `P`, `←` `→`, `Esc` | |
-| Presets | `⌥⌘1` to `⌥⌘7` | |
+| Presets | `⌥⌘1` to `⌥⌘9`, `⌥⌘0` | |
 
 New to it? Press `Tab` until the target is the one you want, then `T`. The autopilot does the rest.
 
@@ -112,7 +123,7 @@ To shape a burn, choose **Burn Handles**, or **Map** among the Flight Deck camer
 
 To dock, open the **Docking** page on the Flight Deck, pick a station, press **Start beside the port**, then **Dock on autopilot**. By hand, come in under 0.40 m/s, within 35 cm of the axis and 4° of straight.
 
-The **Science** page on the Flight Deck turns each overlay on or off.
+The **Science** page on the Flight Deck turns each overlay on or off. Turn on **Forces** there for the **J2 bulge** and **Sunlight** switches. Two sliders set how much area sunlight meets for each kilogram, and how well the surface reflects. Ship and probes have their own values, and Heliora remembers them.
 
 To see an eclipse, open Solar Atlas, choose **Events** and press **Watch**.
 
@@ -149,11 +160,11 @@ swift test -j 4
 scripts/build_dmg.sh
 ```
 
-The script writes `dist/Heliora-1.4.0.dmg` with its checksums.
+The script writes `dist/Heliora-1.5.0.dmg` with its checksums.
 
 | Command | Result |
 | --- | --- |
-| `HelioraApp --capture-screenshots <folder>` | The numbered, `m1-`, `sim1-`, `sim2-`, `v130-` and `v140-` screenshots, 2560×1600. Add `--only v140-` for one set |
+| `HelioraApp --capture-screenshots <folder>` | The numbered, `m1-`, `sim1-`, `sim2-`, `v130-`, `v140-` and `v150-` screenshots, 2560×1600. Add `--only v150-` for one set |
 | `HelioraApp --capture-screenshots <folder> --showcase-stop 6` | One stop of the tour. `--leg`, `--share` and `--light` choose the moment and the look |
 | `HelioraApp --render-scenes <folder> --showcase-times 30,120` | The tour's view at those seconds, without panels |
 | `HelioraApp --benchmark-metal` | Frame times off screen at 2560×1600. Add `--only Showcase` for part of it |
@@ -188,7 +199,9 @@ Some things are simplified or invented:
 - The ring ice stands farther apart than the real thing, so that a ship can fly in it. Jupiter's rings are shown brighter than an eye would see.
 - The giants have no ground. The ship floats near their cloud tops.
 - Planned trips are solved around the Sun alone and then flown in the full gravity field. The flight computer makes small corrections on the way.
-- The three stations are fiction. They keep perfect circular orbits.
+- The three stations are fiction. They keep perfect circular orbits, so the bulge does not act on a ship within 50 km of one.
+- The bulge is the J2 term alone. Finer lumps in a planet's gravity are left out.
+- Sunlight pushes straight away from the Sun, as on a ball. It stops in full shadow and fades in half shadow. It is off until you switch it on.
 - **Skip ahead** and **Start beside the port** save waiting. Everything else is flown.
 - Lagrange points use the circular restricted three-body model.
 - Light in an eclipse follows the real angular sizes of the Sun and the body in front. The copper glow on the Moon is brighter than an eye would see.
@@ -205,7 +218,7 @@ MLX positions the asteroid belt and the beacons on the GPU. Heliora checks it ag
 
 ## Next
 
-[The roadmap](docs/ROADMAP-2.0.0.md) puts the simulator first. Its three phases and the astrodynamics tools are built. The pull of flattened planets and sunlight pressure may follow. Combat, the Dyson foundry and two-player flight are parked as a long-term option.
+[The roadmap](docs/ROADMAP-2.0.0.md) puts the simulator first. Its three phases, the astrodynamics tools and the small forces are built. Combat, the Dyson foundry and two-player flight are parked as a long-term option.
 
 ## License
 

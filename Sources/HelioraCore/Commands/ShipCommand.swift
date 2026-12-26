@@ -81,6 +81,10 @@ public enum ShipCommand: Codable, Hashable, Sendable {
     case launchProbe(ProbeAim, speed: Double)
     case selectProbe(Int?)
     case removeProbe(Int)
+    /// Chooses the small forces beside plain gravity, and the surfaces that sunlight pushes on.
+    case perturbations(Perturbations)
+    /// Puts the ship on an orbit around a body, given as a state in ecliptic axes.
+    case placeInOrbit(BodyID, StateVector)
 }
 
 public enum CommandSource: String, Codable, CaseIterable, Sendable { case player, keyboard, controller, crew, autopilot, assistant, extensions }

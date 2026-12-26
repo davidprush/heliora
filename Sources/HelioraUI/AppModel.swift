@@ -192,6 +192,8 @@ public final class AppModel: ObservableObject {
     /// Fixed animation time and an optional camera for still pictures.
     public var stillClock = 40.0
     public var stillPose: CameraPose?
+    /// Lets measurements run days ahead frame by frame, as the live window does.
+    public var runsLapseLive = false
 
     private(set) var clock = 0.0
     private var sampled = 0.0, lastTick = CACurrentMediaTime(), tickedByFrame = true
@@ -215,6 +217,7 @@ public final class AppModel: ObservableObject {
         do { renderer = try Renderer() } catch { problem = "\(error)" }
         sound.settings = settings.audio
         input.settings = settings.controls
+        simulation.issue(.perturbations(settings.forces))
         telemetry.now = Telemetry(simulation)
     }
 
@@ -222,6 +225,7 @@ public final class AppModel: ObservableObject {
     /// Opens a saved flight. Saves from earlier versions carry on in Free Flight, with a copy kept beside them.
     func resume(_ save: SavedFlight, data d: Data, at u: URL) {
         simulation.restore(save)
+        simulation.issue(.perturbations(settings.forces))
         if save.systems == nil {
             // Written by 1.0.0. A copy stays beside it, and the flight goes on as it was.
             let copy = u.deletingLastPathComponent().appendingPathComponent("flight-1.0.0.json")
@@ -279,6 +283,7 @@ public final class AppModel: ObservableObject {
     }
 
     private func applySettings(old: AppSettings) {
+        if settings.forces != old.forces, simulation.perturbations != settings.forces { simulation.issue(.perturbations(settings.forces)) }
         guard !isStill else { return }
         sound.settings = settings.audio
         input.settings = settings.controls

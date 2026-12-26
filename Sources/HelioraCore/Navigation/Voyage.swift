@@ -82,13 +82,16 @@ public struct VoyageReport: Hashable, Sendable {
 public enum CourseCorrection {
     /// The change of velocity that brings the ship to an offset from the target at a date. The target's own pull is left out, so the offset is that of the straight way in.
     public static func solve(_ start: FreeBody, at now: SimulationTime, arrival: SimulationTime, target: BodyID, offset: Vec3, rounds: Int = 5, limit: Double = 5) -> (change: Vec3, miss: Double)? {
+        solve(start, at: now, arrival: arrival, target: target, offset: offset, rounds: rounds, limit: limit, field: nil)
+    }
+    static func solve(_ start: FreeBody, at now: SimulationTime, arrival: SimulationTime, target: BodyID, offset: Vec3, rounds: Int = 5, limit: Double = 5, field: ForceField?) -> (change: Vec3, miss: Double)? {
         let dt = arrival - now, mu = Catalog.body(start.reference).mu
         guard dt > 60 else { return nil }
         var change = Vec3.zero, miss = Double.infinity, best = (change: Vec3.zero, miss: Double.infinity)
         for _ in 0..<rounds {
             var s = start
             s.local.velocity += change
-            let gap = gap(s, at: now, arrival: arrival, target: target, offset: offset)
+            let gap = gap(s, at: now, arrival: arrival, target: target, offset: offset, field: field)
             miss = gap.length
             if miss < best.miss { best = (change, miss) }
             if miss < 1 { break }
@@ -102,9 +105,9 @@ public enum CourseCorrection {
 
     /// How far off the straight way in is from where it should be. A path that reaches the target's sphere is judged by the way it comes in,
     /// so the pull on the last stretch counts as help and is not fought. Any other path is judged by its distance at the arrival date.
-    static func gap(_ s: FreeBody, at now: SimulationTime, arrival: SimulationTime, target: BodyID, offset: Vec3) -> Vec3 {
+    static func gap(_ s: FreeBody, at now: SimulationTime, arrival: SimulationTime, target: BodyID, offset: Vec3, field: ForceField? = nil) -> Vec3 {
         var entry: (time: SimulationTime, local: StateVector)?
-        _ = NBody.fly(s, from: now, to: arrival) { t, b, _ in
+        _ = NBody.fly(s, from: now, to: arrival, field: field) { t, b, _ in
             guard b.reference == target else { return true }
             entry = (t, b.local)
             return false
@@ -118,7 +121,7 @@ public enum CourseCorrection {
                 return offset - b + into * (pass - arrival)
             }
         }
-        let end = NBody.fly(s, from: now, to: arrival, without: target), sky = EphemerisSnapshot(time: arrival)
+        let end = NBody.fly(s, from: now, to: arrival, without: target, field: field), sky = EphemerisSnapshot(time: arrival)
         return sky[target].position + offset - end.state(in: sky).position
     }
 
@@ -133,13 +136,16 @@ public enum CourseCorrection {
 
     /// Adjusts the velocity to leave a planet with, so the long pull of that planet and its neighbours is part of the burn and not left to corrections.
     public static func refine(_ wanted: Vec3, leaving body: BodyID, from point: Vec3, at t: SimulationTime, arrival: SimulationTime, target: BodyID, offset: Vec3) -> Vec3 {
+        refine(wanted, leaving: body, from: point, at: t, arrival: arrival, target: target, offset: offset, field: nil)
+    }
+    static func refine(_ wanted: Vec3, leaving body: BodyID, from point: Vec3, at t: SimulationTime, arrival: SimulationTime, target: BodyID, offset: Vec3, field: ForceField?) -> Vec3 {
         let mu = Catalog.body(body).mu, dt = arrival - t
         guard dt > Astro.day, Catalog.body(body).parent == .sol else { return wanted }
         let home = Ephemeris.state(of: body, at: t)
         var w = wanted, best = (excess: wanted, miss: Double.infinity)
         for _ in 0..<6 {
             let start = FreeBody(local: StateVector(position: point, velocity: Kepler.escapeVelocity(at: point, excess: w, mu: mu)), reference: body)
-            let gap = gap(start, at: t, arrival: arrival, target: target, offset: offset)
+            let gap = gap(start, at: t, arrival: arrival, target: target, offset: offset, field: field)
             if gap.length < best.miss { best = (w, gap.length) }
             guard gap.length > 2000, let step = answer(gap, from: StateVector(position: home.position, velocity: home.velocity + w), mu: Astro.sunMu, seconds: dt) else { break }
             w += step.length > 0.4 ? step * (0.4 / step.length) : step

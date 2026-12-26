@@ -39,6 +39,7 @@ struct Capture {
         try surfacePages()
         try explorePages()
         try voyagePages()
+        try perturbationPages()
         guard extras else { return }
         try page("07-solar-atlas") { m in m.tab = .atlas; m.selected = .saturn }
         try page("08-ship-engineering") { m in m.tab = .engineering; Capture.stageFlight(m) }
@@ -47,6 +48,28 @@ struct Capture {
         try page("11-solar-orrery-light", dark: false) { m in m.tab = .orrery; m.selected = .earth }
         try page("12-ship-engineering-light", dark: false) { m in m.tab = .engineering }
         try page("13-flight-start") { m in m.tab = .flight }
+    }
+
+    /// The 1.5.0 pages, each in both themes. Every orbit shown was flown there step by step.
+    private func perturbationPages() throws {
+        func both(_ name: String, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] { try page("v150-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in m.settings.appearance = dark ? .dark : .light; set(m); m.sync() } }
+        }
+        func orbit(_ m: AppModel, _ p: ExplorationPreset, days: Double, seat: Int = 0, until: ((Simulation) -> Bool)? = nil) {
+            m.explore(p)
+            m.lapse(days: days)
+            if let until { for _ in 0..<4000 where !until(m.stage) { m.playDeck(1.0 / 60) } }
+            m.chooseView(seat)
+        }
+        try both("01-sun-synchronous") { m in orbit(m, .sunSynchronous, days: 30) }
+        try both("02-sun-synchronous-pole") { m in orbit(m, .sunSynchronous, days: 60, seat: 1) }
+        try both("03-molniya-ground-track") { m in orbit(m, .molniya, days: 30) { $0.altitude > 38_500 } }
+        try both("04-solar-sail-drift") { m in orbit(m, .solarSail, days: 12) { s in s.fleet?.probes.first.map { s.telemetry(of: $0).push ?? 0 > 0 && s.telemetry(of: $0).drift ?? 0 > 6000 } ?? true } }
+        try both("05-solar-sail-shadow") { m in orbit(m, .solarSail, days: 3, seat: 1) { s in s.fleet?.probes.first.map { s.telemetry(of: $0).push == 0 } ?? true } }
+        try both("06-force-overlay") { m in PerturbationStages.freeFlight(m) }
+        try both("07-probe-drift") { m in PerturbationStages.probe(m) }
+        try both("08-orbit-drift-rates") { m in m.simulation.issue(.placeInOrbit(.earth, DriftOrbit.sunSynchronous(around: .earth, altitude: 720, solarTime: 10.5, at: m.simulation.time)!)); m.simulation.advance(by: 1); m.tab = .planner; m.open(.orbit) }
+        try both("09-all-overlays") { m in orbit(m, .molniya, days: 2); m.science = .all }
     }
 
     /// The 1.4.0 pages, each in both themes. Every flight shown was reached by commands.

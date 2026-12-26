@@ -3,17 +3,27 @@ import Foundation
 /// The science overlays. All of them start switched off.
 public struct ScienceOverlays: Codable, Hashable, Sendable {
     public var points = false, orbit = false, shadow = false, scale = false
-    public init(points: Bool = false, orbit: Bool = false, shadow: Bool = false, scale: Bool = false) { self.points = points; self.orbit = orbit; self.shadow = shadow; self.scale = scale }
-    public static let all = ScienceOverlays(points: true, orbit: true, shadow: true, scale: true), none = ScienceOverlays()
+    /// The small forces: the bulge of the planet and the push of sunlight.
+    public var forces = false
+    public init(points: Bool = false, orbit: Bool = false, shadow: Bool = false, scale: Bool = false, forces: Bool = false) { self.points = points; self.orbit = orbit; self.shadow = shadow; self.scale = scale; self.forces = forces }
+    private enum CodingKeys: String, CodingKey { case points, orbit, shadow, scale, forces }
+    /// Settings from before 1.5.0 do not know the forces.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        points = try c.decode(Bool.self, forKey: .points); orbit = try c.decode(Bool.self, forKey: .orbit); shadow = try c.decode(Bool.self, forKey: .shadow); scale = try c.decode(Bool.self, forKey: .scale)
+        forces = try c.decodeIfPresent(Bool.self, forKey: .forces) ?? false
+    }
+    public static let all = ScienceOverlays(points: true, orbit: true, shadow: true, scale: true, forces: true), none = ScienceOverlays()
     public var isEmpty: Bool { self == .none }
 }
 
 /// A famous arrangement of the Solar System, ready to look at with one press.
 public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
-    case eclipse, saturnRings, galilean, marsWindow, lagrange, himalaya, kraken
+    case eclipse, saturnRings, galilean, marsWindow, lagrange, himalaya, kraken, sunSynchronous, molniya, solarSail
     public var id: String { rawValue }
 
-    public enum Stage: Sendable { case observer, orrery, surface }
+    /// An orbit is really flown, with the bulge of the planet and sunlight as the preset sets them.
+    public enum Stage: Sendable { case observer, orrery, surface, orbit }
     public struct View: Sendable { public var name: String, shot: ViewShot }
 
     public var title: String {
@@ -25,6 +35,9 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .lagrange: "Earth–Sun Lagrange points"
         case .himalaya: "Himalayan skim"
         case .kraken: "Kraken Mare, Titan"
+        case .sunSynchronous: "Sun-synchronous orbit"
+        case .molniya: "Molniya orbit"
+        case .solarSail: "Solar sail drift"
         }
     }
     /// SF Symbol.
@@ -37,6 +50,9 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .lagrange: "scope"
         case .himalaya: "mountain.2.fill"
         case .kraken: "water.waves"
+        case .sunSynchronous: "sun.max.circle.fill"
+        case .molniya: "oval.portrait.fill"
+        case .solarSail: "sailboat.fill"
         }
     }
     public var note: String {
@@ -48,14 +64,17 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .lagrange: "Five places where the pulls of the Sun and the Earth balance the turn of the orbit. L4 and L5 are stable."
         case .himalaya: "Low over the highest ground on Earth, with heights from survey data."
         case .kraken: "Titan's largest sea, under orange haze and air denser than the Earth's."
+        case .sunSynchronous: "The Earth's bulge turns this orbit once a year, so it keeps its angle to the Sun and passes overhead at the same solar time each day."
+        case .molniya: "At 63.4° the bulge cannot turn the ellipse. The high point stays over the far north, where the craft lingers for most of each 12-hour turn."
+        case .solarSail: "The probe is a thin sail. Sunlight pushes it off the path of its twin that feels no light. In the Earth's shadow the push stops."
         }
     }
-    public var stage: Stage { switch self { case .marsWindow, .lagrange: .orrery; case .himalaya, .kraken: .surface; default: .observer } }
+    public var stage: Stage { switch self { case .marsWindow, .lagrange: .orrery; case .himalaya, .kraken: .surface; case .sunSynchronous, .molniya, .solarSail: .orbit; default: .observer } }
     /// The body whose numbers the overlays show.
     public var subject: BodyID {
-        switch self { case .eclipse, .lagrange, .himalaya: .earth; case .saturnRings: .saturn; case .galilean: .jupiter; case .marsWindow: .mars; case .kraken: .titan }
+        switch self { case .eclipse, .lagrange, .himalaya, .sunSynchronous, .molniya, .solarSail: .earth; case .saturnRings: .saturn; case .galilean: .jupiter; case .marsWindow: .mars; case .kraken: .titan }
     }
-    public var target: BodyID { switch self { case .eclipse: .moon; case .galilean: .io; case .lagrange, .marsWindow: subject; case .saturnRings: .saturn; case .himalaya: .moon; case .kraken: .saturn } }
+    public var target: BodyID { switch self { case .eclipse: .moon; case .galilean: .io; case .lagrange, .marsWindow: subject; case .saturnRings: .saturn; case .himalaya: .moon; case .kraken: .saturn; case .sunSynchronous, .molniya, .solarSail: .moon } }
     public var overlays: ScienceOverlays {
         switch self {
         case .eclipse, .saturnRings: ScienceOverlays(shadow: true, scale: true)
@@ -63,9 +82,11 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .marsWindow: ScienceOverlays(orbit: true, scale: true)
         case .lagrange: ScienceOverlays(points: true, scale: true)
         case .himalaya, .kraken: ScienceOverlays(scale: true)
+        case .sunSynchronous, .molniya: ScienceOverlays(scale: true, forces: true)
+        case .solarSail: ScienceOverlays(shadow: true, forces: true)
         }
     }
-    public var warp: Double { switch self { case .eclipse, .saturnRings: 60; case .galilean: 600; case .marsWindow, .lagrange: 10_000; case .himalaya, .kraken: 1 } }
+    public var warp: Double { switch self { case .eclipse, .saturnRings: 60; case .galilean: 600; case .marsWindow, .lagrange: 10_000; case .himalaya, .kraken: 1; case .sunSynchronous: 600; case .molniya, .solarSail: 1000 } }
 
     public var landmark: Landmark? { switch self { case .himalaya: Landmark.named("Mount Everest", on: .earth); case .kraken: Landmark.named("Kraken Mare", on: .titan); default: nil } }
 
@@ -79,8 +100,25 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .saturnRings: return RingLight.time(sunHeight: 17, after: start)
         case .galilean: return SkyEvents.eclipse(on: .jupiter, by: .io, after: start)?.time ?? start
         case .marsWindow: return ExplorationPreset.marsPlan?.departure ?? start
-        case .lagrange: return start
+        case .lagrange, .sunSynchronous, .molniya, .solarSail: return start
         case .himalaya, .kraken: return SunClock.time(subject, landmark!.direction, sun: self == .kraken ? 20 : 26, evening: false)
+        }
+    }
+    /// The small forces that an orbit preset flies with. The sail is a probe of 40 m²/kg, like a real solar sail with little else on board.
+    public var perturbations: Perturbations {
+        switch self {
+        case .sunSynchronous, .molniya: Perturbations(oblateness: true)
+        case .solarSail: Perturbations(oblateness: true, sunlight: true, probe: CraftSurface(areaToMass: 40, reflectivity: 1.9))
+        default: .none
+        }
+    }
+    /// Where an orbit preset starts. Nil for the others.
+    public func orbit(at t: SimulationTime) -> StateVector? {
+        switch self {
+        case .sunSynchronous: DriftOrbit.sunSynchronous(around: .earth, altitude: 720, solarTime: 10.5, at: t, anomaly: 300)
+        case .molniya: DriftOrbit.molniya(over: 90, at: t)
+        case .solarSail: DriftOrbit.throughShadow(around: .earth, radius: 20_000, tilt: 6, at: t)
+        default: nil
         }
     }
     /// The cheapest ballistic trip from the Earth to Mars in the first window.

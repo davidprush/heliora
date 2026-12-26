@@ -184,6 +184,15 @@ enum Headless {
         try deck("Showcase, Earthrise") { $0.holdShowcase(stop: 1, leg: 1, share: 0.1) }
         for (stop, leg, share) in [(1, 0, 0.1), (2, 0, 0.1), (4, 0, 0.98), (5, 0, 0.1), (6, 0, 0.1), (8, 1, 0.2)] { try deck("Showcase, \(tour.stops[stop].title.lowercased().replacingOccurrences(of: "earth", with: "Earth"))") { $0.holdShowcase(stop: stop, leg: leg, share: share) } }
         for p in ExplorationPreset.allCases { try deck("Preset, \(p.title)") { $0.explore(p) } }
+        // The orbit presets on their other seats, with every overlay, and while a month runs past.
+        for p in [ExplorationPreset.sunSynchronous, .molniya, .solarSail] {
+            for seat in 1...2 { try deck("Preset, \(p.title), seat \(seat + 1)") { $0.explore(p); $0.chooseView(seat) } }
+            try deck("Preset, \(p.title), all overlays") { $0.explore(p); $0.science = .all }
+            var ahead: AppModel?
+            try deck("Preset, \(p.title), 30 days ahead") { $0.runsLapseLive = true; $0.explore(p); $0.lapse(days: 30); ahead = $0 }
+            print(String(format: "  %.0f of 30 days flown in these frames", ahead?.flownRates?.days ?? 0))
+        }
+        try deck("Orbit map with J2, sunlight and a drifting probe") { PerturbationStages.probe($0) }
         try deck("Showcase, Saturn with all overlays") { $0.settings.science = .all; $0.holdShowcase(stop: 5, share: 0.1) }
         try deck("Preset, Galilean moons with all overlays") { $0.explore(.galilean); $0.chooseView(1); $0.science = .all }
         let ground = renderer.terrainUse
