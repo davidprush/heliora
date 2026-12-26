@@ -84,13 +84,13 @@ final class FlightTests: XCTestCase {
     func testWarpIsLimitedNearAPlanetAndFreeInDeepSpace() {
         let sim = Simulation()
         sim.requestedWarp = 1e9
-        XCTAssertEqual(sim.requestedWarp, 100_000)
+        XCTAssertEqual(sim.requestedWarp, 1_000_000)
         sim.step(realSeconds: 1 / 60)
         XCTAssertLessThan(sim.effectiveWarp, 100_000)
         sim.place(at: .sol, altitude: 5 * Astro.au)
         run(sim, seconds: 1)
-        XCTAssertEqual(sim.effectiveWarp, 100_000, accuracy: 1)
-        XCTAssertEqual(Simulation.warpSteps.first, 1); XCTAssertEqual(Simulation.warpSteps.last, 100_000)
+        XCTAssertEqual(sim.effectiveWarp, 1_000_000, accuracy: 1)
+        XCTAssertEqual(Simulation.warpSteps.first, 1); XCTAssertEqual(Simulation.warpSteps.last, 1_000_000)
     }
     func testHighWarpKeepsTheOrbit() {
         let sim = Simulation()

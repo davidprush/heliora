@@ -6,7 +6,7 @@ import SwiftUI
 
 /// The live 3D view with its labels, or a still render when pictures are taken.
 struct SceneView: View {
-    enum Kind { case flight, orrery, planner, telescope }
+    enum Kind { case flight, orrery, planner, telescope, map }
     @ObservedObject var model: AppModel
     let kind: Kind
 
@@ -23,13 +23,13 @@ struct SceneView: View {
                     StillView(model: model, renderer: renderer, kind: kind, size: g.size)
                 } else {
                     MetalViewport(renderer: renderer) { configure($0) }
-                    LabelOverlay(store: kind == .flight ? model.flightLabels : kind == .telescope ? model.telescopeLabels : model.orreryLabels)
+                    LabelOverlay(store: kind == .flight ? model.flightLabels : kind == .map ? model.mapLabels : kind == .telescope ? model.telescopeLabels : model.orreryLabels)
                 }
             }
         }
         .background(.black)
         .clipped()
-        .accessibilityLabel(kind == .flight ? "Flight view" : kind == .telescope ? "Telescope view" : "Solar System view")
+        .accessibilityLabel(kind == .flight ? "Flight view" : kind == .telescope ? "Telescope view" : kind == .map ? "Orbit map" : "Solar System view")
     }
 
     private func configure(_ v: HelioraMetalView) {
@@ -42,9 +42,19 @@ struct SceneView: View {
             v.onZoom = { model.zoomTelescope(1 / $0) }
             return
         }
-        v.makeScene = { size, dt in kind == .flight ? model.flightScene(size, dt) : model.orreryScene(size, dt, plan: kind == .planner) }
+        v.makeScene = { size, dt in kind == .flight ? model.flightScene(size, dt) : kind == .map ? model.mapScene(size, dt) : model.orreryScene(size, dt, plan: kind == .planner) }
         let speed = model.settings.controls.mouseSensitivity
+        if kind == .flight || kind == .map {
+            v.onGrab = { p, a in kind == .map || (model.deck == .flight && model.flightCamera.preset == .map) ? model.grab(p, aspect: a) : false }
+            v.onPull = { model.pull($0, fine: $1) }
+            v.onRelease = { model.release() }
+            v.onHover = { p, a in if kind == .map || model.flightCamera.preset == .map { model.hover(p, aspect: a) } }
+            v.updateTrackingAreas()
+        }
         switch kind {
+        case .map:
+            v.onDrag = { model.mapCamera.drag(x: $0 * speed, y: $1 * speed) }
+            v.onZoom = { model.mapCamera.zoom($0, in: 60...4000) }
         case .flight:
             v.onDrag = { model.dragDeck($0 * speed, $1 * speed) }
             v.onZoom = { model.zoomDeck($0) }
@@ -59,7 +69,10 @@ struct SceneView: View {
             v.onClick = { p in
                 if kind == .orrery, let c = nearestContact(p, model.orreryLabels.labels) { model.selectContact(c); return }
                 guard let o = nearest(p, model.orreryLabels.labels) else { return }
-                if kind == .orrery { model.pick(o) } else if case .body(let id) = o { model.selected = id; model.planner.destination = id; model.solveTransfer() }
+                if kind == .orrery { model.pick(o) } else if case .body(let id) = o {
+                    model.selected = id
+                    if model.plannerMode == .transfer { model.planner.destination = id; model.solveTransfer() } else if model.plannerMode != .assist, BodyID.heliocentric.contains(id) { model.choosePorkchop(from: model.desk.origin, to: id) }
+                }
             }
         }
     }
@@ -82,7 +95,7 @@ private struct StillView: View {
     let model: AppModel, renderer: Renderer, kind: SceneView.Kind, size: CGSize
     var body: some View {
         let pixels = SIMD2<Float>(Float(size.width * 2), Float(size.height * 2))
-        if size.width > 8, let scene = kind == .flight ? model.flightScene(pixels, 0) : kind == .telescope ? model.telescopeScene(pixels) : model.orreryScene(pixels, 0, plan: kind == .planner),
+        if size.width > 8, let scene = kind == .flight ? model.flightScene(pixels, 0) : kind == .map ? model.mapScene(pixels, 0) : kind == .telescope ? model.telescopeScene(pixels) : model.orreryScene(pixels, 0, plan: kind == .planner),
            let image = try? renderer.image(scene, width: Int(pixels.x), height: Int(pixels.y)) {
             Image(decorative: image, scale: 2).frame(width: size.width, height: size.height)
             LabelCanvas(labels: scene.labels)
@@ -114,12 +127,14 @@ struct LabelCanvas: View {
                 if l.id.hasPrefix("ring-") { context.fill(Path(roundedRect: rect.insetBy(dx: -4, dy: -1), cornerRadius: 4), with: .color(.black.opacity(0.62))) }
                 var shade = context
                 shade.addFilter(.shadow(color: .black.opacity(0.9), radius: 3))
+                // A tight second one keeps names readable over bright ground.
+                shade.addFilter(.shadow(color: .black.opacity(0.85), radius: 1.2))
                 shade.draw(text, in: rect)
             }
         }
         .accessibilityHidden(true)
     }
-    private func rank(_ l: SceneLabel) -> Int { switch l.style { case .target, .node, .hostile, .landmark: 0; case .sun, .planet: 1; case .ship, .contact: 2; case .apsis: 3; case .swarm, .lagrange: 4; case .moon: 5 } }
+    private func rank(_ l: SceneLabel) -> Int { switch l.style { case .target, .node, .hostile, .landmark: 0; case .station, .probe: 2; case .sun, .planet: 1; case .ship, .contact: 2; case .apsis: 3; case .swarm, .lagrange: 4; case .moon: 5 } }
     private func color(_ l: SceneLabel) -> Color {
         switch l.style {
         case .target, .node, .swarm: Theme.gold
@@ -128,6 +143,8 @@ struct LabelCanvas: View {
         case .planet: .white.opacity(0.95)
         case .moon: .white.opacity(0.62)
         case .landmark: Color(red: 1.0, green: 0.84, blue: 0.50)
+        case .station: Color(red: 0.66, green: 0.88, blue: 1.0)
+        case .probe: Color(red: 0.90, green: 0.78, blue: 1.0)
         case .lagrange: Color(red: 0.80, green: 0.76, blue: 1.0)
         case .contact: Color(red: 0.60, green: 0.92, blue: 0.80)
         case .hostile: Color(red: 1.0, green: 0.55, blue: 0.48)

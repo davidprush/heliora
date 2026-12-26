@@ -57,11 +57,11 @@ public enum Eclipse {
         guard d > 0 else { return (.clear, nil) }
         let toSun = -point / d, sunRadius = Catalog.body(.sol).radius
         var worst = (view: SunlightView.clear, by: BodyID?.none)
-        for (i, body) in Catalog.bodies.enumerated() where body.id != .sol {
+        for (i, body) in Catalog.pulls.enumerated() where Catalog.hosts[i] >= 0 {
             let offset = sky.states[i].position - point, along = offset.dot(toSun)
             guard along > 0, along < d, (offset - toSun * along).length < body.radius * 1.01 + along * (sunRadius + body.radius) * 1.05 / max(d - along, 1) else { continue }
             let v = SunlightView(from: point, body: sky.states[i].position, radius: body.radius)
-            if v.share < worst.view.share { worst = (v, body.id) }
+            if v.share < worst.view.share { worst = (v, Catalog.bodies[i].id) }
         }
         return worst
     }

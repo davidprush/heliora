@@ -27,6 +27,7 @@ enum SelfCheck {
             guard model.simulation.time > clock else { throw RendererError.render("time stood still on \(tab.title)") }
         }
         try scenes(model, window)
+        try voyages(model, window)
         model.shutDown()
         window.close()
         print("Self check passed")
@@ -63,6 +64,103 @@ enum SelfCheck {
         guard model.deck == .flight, model.simulation.saved == before else { throw RendererError.render("the flight changed during the showcase") }
         model.science = .none
         print("Flight unchanged after the showcase and \(ExplorationPreset.allCases.count) presets")
+    }
+
+    /// Everything new in 1.4.0, flown in the live window: a porkchop pick, a gravity assist and a docking, then a recording of all three played again.
+    private static func voyages(_ model: AppModel, _ window: NSWindow) throws {
+        func fail(_ why: String) -> RendererError { .render(why) }
+        func draw(_ name: String, _ seconds: Double = 0.4) throws {
+            let frames = model.framesDrawn
+            RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+            if model.framesDrawn == frames, let view = find(window.contentView) { for _ in 0..<12 { autoreleasepool { view.draw() } } }
+            guard model.framesDrawn > frames else { throw fail("nothing was drawn in \(name)") }
+        }
+        func wait(_ name: String, _ done: () -> Bool) throws {
+            let end = Date().addingTimeInterval(60)
+            while !done() { guard Date() < end else { throw fail("\(name) took too long") }; RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        }
+        /// Flies the voyage on the board to its end and draws it on the way.
+        func finish(_ name: String) throws -> VoyageReport {
+            let sim = model.simulation
+            for i in 0..<6000 where sim.voyage != nil {
+                if !sim.issue(.skipCoast).isApplied { sim.issue(.warp(1000)); sim.step(realSeconds: 0.05) }
+                if i % 12 == 0 { try draw(name, 0.03) }
+            }
+            sim.issue(.warp(1))
+            guard sim.voyage == nil, let r = sim.lastVoyage else { throw fail("\(name) did not arrive") }
+            try draw(name)
+            return r
+        }
+        let sim = model.simulation
+        sim.issue(.newFlight(.freeFlight))
+
+        for mode in PlannerMode.allCases {
+            model.tab = .planner; model.open(mode)
+            try draw(mode.title, 0.6)
+        }
+        print("Planner pages drawn: \(PlannerMode.allCases.count)")
+
+        // Pull an arrow of a burn on the map.
+        model.addNode(); model.open(.burn); try draw("Burn handles", 0.6)
+        let before = sim.forecast(sim.node!)
+        guard let grip = model.screenHandles.first(where: { $0.handle == .prograde }), model.grab(grip.point, aspect: 1.6) else { throw fail("the prograde handle cannot be held") }
+        model.pull(grip.along * 1.5); model.release()
+        guard let n = sim.node, n.prograde > 0.5, let after = model.forecast, after.after.apoapsisAltitude > before.after.apoapsisAltitude + 500 else { throw fail("the pulled handle did not raise the orbit") }
+        try draw("Burn handles")
+        print(String(format: "Burn handle pulled: %.3f km/s prograde, apoapsis %.0f km", n.prograde, after.after.apoapsisAltitude))
+        model.setNode(nil)
+
+        sim.startRecording()
+        // A point of the plot that is not the cheapest.
+        model.choosePorkchop(from: .earth, to: .mars); model.open(.porkchop)
+        try wait("The porkchop plot") { model.chosenVoyage != nil }
+        model.pickTransfer([0.42, 0.62]); try draw("Porkchop plot", 0.5)
+        guard let plan = model.chosenVoyage, model.flyPorkchop() else { throw fail("the chosen transfer was refused") }
+        let trip = try finish("Porkchop transfer")
+        guard trip.voyage.plan == plan, sim.ship.reference == .mars, sim.orbit.isBound, abs(trip.arrival - plan.arrival) < 5 * 86400 else { throw fail("the ship did not fly the chosen transfer") }
+        print(String(format: "Porkchop transfer flown: planned %@ to %@, arrived %@, %.2f km/s used, orbit %.0f x %.0f km", plan.departure.label, plan.arrival.label, trip.arrival.label, trip.voyage.spent, trip.periapsis, trip.apoapsis))
+
+        try verify(sim, "The porkchop transfer")
+        sim.issue(.newFlight(.freeFlight)); sim.startRecording()
+        model.chooseRoute(3); model.tab = .planner; model.open(.assist)
+        try wait("The gravity assist") { model.chosenVoyage != nil }
+        try draw("Gravity assist", 0.5)
+        guard let tour = model.chosenVoyage, model.flyTour() else { throw fail("the tour was refused") }
+        let flown = try finish("Gravity assist")
+        guard flown.voyage.plan == tour, sim.ship.reference == .mercury, sim.orbit.isBound, let pass = flown.voyage.passes.first, pass.turn > 0.1 else { throw fail("the gravity assist was not flown") }
+        print(String(format: "Gravity assist flown: %@ passed at %.0f km, path turned %.1f degrees, %.2f km/s from gravity, %.2f km/s used", pass.body.name, pass.closest - Catalog.body(pass.body).radius, pass.turn * 180 / .pi, (pass.sunAfter - pass.sunBefore).length - pass.burn, flown.voyage.spent))
+        try verify(sim, "The gravity assist")
+
+        for id in StationID.allCases {
+            sim.issue(.newFlight(.freeFlight)); sim.startRecording()
+            model.showsDocking = true; model.placeAtStation(id, distance: 0.12)
+            guard sim.issue(.dock(true)).isApplied else { throw fail("docking was refused") }
+            var soft = false
+            for i in 0..<60 * 900 where sim.docking?.phase != .hard { sim.step(realSeconds: 1.0 / 60); soft = soft || sim.docking?.phase == .soft; if i % 1800 == 0 { try draw("Docking", 0.05) } }
+            guard soft, sim.isDocked, sim.docking?.phase == .hard else { throw fail("\(id.name) was not reached") }
+            try draw("Docking")
+            guard sim.issue(.undock).isApplied else { throw fail("undocking was refused") }
+            for _ in 0..<600 { sim.step(realSeconds: 1.0 / 60) }
+            guard !sim.isDocked else { throw fail("the ship did not let go") }
+            print("\(id.name): soft capture, hard dock and undocking done")
+            try verify(sim, id.name)
+        }
+        model.showsDocking = false; model.showsProbes = true
+        sim.issue(.newFlight(.freeFlight)); sim.startRecording()
+        guard sim.issue(.launchProbe(.prograde, speed: 1)).isApplied else { throw fail("the probe was refused") }
+        for _ in 0..<600 { sim.step(realSeconds: 1.0 / 60) }
+        try draw("Probe")
+        guard let p = sim.fleet?.probes.first, sim.telemetry(of: p).rangeToShip > 5 else { throw fail("the probe stayed with the ship") }
+        print(String(format: "Probe released: %.0f km from the ship, %.1f Mb collected", sim.telemetry(of: p).rangeToShip, p.data))
+        model.showsProbes = false
+        try verify(sim, "The probe flight")
+    }
+
+    /// Plays a recording again and compares where it ends.
+    private static func verify(_ sim: Simulation, _ name: String) throws {
+        guard let r = sim.stopRecording() else { throw RendererError.render("\(name) was not recorded") }
+        guard r.verify() else { throw RendererError.render("\(name): the replay ended in a different state") }
+        print("\(name): the recording replays identically")
     }
 
     private static func find(_ view: NSView?) -> HelioraMetalView? { (view as? HelioraMetalView).flatMap { $0.isInset ? nil : $0 } ?? view?.subviews.lazy.compactMap(find).first }

@@ -35,7 +35,7 @@ extension Simulation {
     }
     /// The ground model when the ship is close enough for it to matter.
     private func activeGround() -> GroundModel? {
-        guard transfer == nil, !isBurningNode, let ground = GroundModel.of(ship.reference) else { return nil }
+        guard transfer == nil, voyage == nil, !isBurningNode, !isDocked, let ground = GroundModel.of(ship.reference) else { return nil }
         return surface.isLanded || surface.assist != nil || quickAltitude(ground) < ground.ceiling ? ground : nil
     }
 

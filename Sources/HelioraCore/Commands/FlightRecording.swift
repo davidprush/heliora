@@ -17,6 +17,10 @@ public struct SimulationSnapshot: Codable, Hashable, Sendable {
     var warnedHot: Bool
     /// Missing when the ship is in open space, so older recordings keep their fingerprints.
     public var surface: SurfaceState?
+    /// Missing unless they are in use, for the same reason.
+    public var voyage: Voyage?
+    public var docking: DockingState?
+    public var fleet: ProbeFleet?
 
     /// A short fingerprint of the whole state. Two runs that agree to the last bit give the same one.
     public var digest: String {

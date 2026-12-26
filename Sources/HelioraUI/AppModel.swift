@@ -160,8 +160,22 @@ public final class AppModel: ObservableObject {
     @Published public var computeName = ""
     @Published var planner = PlannerState()
     @Published public private(set) var problem: String?
+    // Voyages, burns by hand, docking and probes.
+    @Published public internal(set) var plannerMode = PlannerMode.transfer
+    @Published var desk = VoyageDesk()
+    @Published public var mapCamera = CameraRig.flight(.map)
+    @Published public var trackTurns = 3.0
+    @Published public var showsDocking = false
+    @Published public var showsProbes = false
+    @Published public var probeAim = ProbeAim.prograde
+    @Published public var probeSpeed = 1.0
+    /// The arrival report that the crew has put away.
+    @Published var closedReport: SimulationTime?
+    /// Arrows of the burn as they stand on the screen, and the one that is held.
+    public internal(set) var screenHandles: [ScreenHandle] = []
+    var heldHandle: NodeHandle?, mapPose: CameraPose?, mapAspect = 1.6
 
-    public let telemetry = TelemetryStore(), flightLabels = LabelStore(), orreryLabels = LabelStore(), telescopeLabels = LabelStore()
+    public let telemetry = TelemetryStore(), flightLabels = LabelStore(), orreryLabels = LabelStore(), telescopeLabels = LabelStore(), mapLabels = LabelStore()
     let explore = ExploreStore()
     public let simulation: Simulation
     /// The ship and clock of tours and presets. The crew's own flight waits untouched.
@@ -325,13 +339,14 @@ public final class AppModel: ObservableObject {
     func flightScene(_ size: SIMD2<Float>, _ dt: Double) -> RenderScene? {
         if !isStill { tick(dt); framesDrawn += 1 }
         let scene = deck != .flight ? stageScene(size) : scenes.flight(simulation, rig: flightCamera, pose: stillPose, size: size, options: options, clock: isStill ? stillClock : clock)
+        if deck == .flight, flightCamera.preset == .map { keepHandles(scene, size) }
         publish(scene.labels, to: flightLabels)
         return scene
     }
 
     func orreryScene(_ size: SIMD2<Float>, _ dt: Double, plan: Bool) -> RenderScene? {
         if !isStill { tick(dt); framesDrawn += 1 }
-        let scene = scenes.orrery(simulation, rig: orreryCamera, focus: focus, plan: plan ? planner.plan : nil, size: size, options: options, clock: isStill ? stillClock : clock)
+        let scene = scenes.orrery(simulation, rig: orreryCamera, focus: focus, plan: plan && plannerMode == .transfer ? planner.plan : nil, voyage: plan ? shownVoyage : nil, size: size, options: options, clock: isStill ? stillClock : clock)
         publish(scene.labels, to: orreryLabels)
         return scene
     }
@@ -349,7 +364,8 @@ public final class AppModel: ObservableObject {
     }
     func zoomTelescope(_ by: Double) { telescopePower = Telescope(magnification: telescope(for: simulation.target).magnification * by).magnification }
 
-    private func publish(_ labels: [SceneLabel], to store: LabelStore) {
+    func countFrame() { framesDrawn += 1 }
+    func publish(_ labels: [SceneLabel], to store: LabelStore) {
         if isStill { return }
         store.turn += 1
         if store.turn % 2 == 0 { store.labels = labels }
@@ -465,6 +481,17 @@ public final class AppModel: ObservableObject {
         case .assistEngaged(let name): return name
         case .assistEnded: return "Manual flight"
         case .orbitReached(let id): return "In orbit around \(id.name)"
+        case .voyageStarted(let id): return "Voyage to \(id.name) started"
+        case .voyagePhase(let p): return p.title
+        case .voyageComplete(let id): return simulation.docking == nil ? "Arrived in orbit around \(id.name)" : "Holding beside the station. Docking assist has the ship."
+        case .voyageAborted: return "Voyage cancelled. You have the ship."
+        case .stationContact(let v): return String(format: "Contact with the station at %.1f m/s. Back away and try again.", v)
+        case .softCapture(let id): return "Soft capture at \(id.name). Drawing in."
+        case .docked(let id): return "Docked at \(id.name)"
+        case .undocked(let id): return "Undocked from \(id.name)"
+        case .probeReleased(let n): return "Probe \(n) released"
+        case .probeArrived(let n, let id): return "Probe \(n) is now near \(id.name)"
+        case .probeLost(let n): return "Probe \(n) hit the ground. Its data is safe."
         }
     }
 
@@ -483,7 +510,7 @@ public final class AppModel: ObservableObject {
         case .fullThrottle: setThrottle(1)
         case .cycleCamera:
             let all = CameraPreset.allCases
-            flightCamera = .flight(all[(all.firstIndex(of: flightCamera.preset)! + 1) % all.count])
+            chooseCamera(all[(all.firstIndex(of: flightCamera.preset)! + 1) % all.count])
         case .pause: togglePause()
         case .executeNode: executeNode()
         case .beginTransfer: beginTransfer(simulation.target)
@@ -567,6 +594,7 @@ public final class AppModel: ObservableObject {
         setTarget(all[(i + by + all.count) % all.count])
     }
     func executeNode() { order(.executeNode) }
+    func chooseCamera(_ c: CameraPreset) { flightCamera = c == .map ? scenes.mapRig(for: simulation) : .flight(c) }
     func beginTransfer(_ id: BodyID) { order(.transfer(id)) }
     func cancelTransfer() { order(.abortTransfer) }
     public func refuel() { order(.refuel); show(simulation.systems.rules.hasSystems ? "Tanks full, spares restocked" : "Tanks full") }

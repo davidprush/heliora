@@ -9,6 +9,10 @@ public enum BodyID: String, CaseIterable, Codable, Sendable, Identifiable {
     // Added after 1.0.0. New bodies go at the end, because crew commands count positions in this list.
     case ceres, vesta, halley, encke, churyumov
     public var id: String { rawValue }
+    /// Place in `allCases`.
+    public var ordinal: Int { Int(unsafeBitCast(self, to: UInt8.self)) }
+    /// Hashes the place and not the name. Bodies are looked up many times in every frame.
+    public func hash(into h: inout Hasher) { h.combine(unsafeBitCast(self, to: UInt8.self)) }
     public var name: String {
         switch self {
         case .halley: "1P/Halley"

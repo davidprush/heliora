@@ -4,6 +4,8 @@ import simd
 public struct CubeTile: Hashable, Sendable {
     public var face, level, x, y: Int
     public init(face: Int, level: Int, x: Int, y: Int) { self.face = face; self.level = level; self.x = x; self.y = y }
+    /// One number instead of four. Tiles are looked up thousands of times in every frame.
+    public func hash(into h: inout Hasher) { h.combine(UInt64(truncatingIfNeeded: face) << 61 ^ UInt64(truncatingIfNeeded: level) << 56 ^ UInt64(truncatingIfNeeded: x) << 28 ^ UInt64(truncatingIfNeeded: y)) }
 
     /// Outward, across and up axes of each face. Across × up points outward.
     public static let axes: [(out: Vec3, u: Vec3, v: Vec3)] = [

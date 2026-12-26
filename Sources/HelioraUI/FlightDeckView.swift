@@ -22,13 +22,13 @@ struct FlightDeckView: View {
 
 /// Pages of the Flight Deck's left column.
 enum DeckPage: CaseIterable {
-    case catalog, instruments, surface, science
-    var title: String { switch self { case .catalog: "Catalog"; case .instruments: "Flight"; case .surface: "Surface"; case .science: "Science" } }
+    case catalog, instruments, surface, science, docking, probes
+    var title: String { switch self { case .catalog: "Catalog"; case .instruments: "Flight"; case .surface: "Surface"; case .science: "Science"; case .docking: "Docking"; case .probes: "Probes" } }
 }
 extension AppModel {
     var deckPage: DeckPage {
-        get { showsScience ? .science : showsSurface ? .surface : showsCatalog ? .catalog : .instruments }
-        set { showsScience = newValue == .science; showsSurface = newValue == .surface; if newValue == .catalog || newValue == .instruments { showsCatalog = newValue == .catalog } }
+        get { showsDocking ? .docking : showsProbes ? .probes : showsScience ? .science : showsSurface ? .surface : showsCatalog ? .catalog : .instruments }
+        set { showsDocking = newValue == .docking; showsProbes = newValue == .probes; showsScience = newValue == .science; showsSurface = newValue == .surface; if newValue == .catalog || newValue == .instruments { showsCatalog = newValue == .catalog } }
     }
 }
 private struct ScaleReader: View {
@@ -46,10 +46,10 @@ struct FlightHUD: View {
         let t = store.now
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 4) {
-                    ForEach(DeckPage.allCases, id: \.self) { p in Button { model.deckPage = p } label: { pill(p.title, on: model.deckPage == p, tight: true) }.buttonStyle(.plain) }
+                LazyVGrid(columns: [GridItem(spacing: 5), GridItem(spacing: 5), GridItem()], spacing: 5) {
+                    ForEach(DeckPage.allCases, id: \.self) { p in Button { model.deckPage = p } label: { pill(p.title, on: model.deckPage == p, wide: true) }.buttonStyle(.plain) }
                 }
-                if model.showsScience { SciencePanel(model: model, store: model.explore); Spacer(minLength: 0) } else if model.showsSurface { SurfacePanel(model: model, t: t) } else if model.showsCatalog { CatalogDrawer(model: model, t: t); FlightStrip(t: t) } else {
+                if model.showsDocking { DockingPanel(model: model, store: store); Spacer(minLength: 0); FlightStrip(t: t) } else if model.showsProbes { ProbePanel(model: model, store: store); Spacer(minLength: 0) } else if model.showsScience { SciencePanel(model: model, store: model.explore); Spacer(minLength: 0) } else if model.showsSurface { SurfacePanel(model: model, t: t) } else if model.showsCatalog { CatalogDrawer(model: model, t: t); FlightStrip(t: t) } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Caption("6-DOF navball")
                     Navball(t: t).frame(width: 150, height: 150).frame(maxWidth: .infinity)
@@ -63,7 +63,7 @@ struct FlightHUD: View {
             VStack(spacing: 8) {
                 HStack(spacing: 6) {
                     ForEach(CameraPreset.allCases) { c in
-                        Button { model.flightCamera = .flight(c) } label: { pill(c.title, on: model.flightCamera.preset == c) }.buttonStyle(.plain)
+                        Button { model.chooseCamera(c) } label: { pill(c.title, on: model.flightCamera.preset == c) }.buttonStyle(.plain)
                     }
                 }
                 Text(t.time + (t.paused ? " · Paused" : "") + (t.sunlight.share < 0.999 && t.shadedBy != nil ? " · In the shadow of \(t.shadedBy!.name)" : "")).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.88)).shadow(color: .black, radius: 3)
@@ -74,18 +74,19 @@ struct FlightHUD: View {
                 controls(t)
             }.frame(maxWidth: .infinity)
             VStack(spacing: 10) {
-                if t.readings.regime != .space { SurfaceCard(model: model, t: t) } else if !t.rules.hasSystems { TelescopeCard(model: model, t: t) }
+                if model.simulation.docking != nil, t.readings.regime == .space { DockingHUD(model: model, store: store) } else if t.readings.regime != .space { SurfaceCard(model: model, t: t) } else if !t.rules.hasSystems { TelescopeCard(model: model, t: t) }
+                if model.showsVoyage { VoyageCard(model: model, store: store).hudCard() }
                 shipCard(t)
                 if t.rules.hasSystems { contactsCard(t) }
                 Spacer(minLength: 0)
-                if t.transfer == nil, t.readings.regime == .space, t.node == nil || t.rules.hasSystems { orbitCard(t) }
+                if t.transfer == nil, t.readings.regime == .space, t.node == nil || t.rules.hasSystems, model.simulation.docking == nil, !model.showsVoyage { orbitCard(t) }
             }.frame(width: 248)
         }
         .environment(\.colorScheme, .dark)
     }
 
-    private func pill(_ text: String, on: Bool, tight: Bool = false) -> some View {
-        Text(text).font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize().padding(.horizontal, tight ? 7.5 : 9).padding(.vertical, 5).foregroundStyle(on ? .white : .white.opacity(0.75))
+    private func pill(_ text: String, on: Bool, wide: Bool = false) -> some View {
+        Text(text).font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize().padding(.horizontal, wide ? 4 : 9).padding(.vertical, 5).frame(maxWidth: wide ? .infinity : nil).foregroundStyle(on ? .white : .white.opacity(0.75))
             .background(Capsule().fill(on ? Theme.accent : Color.black.opacity(0.55))).overlay(Capsule().strokeBorder(.white.opacity(on ? 0 : 0.18))).contentShape(Capsule())
     }
 
@@ -94,7 +95,7 @@ struct FlightHUD: View {
             Caption("ISV Meridian · D-He³ torch")
             Row("Drive", drive(t), tint: t.throttleLimit < 1 || t.thrustFactor < 0.999 ? Theme.gold : t.throttle > 0 ? Theme.ice : nil)
             if t.rules.hasSystems { hullRow(t) }
-            Row("Orbiting", t.reference.name)
+            if !model.showsVoyage { Row("Orbiting", t.reference.name) }
             Row("Target", t.target.name, tint: Theme.gold)
             Row("Range", Readout.distance(t.targetRange))
             Row("Closing", Readout.speed(t.targetClosing))
@@ -110,7 +111,7 @@ struct FlightHUD: View {
                 Row(n.time >= 0 ? "Starts in" : "Overdue", Readout.duration(n.time - n.burn / 2))
                 Row("Δv · length", "\(Readout.speed(n.deltaV)) · \(Readout.duration(n.burn))")
                 ActionButton(n.armed ? "Autopilot has the ship" : "Execute burn", icon: "flame", primary: !n.armed) { model.executeNode() }.disabled(n.armed)
-            } else {
+            } else if !model.showsVoyage {
                 ActionButton("Torch to \(t.target.name)", icon: "paperplane.fill", primary: true) { model.beginTransfer(t.target) }.disabled(t.target == t.reference).padding(.top, 2)
             }
         }

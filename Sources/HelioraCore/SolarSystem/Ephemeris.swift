@@ -11,13 +11,18 @@ public struct EphemerisSnapshot: Sendable {
     public init(time: SimulationTime) {
         self.time = time
         var all = [StateVector](repeating: StateVector(), count: Catalog.bodies.count)
-        for (i, body) in Catalog.bodies.enumerated() {
-            let local = Ephemeris.localState(of: body, at: time)
+        for i in Catalog.hosts.indices {
+            let local = Ephemeris.tracks[i]?.state(at: time) ?? Ephemeris.localState(of: Catalog.bodies[i], at: time)
             // Parents come before their moons in the catalog.
-            all[i] = body.parent.map { all[Catalog.position(of: $0)] + local } ?? local
+            let host = Catalog.hosts[i]
+            all[i] = host >= 0 ? all[host] + local : local
         }
         states = all
     }
+
+    private init(time: SimulationTime, states: [StateVector]) { self.time = time; self.states = states }
+    /// The sky a little later, with every body carried on in a straight line.
+    func drifted(to t: SimulationTime) -> EphemerisSnapshot { EphemerisSnapshot(time: t, states: advanced(by: t - time)) }
 
     /// Straight-line motion, for the short substeps inside one frame.
     public func advanced(by dt: Double) -> [StateVector] {
@@ -27,9 +32,10 @@ public struct EphemerisSnapshot: Sendable {
     /// The body whose sphere of influence contains the point: the smallest sphere wins.
     public func dominantBody(at point: Vec3) -> BodyID {
         var best = BodyID.sol, bestRadius = Double.infinity
-        for (i, body) in Catalog.bodies.enumerated() where body.id != .sol {
+        // The Sun has no parent. Everything goes to it that no other body holds.
+        for i in Catalog.hosts.indices where Catalog.hosts[i] >= 0 {
             let soi = Ephemeris.sphereOfInfluence[i]
-            if soi < bestRadius, (states[i].position - point).lengthSquared < soi * soi { best = body.id; bestRadius = soi }
+            if soi < bestRadius, (states[i].position - point).lengthSquared < soi * soi { best = Catalog.bodies[i].id; bestRadius = soi }
         }
         return best
     }
@@ -49,6 +55,39 @@ public enum Ephemeris {
         let body = Catalog.body(id), local = localState(of: body, at: time)
         return body.parent.map { state(of: $0, at: time) + local } ?? local
     }
+
+    /// An orbit that never changes shape, with everything about it that does not depend on the date worked out once.
+    /// The sums are those of `localState`, in the same order, so both give the same bits.
+    struct Track: Sendable {
+        let a, e, root, mean, rate, period, epoch: Double
+        let p, q: Vec3
+        let frame: simd_double3x3?
+
+        init?(_ body: Body) {
+            let node, arg, i: Double
+            switch body.orbit {
+            case .fixed, .planet: return nil
+            case .moon(let m):
+                (a, e, period, epoch, mean) = (m.a, m.e, m.period, 0, m.meanAnomaly.radians)
+                (i, node, arg) = (m.inclination.radians, m.node.radians, m.periapsis.radians)
+                frame = m.eclipticFrame ? nil : Catalog.body(body.parent!).equatorFrame
+            case .small(let s):
+                (a, e, period, epoch, mean) = (s.a * Astro.au, s.e, s.period, SimulationTime(julianDate: s.epoch).seconds, s.meanAnomaly.radians)
+                (i, node, arg) = (s.inclination.radians, s.node.radians, s.periapsis.radians)
+                frame = nil
+            }
+            rate = 2 * .pi / (period * Astro.day); root = sqrt(1 - e * e)
+            (p, q) = OrbitalElements(semiMajorAxis: a, eccentricity: e, inclination: i, ascendingNode: node, argumentOfPeriapsis: arg, trueAnomaly: 0, mu: 1).basis
+        }
+
+        func state(at time: SimulationTime) -> StateVector {
+            let turns = ((time.seconds - epoch) / Astro.day / period).truncatingRemainder(dividingBy: 1)
+            let E = Kepler.eccentricAnomaly(mean: mean + 2 * .pi * turns, eccentricity: e), c = cos(E), s = sin(E), speed = rate * a / (1 - e * c)
+            let at = a * (c - e) * p + a * root * s * q, v = speed * (-s * p + root * c * q)
+            return frame.map { StateVector(position: $0 * at, velocity: $0 * v) } ?? StateVector(position: at, velocity: v)
+        }
+    }
+    static let tracks: [Track?] = Catalog.bodies.map(Track.init)
 
     /// State relative to the parent body, in ecliptic axes.
     public static func localState(of body: Body, at time: SimulationTime) -> StateVector {

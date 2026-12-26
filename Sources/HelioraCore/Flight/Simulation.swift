@@ -18,6 +18,11 @@ public enum SimulationEvent: Hashable, Sendable {
     case landed(BodyID), liftOff(BodyID), hardContact(BodyID), deckFloor(BodyID)
     case enteredAtmosphere(BodyID), leftAtmosphere(BodyID), airframeStress
     case assistEngaged(String), assistEnded, orbitReached(BodyID)
+    case voyageStarted(BodyID), voyagePhase(VoyagePhase), voyageComplete(BodyID), voyageAborted
+    /// Speed into the station in m/s.
+    case stationContact(Double)
+    case softCapture(StationID), docked(StationID), undocked(StationID)
+    case probeReleased(Int), probeArrived(Int, BodyID), probeLost(Int)
     case shotFired(WeaponKind), shotHit(UUID), shotMissed(UUID), contactDisabled(UUID)
 }
 
@@ -64,12 +69,20 @@ public final class Simulation {
     /// Push of the lift engines in ship axes, from 0 to 1.
     public internal(set) var liftOutput = Vec3.zero
 
+    /// The trip that the flight computer is flying, and how the last one ended.
+    public internal(set) var voyage: Voyage?
+    public internal(set) var lastVoyage: VoyageReport?
+    /// Work at a station, from its choice on.
+    public internal(set) var docking: DockingState?
+    /// Probes that have been released. Nil until the first one.
+    public internal(set) var fleet: ProbeFleet?
+
     private var nodeRemaining: Vec3?
     private var warnedHot = false
     /// Throttle after the heat limit, as used in the last step.
     public internal(set) var usedThrottle = 0.0
 
-    public static let warpSteps: [Double] = [1, 5, 10, 50, 100, 1000, 10_000, 100_000]
+    public static let warpSteps: [Double] = [1, 5, 10, 50, 100, 1000, 10_000, 100_000, 1_000_000]
 
     public init(time: SimulationTime = .campaignStart, specification: ShipSpecification = .init()) {
         self.time = time
@@ -120,7 +133,7 @@ public final class Simulation {
     }
 
     /// The autopilot's own decisions. They follow from the state, so a replay makes them again and they are not recorded.
-    private func autopilot(_ command: ShipCommand) {
+    func autopilot(_ command: ShipCommand) {
         let outcome = apply(command)
         journal.append((CommandRecord(sequence: -1, source: .autopilot, time: time, command: command), outcome))
         if journal.count > 64 { journal.removeFirst(journal.count - 64) }
@@ -137,6 +150,7 @@ public final class Simulation {
 
     private func apply(_ command: ShipCommand) -> CommandOutcome {
         let full = systems.rules.hasSystems
+        if let why = conflict(command) { return .refused(why) }
         switch command {
         case .steer(let i): input = i
         case .throttle(let t):
@@ -155,9 +169,13 @@ public final class Simulation {
         case .pause(let p): isPaused = p
         case .plan(let n): plan(n)
         case .gear, .hover, .land, .takeOff, .ascend, .placeOver, .placeOnGround, .placeInRings: return applySurface(command)
+        case .fly, .rendezvous, .cancelVoyage, .skipCoast: return applyVoyage(command)
+        case .station, .placeAtStation, .dock, .undock: return applyDocking(command)
+        case .launchProbe, .selectProbe, .removeProbe: return applyProbe(command)
         case .executeNode:
             guard !surface.isLanded, surface.assist == nil else { return .refused("Climb to orbit first.") }
-            guard node != nil else { return .refused("Plan a burn first on Maneuver Planner.") }
+            guard let n = node else { return .refused("Plan a burn first on Maneuver Planner.") }
+            guard n.deltaV > 1e-6 else { return .refused("Give the burn some speed first.") }
             guard performance.maxThrust > 0 else { return .refused("The drive is out of action.") }
             executeNode()
         case .transfer(let id):
@@ -169,7 +187,9 @@ public final class Simulation {
             // The torch needs its radiators, so the autopilot brings them out.
             if full, systems.thermal.command < 1 { autopilot(.radiators(1)) }
             beginTransfer(to: id)
-        case .abortTransfer: abortTransfer()
+        case .abortTransfer:
+            abortTransfer()
+            if voyage != nil { endVoyage(.voyageAborted) }
         case .refuel:
             refuel()
             systems.damage.spares = ShipDamage.fullSpares
@@ -179,7 +199,7 @@ public final class Simulation {
         case .placeAtPoint(let id):
             let base: BodyID = id.isLunar ? .earth : .sol, point = LagrangePoints.state(of: id, in: ephemeris), earth = ephemeris[.earth].position
             ship = ShipState(local: point - ephemeris[base], reference: base, attitude: .looking(along: (earth - point.position).normalizedOrZero, up: Vec3(0, 0, 1)), propellant: ship.propellant)
-            transfer = nil
+            transfer = nil; voyage = nil; docking = nil
             surface = SurfaceState(); liftOutput = .zero
             plan(nil)
             hold = .stabilize
@@ -188,11 +208,13 @@ public final class Simulation {
             guard date.seconds.isFinite, (2000...3000).contains(2000 + date.centuries * 100) else { return .refused("That date is outside the planets' tables.") }
             guard transfer == nil, !isBurningNode else { return .refused("The clock cannot jump during a transfer or a burn.") }
             plan(nil)
-            setTime(date)
+            setClock(date)
+            holdAtBerth()
             requestedWarp = 1
             systems.sensors.clear(); systems.shots = []; systems.selected = nil
         case .newFlight(let rules):
             setTime(.campaignStart)
+            fleet = nil; lastVoyage = nil
             place(at: .earth, altitude: 412, refuel: true)
             setTarget(.moon)
             requestedWarp = 1; isPaused = false
@@ -243,6 +265,22 @@ public final class Simulation {
         return .applied
     }
 
+    /// Why a command cannot run beside the voyage or the docking that is under way.
+    private func conflict(_ command: ShipCommand) -> String? {
+        guard voyage != nil || docking != nil else { return nil }
+        let guided = docking?.isGuided == true
+        switch command {
+        case .throttle(let t) where t > 0:
+            return isDocked ? "Undock first." : voyage != nil ? "The flight computer has the drive. Cancel the voyage to take over." : guided ? "Docking assist has the ship. Switch it off to take over." : nil
+        case .hold: return isDocked ? "The latches hold the ship." : voyage != nil ? "The flight computer is steering. Cancel the voyage to take over." : guided ? "Docking assist is steering." : nil
+        case .plan(let n): return n != nil && voyage != nil ? "A voyage is under way. Cancel it to plan a burn." : nil
+        case .executeNode, .transfer, .hover(true), .land, .takeOff, .ascend:
+            return isDocked ? "Undock first." : voyage != nil ? "A voyage is under way. Cancel it first." : guided ? "Docking assist has the ship. Switch it off first." : nil
+        case .jump: return voyage != nil ? "The clock cannot jump during a voyage. Skip ahead instead." : guided ? "The clock cannot jump while docking." : nil
+        default: return nil
+        }
+    }
+
     // MARK: Systems
 
     private func setRules(_ rules: FlightRules) {
@@ -274,6 +312,7 @@ public final class Simulation {
         let before = performance.maxThrust
         performance = systems.performance(of: specification)
         if performance.maxThrust <= 0, executeNodeArmed, !isBurningNode { plan(nil); hold = .stabilize }
+        if voyage != nil, performance.maxThrust <= specification.maxThrust * 0.1 { endVoyage(.voyageAborted) }
         guard performance.maxThrust != before, let t = transfer else { return }
         // The flight plan assumed more thrust. Plan the rest again, or give up when little is left.
         guard performance.maxThrust > specification.maxThrust * 0.1 else { abortTransfer(); return }
@@ -355,6 +394,7 @@ public final class Simulation {
             case .shutdown:
                 emit(.heatShutdown)
                 if transfer != nil { abortTransfer() }
+                if voyage != nil { endVoyage(.voyageAborted) }
                 ship.throttle = 0
             }
         }
@@ -437,7 +477,7 @@ public final class Simulation {
     public func place(at id: BodyID, altitude: Double, refuel: Bool = false) {
         let propellant = refuel ? specification.propellantCapacity : ship.propellant
         ship = Simulation.parked(at: id, altitude: altitude, ephemeris: ephemeris, propellant: propellant)
-        transfer = nil
+        transfer = nil; voyage = nil; docking = nil
         surface = SurfaceState(); liftOutput = .zero
         plan(nil)
         hold = .stabilize
@@ -460,16 +500,17 @@ public final class Simulation {
         surface = save.surface ?? SurfaceState(); liftOutput = .zero
         input = FlightInput(); queue = CommandQueue()
         transfer = nil
+        voyage = save.voyage; docking = save.docking; fleet = save.fleet; lastVoyage = nil
         plan(nil)
         if hold == .contact { hold = .stabilize }
         refreshPerformance()
         pendingEvents.removeAll()
     }
-    public var saved: SavedFlight { SavedFlight(time: time, ship: ship, target: target, systems: systems, surface: surface == SurfaceState() ? nil : surface) }
+    public var saved: SavedFlight { SavedFlight(time: time, ship: ship, target: target, systems: systems, surface: surface == SurfaceState() ? nil : surface, voyage: voyage, docking: docking, fleet: fleet) }
 
     public var snapshot: SimulationSnapshot {
         SimulationSnapshot(time: time, ship: ship, target: target, systems: systems, input: input, hold: hold, node: node, transfer: transfer, isBurningNode: isBurningNode, executeNodeArmed: executeNodeArmed,
-                           requestedWarp: requestedWarp, effectiveWarp: effectiveWarp, isPaused: isPaused, nodeRemaining: nodeRemaining, warnedHot: warnedHot, surface: surface == SurfaceState() ? nil : surface)
+                           requestedWarp: requestedWarp, effectiveWarp: effectiveWarp, isPaused: isPaused, nodeRemaining: nodeRemaining, warnedHot: warnedHot, surface: surface == SurfaceState() ? nil : surface, voyage: voyage, docking: docking, fleet: fleet)
     }
     public convenience init(snapshot s: SimulationSnapshot, specification: ShipSpecification = .init()) {
         self.init(time: s.time, specification: specification)
@@ -477,6 +518,7 @@ public final class Simulation {
         isBurningNode = s.isBurningNode; executeNodeArmed = s.executeNodeArmed; requestedWarp = s.requestedWarp; effectiveWarp = s.effectiveWarp; isPaused = s.isPaused
         nodeRemaining = s.nodeRemaining; warnedHot = s.warnedHot
         surface = s.surface ?? SurfaceState()
+        voyage = s.voyage; docking = s.docking; fleet = s.fleet
         performance = systems.performance(of: specification)
     }
 
@@ -518,6 +560,7 @@ public final class Simulation {
 
     /// Highest warp that still resolves the local gravity, a running burn, and the next event.
     public func safeWarp(frame: Double) -> Double {
+        if isDocked { return docking!.phase == .hard ? .infinity : 1 }
         if let near = surfaceWarp(frame: frame) { return near }
         let r = ship.local.position.length, mu = Catalog.body(ship.reference).mu
         let dynamical = sqrt(r * r * r / mu)
@@ -532,6 +575,8 @@ public final class Simulation {
             let start = n.time - time - specification.burnTime(forDeltaV: n.deltaV, from: ship.propellant) / 2
             limit = min(limit, isBurningNode ? 50 : max(1, (start - 20) / frame / 12))
         }
+        if voyage != nil { limit = min(limit, voyageWarp(frame: frame)) }
+        if let near = dockingStep() { limit = min(limit, near < 0.1 ? 5 : near < 0.3 ? 20 : 50) }
         return max(1, limit)
     }
 
@@ -544,6 +589,7 @@ public final class Simulation {
             guardCount += 1
             left -= substep(limit: left)
         }
+        stepProbes(since: start)
         stepSystems(since: start)
         updateReadings()
         extensions.step(seconds: dt, simulation: self) { self.apply($0) }
@@ -563,10 +609,12 @@ public final class Simulation {
     }
 
     private func substep(limit: Double) -> Double {
+        if let used = dockedStep(limit: limit) { return used }
+        let guided = guideVoyage()
         if let used = surfaceStep(limit: limit) { return used }
         let mu = Catalog.body(ship.reference).mu, r = ship.local.position.length
         let dynamical = sqrt(r * r * r / mu)
-        let powered = ship.throttle > 0 || transfer != nil || executeNodeArmed || !input.isIdle
+        let powered = ship.throttle > 0 || transfer != nil || executeNodeArmed || !input.isIdle || voyage?.isBurning == true || docking?.isGuided == true
         // Coasting far from other bodies follows the exact conic, so long steps cost nothing.
         let coasting = !powered && limit > 1
         var h = min(limit, coasting ? dynamical * 0.05 : dynamical * 0.01)
@@ -579,6 +627,8 @@ public final class Simulation {
             let start = n.time - time - specification.burnTime(forDeltaV: n.deltaV, from: ship.propellant) / 2
             if start > 0.02 { h = min(h, start) } else { startBurn(n) }
         }
+        if let guided { h = min(h, guided) }
+        if let near = dockingStep() { h = min(h, near) }
         h = max(min(h, limit), min(limit, 1e-3))
 
         steer(seconds: h)
@@ -586,6 +636,8 @@ public final class Simulation {
         integrate(thrust, seconds: h, coasting: coasting)
 
         finishStep(seconds: h)
+        if voyage != nil { trackPass() }
+        if docking != nil { checkContact() }
         protectHull()
         return h
     }
@@ -612,7 +664,7 @@ public final class Simulation {
         let r = local.length
         var g = -Catalog.bodies[reference].mu / (r * r * r) * local
         let origin = bodies[reference].position, point = origin + local
-        for (i, body) in Catalog.bodies.enumerated() where i != reference {
+        for (i, body) in Catalog.pulls.enumerated() where i != reference {
             let d = bodies[i].position - point, e = bodies[i].position - origin
             let dl = max(d.length, body.radius * 0.5), el = e.length
             g += body.mu * (d / (dl * dl * dl) - e / (el * el * el))
@@ -642,7 +694,7 @@ public final class Simulation {
         let r = ship.local.position.length, own = Catalog.bodies[ref].mu / (r * r)
         let point = ephemeris.states[ref].position + ship.local.position
         var worst = 0.0
-        for (i, body) in Catalog.bodies.enumerated() where i != ref {
+        for (i, body) in Catalog.pulls.enumerated() where i != ref {
             let near = min((ephemeris.states[i].position - point).length, (ephemeris.states[i].position - ephemeris.states[ref].position).length)
             // The Sun is the frame of its own planets, so only their direct pull matters there.
             worst = max(worst, ref == 0 ? body.mu / (near * near) : 2 * body.mu * r / (near * near * near))
@@ -690,7 +742,9 @@ public final class Simulation {
     }
 
     func steer(seconds h: Double) {
+        if docking?.isGuided == true { rotationActivity = .zero; steerToBerth(seconds: h); return }
         var wanted = holdDirection()
+        if voyage != nil, let heading = voyageHeading() { wanted = heading }
         if let t = transfer { wanted = transferDirection(t, seconds: h) }
         rotationActivity = .zero
         let limit = performance.angularAcceleration, uneven = systems.rules.hasSystems ? systems.damage.turnImbalance : .zero
@@ -723,7 +777,7 @@ public final class Simulation {
         if rate > 1e-9 { ship.attitude = (ship.attitude * simd_quatd(angle: rate * h, axis: ship.angularVelocity / rate)).normalized }
     }
 
-    private func turn(towards rate: Vec3, seconds h: Double, limit: Double) {
+    func turn(towards rate: Vec3, seconds h: Double, limit: Double) {
         let change = rate - ship.angularVelocity, most = limit * h, size = change.length
         ship.angularVelocity = size <= most ? rate : ship.angularVelocity + change / size * most
         if size > 0.004 { rotationActivity = change / size * min(1, size / most) }
@@ -804,6 +858,10 @@ public final class Simulation {
             let aligned = ship.forward.dot(left.normalizedOrZero) > 0.99
             ship.throttle = aligned && ship.propellant > 0 ? min(1, left.length / (most * h)) : 0
         }
+        if let v = voyage {
+            let want = v.isBurning ? voyageThrust(v) ?? .zero : .zero, aligned = ship.forward.dot(want.normalizedOrZero) > 0.985
+            ship.throttle = aligned && ship.propellant > 0 ? min(voyageThrottle(v), want.length / (most * h)) : 0
+        }
         usedThrottle = min(ship.throttle, throttleLimit)
         if usedThrottle > 0, performance.maxThrust > 0, ship.propellant > 0 {
             let flow = performance.massFlow * usedThrottle, used = min(flow * h, ship.propellant)
@@ -815,6 +873,17 @@ public final class Simulation {
                 ship.propellant = 0; ship.throttle = 0
                 emit(.propellantDepleted)
                 if transfer != nil { abortTransfer() }
+                if voyage != nil { endVoyage(.voyageAborted) }
+            }
+            if var v = voyage {
+                v.spent += dv
+                if let left = v.correction {
+                    let rest = left - ship.forward * dv
+                    v.trimmed += dv
+                    v.correction = rest.length < 1e-7 || rest.dot(left) <= 0 ? nil : rest
+                    if v.correction == nil { ship.throttle = 0 }
+                }
+                voyage = v
             }
             if isBurningNode, let left = nodeRemaining {
                 let rest = left - ship.forward * dv
@@ -829,6 +898,11 @@ public final class Simulation {
             rcsActivity = demand
             total += ship.attitude.act(demand.normalizedOrZero) * (share * performance.rcsThrust / mass / 1000)
             ship.propellant = max(0, ship.propellant - share * performance.rcsThrust / (specification.rcsExhaustVelocity * 1000) * h)
+        }
+        if let push = dockingCommand(seconds: h), ship.propellant > 0 {
+            total += push
+            rcsActivity = ship.attitude.inverse.act(push) / (performance.rcsThrust / mass / 1000)
+            ship.propellant = max(0, ship.propellant - mass * push.length / specification.rcsExhaustVelocity * h)
         }
         properAcceleration = total.length
         return total
@@ -855,5 +929,11 @@ public struct SavedFlight: Codable, Hashable, Sendable {
     public var systems: FlightSystems?
     /// Only written near the ground. Older versions do not know it.
     public var surface: SurfaceState?
-    public init(time: SimulationTime, ship: ShipState, target: BodyID, systems: FlightSystems? = nil, surface: SurfaceState? = nil) { self.time = time; self.ship = ship; self.target = target; self.systems = systems; self.surface = surface }
+    /// Only written while they are in use, since 1.4.0.
+    public var voyage: Voyage?
+    public var docking: DockingState?
+    public var fleet: ProbeFleet?
+    public init(time: SimulationTime, ship: ShipState, target: BodyID, systems: FlightSystems? = nil, surface: SurfaceState? = nil, voyage: Voyage? = nil, docking: DockingState? = nil, fleet: ProbeFleet? = nil) {
+        self.time = time; self.ship = ship; self.target = target; self.systems = systems; self.surface = surface; self.voyage = voyage; self.docking = docking; self.fleet = fleet
+    }
 }

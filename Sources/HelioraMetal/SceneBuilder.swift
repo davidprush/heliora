@@ -26,7 +26,7 @@ public struct RenderOptions: Hashable, Sendable {
 }
 
 public struct SceneLabel: Identifiable, Sendable {
-    public enum Style: Sendable { case planet, moon, sun, ship, target, node, apsis, swarm, contact, hostile, lagrange, landmark }
+    public enum Style: Sendable { case planet, moon, sun, ship, target, node, apsis, swarm, contact, hostile, lagrange, landmark, station, probe }
     public var id: String
     public var text: String
     /// 0...1 from the top left.
@@ -64,8 +64,13 @@ public struct RenderScene {
     var dustRings: [SphereInstance] = []
     /// How many sprites lie beyond the air.
     var farSprites = 0
+    /// Stations and probes near the camera, and the arrows of a planned burn.
+    var structures: [StructureDraw] = []
+    var handles: [HandleInstance] = []
+    public var screenHandles: [ScreenHandle] = []
+    var showsNoseRing = false
     /// Landing gear at its present angle.
-    var gear: [HullVertex] = []
+    var gear: [HullVertex] = [], gearExtension: Float = 0
     var showsShip = false
     var showsSky = true
     public var labels: [SceneLabel] = []
@@ -78,7 +83,7 @@ public final class SceneBuilder {
     public var compute: any ComputeBackend { didSet { beltTime = nil } }
     private let belt = AsteroidBelt()
     private let swarm = SurveyBeacons()
-    private var beltTime: Double?, beltPositions: [SIMD3<Float>] = [], swarmPositions: [SIMD3<Float>] = []
+    private var beltTime: Double?, swarmTime: Double?, beltPositions: [SIMD3<Float>] = [], swarmPositions: [SIMD3<Float>] = []
     private let stars: [SpriteInstance]
     /// Stars at the size and brightness of the last picture, and orbit lines that hardly change from frame to frame.
     private var scaledStars: (scale: Float, boost: Float, sprites: [SpriteInstance]) = (0, 0, [])
@@ -86,6 +91,13 @@ public final class SceneBuilder {
     private struct PathKey: Hashable { var id: BodyID; var isOrrery: Bool }
     /// The Lagrange point that the crew has picked.
     public var chosenPoint: LagrangeID?
+    /// The handle that is being pulled or lies under the pointer.
+    public var activeHandle: NodeHandle?
+    /// Turns of the ground track on the map. Zero hides it.
+    public var groundTrackTurns = 0.0
+    var lastForecast: KeptForecast?
+    var keptTrack: KeptTrack?
+    private var keptGear: (extension: Float, mesh: [HullVertex]) = (0, [])
 
     public init(compute: any ComputeBackend = CPUComputeBackend()) {
         self.compute = compute
@@ -108,12 +120,12 @@ public final class SceneBuilder {
         }
     }
 
-    private func refresh(_ time: SimulationTime) {
-        if let t = beltTime, abs(t - time.seconds) < 1800 { return }
-        beltTime = time.seconds
-        let fallback = CPUComputeBackend()
-        beltPositions = (try? compute.positions(belt.batch, at: time.seconds)) ?? fallback.positions(belt.batch, at: time.seconds)
-        swarmPositions = (try? compute.positions(swarm.orbits, at: time.seconds)) ?? fallback.positions(swarm.orbits, at: time.seconds)
+    /// Moves the belt and the beacons on, if the picture shows them.
+    private func refresh(_ time: SimulationTime, _ options: RenderOptions) {
+        func solve(_ batch: OrbitBatch) -> [SIMD3<Float>] { (try? compute.positions(batch, at: time.seconds)) ?? CPUComputeBackend().positions(batch, at: time.seconds) }
+        func isOld(_ t: Double?) -> Bool { t.map { abs($0 - time.seconds) >= 1800 } ?? true }
+        if options.showBelt, isOld(beltTime) { beltTime = time.seconds; beltPositions = solve(belt.batch) }
+        if options.showSwarm, isOld(swarmTime) { swarmTime = time.seconds; swarmPositions = solve(swarm.orbits) }
     }
 
     /// A body's path around its host in km, or in orrery units. Kept until the body has moved a thousandth of its distance.
@@ -203,7 +215,7 @@ public final class SceneBuilder {
     /// The camera for a rig, kept above the ground.
     public static func flightPose(_ rig: CameraRig, simulation sim: Simulation) -> CameraPose {
         var pose = openPose(rig, simulation: sim)
-        guard let field = HeightField.of(sim.ship.reference) else { return pose }
+        guard rig.preset != .map, let field = HeightField.of(sim.ship.reference) else { return pose }
         let center = sim.ephemeris[sim.ship.reference].position, arm = pose.position - center, r = arm.length
         guard r - field.body.radius < field.range.upperBound + 5 else { return pose }
         let d = arm / r, over = r - field.body.radius - field.height(field.body.orientation(at: sim.time).inverse.act(d))
@@ -216,6 +228,7 @@ public final class SceneBuilder {
         let ship = sim.shipState.position, q = sim.ship.attitude, metres = rig.distance / 1000
         func swing(_ x: Vec3, _ y: Vec3, _ z: Vec3) -> Vec3 { x * cos(rig.pitch) * cos(rig.yaw) + y * cos(rig.pitch) * sin(rig.yaw) + z * sin(rig.pitch) }
         switch rig.preset {
+        case .map: return mapPose(rig, simulation: sim)
         case .chase:
             let out = swing(q.act([-1, 0, 0]), q.act([0, 1, 0]), q.act([0, 0, 1])), up = q.act([0, 0, 1])
             // The view leads the nose a little, so the ship sits off-centre and the flight path stays clear.
@@ -240,7 +253,7 @@ public final class SceneBuilder {
     }
 
     public func flight(_ sim: Simulation, rig: CameraRig, pose custom: CameraPose? = nil, size: SIMD2<Float>, options: RenderOptions, clock: Double) -> RenderScene {
-        refresh(sim.time)
+        refresh(sim.time, options)
         let pose = custom ?? SceneBuilder.flightPose(rig, simulation: sim), camera = pose.position, scale = max(1, size.y / 900)
         var scene = begin(pose, size: size, options: options, clock: clock)
         let eph = sim.ephemeris, ship = sim.shipState.position, reference = sim.ship.reference, aspect = Double(size.x / size.y)
@@ -253,6 +266,7 @@ public final class SceneBuilder {
             // Without the ship's own marks, a home world that is only a dot gets its name too.
             guard options.showMarkers, body.id != reference || (!options.showNavigation && apparent(body.radius, center.length, pose) < 0.02), let p = pose.project(center, aspect: aspect), !isCovered(center, eph, camera: camera, except: body.id) else { continue }
             let near = body.kind == .asteroid || body.kind == .comet ? body.id == sim.target || center.length < Astro.au * 0.5 : body.parent == nil || body.parent == .sol || body.parent == reference || body.parent == Catalog.body(reference).parent || body.id == sim.target
+            if rig.preset == .map, custom == nil, body.parent != reference, body.id != .sol { continue }
             if near || body.id == reference, body.id != sim.target || !options.showNavigation { scene.labels.append(SceneLabel(id: body.id.rawValue, text: body.name, point: p, offset: 0.012 + apparent(body.radius, center.length, pose), style: body.id == .sol ? .sun : body.kind == .planet || body.kind == .dwarfPlanet ? .planet : .moon, body: body.id)) }
         }
         if options.showMarkers { addLagrange(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
@@ -269,7 +283,8 @@ public final class SceneBuilder {
         scene.farSprites = scene.sprites.count
         // Ship.
         let q = sim.ship.attitude, m: Float = 0.001, x = q.act([1, 0, 0]).float, y = q.act([0, 1, 0]).float, z = q.act([0, 0, 1]).float
-        scene.showsShip = rig.preset != .cockpit || custom != nil
+        let isMap = rig.preset == .map && custom == nil
+        scene.showsShip = (rig.preset != .cockpit && !isMap) || custom != nil
         scene.frame.shipMatrix = simd_float4x4(columns: (SIMD4(x * m, 0), SIMD4(y * m, 0), SIMD4(z * m, 0), SIMD4((ship - camera).float, 1)))
         let sun = (-ship).normalizedOrZero
         scene.frame.sun = SIMD4(sun.float, Float(clock))
@@ -283,18 +298,26 @@ public final class SceneBuilder {
         scene.frame.planetColor = SIMD4(look.tint * lit, 0)
         if scene.showsShip { addPlumes(sim, origin: ship - camera, axes: (x, y, z), to: &scene) }
 
-        if scene.showsShip, sim.surface.gearExtension > 0.01 { scene.gear = MeridianMesh.gear(extension: Float(sim.surface.gearExtension)) }
+        if scene.showsShip, sim.surface.gearExtension > 0.01 {
+            let out = Float(sim.surface.gearExtension)
+            if keptGear.extension != out { keptGear = (out, MeridianMesh.gear(extension: out)) }
+            scene.gear = keptGear.mesh; scene.gearExtension = out
+        }
         let isLow = sim.readings.regime == .nearGround || sim.readings.regime == .landed
         if scene.showsShip, scene.terrain != nil, isLow || sim.readings.clearance < 0.4 { scene.terrain!.ship = scene.terrain!.anchor.orientation.inverse.act(ship - camera) }
 
         addSurroundings(sim, camera: camera, to: &scene)
 
         // Orbit lines belong to space. Inside the air they only clutter the sky.
-        let isAirborne = isLow || scene.ice != nil || (scene.air?.opacity ?? 0) > 0.6
+        let isAtPort = sim.docking != nil && !isMap && sim.dockingReadings.map { $0.range < 2 } ?? sim.isDocked
+        let isAirborne = isLow || isAtPort || scene.ice != nil || (scene.air?.opacity ?? 0) > 0.6
         if options.showOrbits, !isAirborne { addFlightOrbits(sim, camera: camera, scale: scale, to: &scene) }
-        if options.showTrajectory, options.showNavigation, !isAirborne { addShipOrbit(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
+        if options.showTrajectory, options.showNavigation, !isAirborne { addShipOrbit(sim, isMap: isMap, camera: camera, aspect: aspect, scale: scale, to: &scene); addVoyage(sim, camera: camera, scale: scale, to: &scene) }
+        addStations(sim, camera: camera, aspect: aspect, isMap: isMap, scale: scale, clock: clock, to: &scene)
+        addProbes(sim, camera: camera, aspect: aspect, isMap: isMap, scale: scale, clock: clock, to: &scene)
+        if isMap { addMapMarks(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
         if options.showMarkers {
-            if options.showNavigation { addMarkers(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
+            if options.showNavigation, !isMap { addMarkers(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
             addContacts(sim, camera: camera, aspect: aspect, scale: scale, to: &scene)
         }
         addOverlays(eph, camera: camera, aspect: aspect, scale: scale, to: &scene)
@@ -481,7 +504,7 @@ public final class SceneBuilder {
         return (0...count).map { k in let u = Double(k) / Double(count); return el.position(atTrueAnomaly: now + (edge - now) * u * (0.3 + 0.7 * u)) }
     }
 
-    private func addShipOrbit(_ sim: Simulation, camera: Vec3, aspect: Double, scale: Float, to scene: inout RenderScene) {
+    private func addShipOrbit(_ sim: Simulation, isMap: Bool, camera: Vec3, aspect: Double, scale: Float, to scene: inout RenderScene) {
         let origin = sim.ephemeris[sim.ship.reference].position - camera, el = sim.orbit, r = Catalog.body(sim.ship.reference).radius
         let limit = min(Ephemeris.sphereOfInfluence[Catalog.position(of: sim.ship.reference)], Astro.au * 60)
         if sim.transfer == nil {
@@ -497,7 +520,7 @@ public final class SceneBuilder {
                 }
             }
         }
-        if let n = sim.node {
+        if isMap { addBurn(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) } else if let n = sim.node {
             let after = sim.orbitAfterNode(n), at = origin + sim.stateAtNode(n).position
             polyline(SceneBuilder.conicPoints(after, limit: limit).map { origin + $0 }, alpha: { _ in 0.9 }, color: [1.0, 0.66, 0.20], width: 1.7, dash: 90, scale: scale, to: &scene)
             scene.sprites.append(SpriteInstance(position: SIMD4(at.float, 13 * scale), color: SIMD4(1.6, 1.0, 0.30, 1)))
@@ -542,8 +565,8 @@ public final class SceneBuilder {
         return orreryPoint(eph[parent].position) + (eph[body.id].position - eph[parent].position).normalizedOrZero * orreryRadius(host) * (start + 0.55 * order)
     }
 
-    public func orrery(_ sim: Simulation, rig: CameraRig, focus: BodyID, plan: TransferPlan? = nil, size: SIMD2<Float>, options: RenderOptions, clock: Double) -> RenderScene {
-        refresh(sim.time)
+    public func orrery(_ sim: Simulation, rig: CameraRig, focus: BodyID, plan: TransferPlan? = nil, voyage: VoyagePlan? = nil, size: SIMD2<Float>, options: RenderOptions, clock: Double) -> RenderScene {
+        refresh(sim.time, options)
         let eph = sim.ephemeris, center = SceneBuilder.orreryCenter(Catalog.body(focus), eph), aspect = Double(size.x / size.y), scale = max(1, size.y / 900)
         let out = Vec3(cos(rig.pitch) * cos(rig.yaw), cos(rig.pitch) * sin(rig.yaw), sin(rig.pitch))
         let pose = CameraPose(position: center + out * rig.distance, forward: -out, up: [0, 0, 1], fieldOfView: rig.fieldOfView, near: 0.02), camera = pose.position
@@ -591,7 +614,7 @@ public final class SceneBuilder {
             let edge = SceneBuilder.orreryPoint([0, -0.25 * Astro.au, 0]) - camera
             if options.showMarkers, rig.distance < 90, let s = pose.project(edge, aspect: aspect) { scene.labels.append(SceneLabel(id: "swarm", text: "Dyson survey beacons", point: s, offset: 0.012, style: .swarm, body: nil)) }
         }
-        if options.showMarkers { addOrreryLagrange(eph, isClose: rig.distance < 60 && (focus == .earth || focus == .moon), camera: camera, aspect: aspect, scale: scale, to: &scene) }
+        if options.showMarkers, voyage == nil { addOrreryLagrange(eph, isClose: rig.distance < 60 && (focus == .earth || focus == .moon), camera: camera, aspect: aspect, scale: scale, to: &scene) }
         // Ship marker: next to its reference body, on the side it really is.
         let host = Catalog.body(sim.ship.reference)
         let shipPoint = (host.id == .sol ? SceneBuilder.orreryPoint(sim.shipState.position) : SceneBuilder.orreryCenter(host, eph) + sim.ship.local.position.normalizedOrZero * SceneBuilder.orreryRadius(host) * 1.45) - camera
@@ -601,6 +624,14 @@ public final class SceneBuilder {
 
         if options.showMarkers { addOrreryContacts(sim, focus: focus, camera: camera, aspect: aspect, scale: scale, to: &scene) }
         if let plan, options.showTrajectory { addPlan(plan, eph: eph, camera: camera, aspect: aspect, scale: scale, to: &scene) }
+        if options.showTrajectory, let v = voyage ?? sim.voyage?.plan { addVoyagePlan(v, flown: voyage == nil ? sim.voyage?.leg : nil, eph: eph, camera: camera, aspect: aspect, scale: scale, to: &scene) }
+        if options.showMarkers, let fleet = sim.fleet {
+            for q in fleet.probes where q.isActive {
+                let home = Catalog.body(q.free.reference), at = home.id == .sol ? SceneBuilder.orreryPoint(q.free.local.position) : SceneBuilder.orreryCenter(home, eph) + q.free.local.position.normalizedOrZero * SceneBuilder.orreryRadius(home) * 1.7, chosen = fleet.selected == q.id
+                scene.sprites.append(SpriteInstance(position: SIMD4((at - camera).float, (chosen ? 11 : 8) * scale), color: SIMD4(SceneBuilder.probeColor * (chosen ? 1.35 : 0.8), 1)))
+                if chosen || home.id == .sol, let s = pose.project(at - camera, aspect: aspect) { scene.labels.append(SceneLabel(id: "probe-\(q.id)", text: q.name, point: s, offset: 0.012, style: .probe, body: nil)) }
+            }
+        }
         if let t = sim.transfer, options.showTrajectory {
             let a = sim.shipState.position, b = t.goal().position
             polyline((0...100).map { SceneBuilder.orreryPoint(a + (b - a) * Double($0) / 100) - camera }, alpha: { _ in 0.95 }, color: [0.35, 1.0, 1.0], width: 2.2, dash: 26, scale: scale, to: &scene)
@@ -644,7 +675,7 @@ public final class SceneBuilder {
     }
 
     /// Whether another body stands in front of a point, so a name never floats on a planet that hides its owner.
-    private func isCovered(_ p: Vec3, _ sky: EphemerisSnapshot, camera: Vec3, except id: BodyID?) -> Bool { Observation.blocker(of: p + camera, from: camera, in: sky, except: id) != nil }
+    func isCovered(_ p: Vec3, _ sky: EphemerisSnapshot, camera: Vec3, except id: BodyID?) -> Bool { Observation.blocker(of: p + camera, from: camera, in: sky, except: id) != nil }
 
     /// Lagrange points near the ship, and the one the crew has picked.
     private func addLagrange(_ sim: Simulation, camera: Vec3, aspect: Double, scale: Float, to scene: inout RenderScene) {

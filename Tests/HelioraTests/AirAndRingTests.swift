@@ -68,6 +68,26 @@ final class AirAndRingTests: XCTestCase {
         }
         XCTAssertLessThan(try XCTUnwrap(seen.min()) * 1.2, try XCTUnwrap(seen.max())); XCTAssertTrue(seen.allSatisfy { $0 >= 0.4 && $0 <= 3.01 })
     }
+    /// While flying, the wide shadow maps take turns. The picture must match one with every map drawn afresh.
+    func testShadowsThatTakeTurnsMatchFreshOnes() throws {
+        try XCTSkipIf(MTLCreateSystemDefaultDevice() == nil, "No Metal device")
+        let renderer = try Renderer(), b = SceneBuilder(), w = 480, h = 300, sim = Simulation(time: SunClock.time(.mars, Landmark.direction(latitude: -4, longitude: 262), sun: 14, evening: false))
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+        d.usage = [.renderTarget, .shaderRead]; d.storageMode = .shared
+        let target = try XCTUnwrap(renderer.device.makeTexture(descriptor: d))
+        for i in 0..<420 {
+            sim.issue(.placeOver(.mars, SurfacePoint(latitude: -4 + Double(i) * 2e-6, longitude: 262), height: 0.4)); sim.advance(by: 1.0 / 60)
+            let scene = b.flight(sim, rig: CameraRig(preset: .surface, yaw: 0.75 + Double(i) * 0.003, pitch: 0.10, distance: 90), size: SIMD2(Float(w), Float(h)), options: RenderOptions(), clock: 40)
+            let c = try XCTUnwrap(renderer.queue.makeCommandBuffer())
+            try renderer.encode(scene, into: target, commands: c, settles: true); c.commit(); c.waitUntilCompleted()
+            guard i >= 418 else { continue }
+            var live = [UInt8](repeating: 0, count: w * h * 4)
+            target.getBytes(&live, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+            let fresh = try XCTUnwrap(renderer.image(scene, width: w, height: h).dataProvider?.data as Data?)
+            let off = zip(live, fresh).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
+            XCTAssertLessThan(Double(off) / Double(live.count), 0.4)
+        }
+    }
     func testSkiesRingsAndIceRender() throws {
         try XCTSkipIf(MTLCreateSystemDefaultDevice() == nil, "No Metal device")
         let renderer = try Renderer(), b = SceneBuilder(), size = SIMD2<Float>(320, 200)

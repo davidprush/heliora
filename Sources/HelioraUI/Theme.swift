@@ -21,6 +21,7 @@ enum Theme {
     static func border(_ s: ColorScheme) -> Color { s == .dark ? Color(red: 0.42, green: 0.60, blue: 0.86).opacity(0.26) : Color(red: 0.10, green: 0.22, blue: 0.42).opacity(0.16) }
     /// Gold text needs a darker shade on light backgrounds.
     static func goldText(_ s: ColorScheme) -> Color { s == .dark ? gold : Color(red: 0.60, green: 0.36, blue: 0.0) }
+    static func greenText(_ s: ColorScheme) -> Color { s == .dark ? green : Color(red: 0.02, green: 0.46, blue: 0.28) }
     static func caption(_ s: ColorScheme) -> Color { s == .dark ? Color(red: 0.60, green: 0.74, blue: 0.94) : Color(red: 0.22, green: 0.35, blue: 0.55) }
 }
 

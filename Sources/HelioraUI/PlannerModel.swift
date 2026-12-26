@@ -76,11 +76,11 @@ extension AppModel {
     }
 
     /// Follows the sliders.
-    func updateNode() {
+    func updateNode(movesTime: Bool = false) {
         guard simulation.transfer == nil else { return }
         let p = planner
         guard abs(p.prograde) + abs(p.normal) + abs(p.radial) > 1e-6 else { if simulation.node != nil { simulation.issue(.plan(nil)) }; refresh(); return }
-        simulation.issue(.plan(ManeuverNode(time: simulation.time + p.delay, prograde: p.prograde, normal: p.normal, radial: p.radial)))
+        simulation.issue(.plan(ManeuverNode(time: movesTime ? simulation.time + p.delay : simulation.node?.time ?? simulation.time + p.delay, prograde: p.prograde, normal: p.normal, radial: p.radial)))
         refresh()
     }
     func clearNode() {

@@ -3,6 +3,9 @@ import HelioraCore
 import Metal
 import simd
 
+/// Carries the stones back from the thread that finds them. It is read only after that thread is done.
+private final class Found: @unchecked Sendable { var rocks: [GroundRockData] = [] }
+
 /// Keeps the tiles around the camera, makes missing ones on the GPU and draws them.
 final class TerrainRenderer {
     static let slots = 1200, batch = 8, meshSide = 33, mapSide = 264, colorSide = 132, shadowSide = 1536
@@ -20,12 +23,15 @@ final class TerrainRenderer {
     private let blankMap: MTLTexture
     private let rockMesh: MTLBuffer, rockCount: Int
 
-    private struct Slot { var tile: CubeTile?; var used = 0; var height = 0.0 }
+    private struct Slot { var tile: CubeTile?; var used = 0; var height = 0.0; var direction = Vec3.zero; var kids = SIMD4<Int32>(repeating: -1) }
     private var pool = [Slot](repeating: Slot(), count: slots)
     private var index: [CubeTile: Int] = [:]
     private var body: BodyID?, frameNumber = 0
     private var landforms: MTLBuffer?
     private var fields = RockField()
+    /// Where a shadow map lay when it was drawn.
+    private struct KeptShadow { var frame: Int, body: BodyID?, camera: Vec3, sun: SIMD3<Float>, matrix: simd_float4x4, reach: Float }
+    private var keptShadows: [KeptShadow?] = [nil, nil, nil]
     /// Bytes held by tiles and shadow maps.
     let bytes: Int
     private(set) var tilesDrawn = 0, tilesMade = 0
@@ -118,7 +124,7 @@ final class TerrainRenderer {
         guard best >= 0 else { return nil }
         if let old = pool[best].tile { index[old] = nil }
         let h = field.sample(tile.direction, texel: HeightField.texel(level: tile.level)).metres / 1000
-        pool[best] = Slot(tile: tile, used: frameNumber, height: h)
+        pool[best] = Slot(tile: tile, used: frameNumber, height: h, direction: tile.direction)
         index[tile] = best
         plan.made.append((tile, best, h))
         return best
@@ -145,7 +151,7 @@ final class TerrainRenderer {
             return z > -radius && abs(p.dot(right)) - z * tx < radius * sx && abs(p.dot(up)) - z * ty < radius * sy
         }
         func visit(_ tile: CubeTile, slot: Int, parent: Int, seen: Bool) {
-            let d = tile.direction, size = tile.size * r, height = pool[slot].height, p = d * (r + height) - camera, radius = size * 0.75 + (tile.level < 6 ? field.range.upperBound - field.range.lowerBound : size * 0.4)
+            let d = pool[slot].direction, size = tile.size * r, height = pool[slot].height, p = d * (r + height) - camera, radius = size * 0.75 + (tile.level < 6 ? field.range.upperBound - field.range.lowerBound : size * 0.4)
             let distance = max(p.length - size * 0.72, 0)
             if p.length - radius > horizon { return }
             let inView = seen && visible(p, radius)
@@ -153,10 +159,26 @@ final class TerrainRenderer {
             let reach = inView ? TerrainRenderer.splitDistance : 0.9
             if tile.level < field.finestLevel, distance < size * reach {
                 // Nearest first, so the ground at the camera's feet never waits.
-                let parts = tile.children.map { ($0, ($0.direction * r - camera).lengthSquared) }.sorted { $0.1 < $1.1 }.map(\.0)
-                var ready: [Int] = []
-                for c in parts { if let s = claim(c, field, into: &plan, limit: limit) { ready.append(s) } else { break } }
-                if ready.count == 4 { for (c, s) in zip(parts, ready) { visit(c, slot: s, parent: slot, seen: seen) }; return }
+                // Slots of the last frame are tried first, which spares most of the lookups.
+                let kids = pool[slot].kids
+                func far(_ i: Int) -> (tile: CubeTile, away: Double, slot: Int, place: Int) {
+                    let c = CubeTile(face: tile.face, level: tile.level + 1, x: 2 * tile.x + (i & 1), y: 2 * tile.y + (i >> 1)), k = Int(kids[i]), isHere = k >= 0 && pool[k].tile == c
+                    return (c, ((isHere ? pool[k].direction : c.direction) * r - camera).lengthSquared, isHere ? k : -1, i)
+                }
+                func hold(_ c: (tile: CubeTile, away: Double, slot: Int, place: Int)) -> Int? {
+                    if c.slot >= 0, pool[c.slot].tile == c.tile { pool[c.slot].used = frameNumber; return c.slot }
+                    guard let s = claim(c.tile, field, into: &plan, limit: limit) else { return nil }
+                    pool[slot].kids[c.place] = Int32(s)
+                    return s
+                }
+                var a = far(0), b = far(1), c = far(2), e = far(3)
+                if b.away < a.away { swap(&a, &b) }; if e.away < c.away { swap(&c, &e) }
+                if c.away < a.away { swap(&a, &c) }; if e.away < b.away { swap(&b, &e) }
+                if c.away < b.away { swap(&b, &c) }
+                if let i = hold(a), let j = hold(b), let k = hold(c), let l = hold(e) {
+                    visit(a.tile, slot: i, parent: slot, seen: seen); visit(b.tile, slot: j, parent: slot, seen: seen); visit(c.tile, slot: k, parent: slot, seen: seen); visit(e.tile, slot: l, parent: slot, seen: seen)
+                    return
+                }
             }
             let start = 2 * size * TerrainRenderer.splitDistance, metres = d * ((r + height) * 1000)
             let wrapped = metres - (metres / 512).rounded(.down) * 512
@@ -164,6 +186,9 @@ final class TerrainRenderer {
                                     detail: SIMD4(wrapped.float, Float(size / 256)))
             if inView { plan.draws.append(draw) } else { plan.casters.append(draw) }
         }
+        // Stones are looked up at the same time, since they do not depend on the tiles.
+        let stones = DispatchGroup(), found = Found(), old = fields
+        if scene.rocks, scene.anchor.clearance < 6 { DispatchQueue.global(qos: .userInteractive).async(group: stones) { found.rocks = old.rocks(field, anchor: scene.anchor, ship: scene.ship, forward: forward, complete: scene.isComplete) } }
         for root in CubeTile.roots {
             guard let s = claim(root, field, into: &plan, limit: 1150) else { continue }
             visit(root, slot: s, parent: -1, seen: true)
@@ -172,7 +197,8 @@ final class TerrainRenderer {
         func near(_ a: TileDrawData, _ b: TileDrawData) -> Bool { simd_length_squared(SIMD3(a.center.x, a.center.y, a.center.z)) < simd_length_squared(SIMD3(b.center.x, b.center.y, b.center.z)) }
         plan.draws.sort(by: near)
         plan.casters = plan.casters.filter { $0.center.x * $0.center.x + $0.center.y * $0.center.y + $0.center.z * $0.center.z < 90_000 }
-        if scene.rocks, scene.anchor.clearance < 6 { plan.rocks = fields.rocks(field, anchor: scene.anchor, ship: scene.ship, forward: forward, complete: scene.isComplete) }
+        stones.wait()
+        plan.rocks = found.rocks
         tilesDrawn = plan.draws.count; tilesMade = plan.made.count
         return plan
     }
@@ -258,9 +284,18 @@ final class TerrainRenderer {
         return f
     }
 
-    func drawShadows(_ plan: Plan, _ f: inout TerrainFrameData, draws: (MTLBuffer, Int), casters: (MTLBuffer, Int)?, rocks: (MTLBuffer, Int)?, commands: MTLCommandBuffer) {
+    func drawShadows(_ plan: Plan, _ f: inout TerrainFrameData, draws: (MTLBuffer, Int), casters: (MTLBuffer, Int)?, rocks: (MTLBuffer, Int)?, camera: Vec3, isComplete: Bool, commands: MTLCommandBuffer) {
         guard f.sun.w > 0, f.reach.x > 0 else { return }
+        let sun = SIMD3(f.sun.x, f.sun.y, f.sun.z)
         for layer in 0..<3 {
+            // The two wide maps take turns, so each is at most one frame old. Its place is kept, so its shadows hold still while the camera moves on.
+            if layer > 0, !isComplete, (frameNumber + layer) % 2 == 0, let k = keptShadows[layer], k.frame == frameNumber - 1, k.body == body, simd_dot(k.sun, sun) > 0.999_999 {
+                let moved = simd_float4x4(translation: (camera - k.camera).float)
+                if layer == 1 { f.shadows.1 = k.matrix * moved } else { f.shadows.2 = k.matrix * moved }
+                f.reach[layer] = k.reach
+                continue
+            }
+            keptShadows[layer] = KeptShadow(frame: frameNumber, body: body, camera: camera, sun: sun, matrix: layer == 0 ? f.shadows.0 : layer == 1 ? f.shadows.1 : f.shadows.2, reach: f.reach[layer])
             let d = MTLRenderPassDescriptor()
             d.depthAttachment.texture = shadows; d.depthAttachment.slice = layer; d.depthAttachment.clearDepth = 1; d.depthAttachment.loadAction = .clear; d.depthAttachment.storeAction = .store
             d.renderTargetArrayLength = 1
@@ -344,12 +379,12 @@ struct GroundLook {
 }
 
 /// Stones around the camera. Each patch of ground always holds the same ones.
-struct RockField {
+final class RockField: @unchecked Sendable {
     private struct Stone { var place: Vec3; var size: Float; var spin: SIMD4<Float>; var tone: Float }
     private var patches: [CubeTile: [Stone]] = [:]
     private static let most = 9000
 
-    mutating func rocks(_ field: HeightField, anchor: RenderAnchor, ship: Vec3?, forward: Vec3, complete: Bool) -> [GroundRockData] {
+    func rocks(_ field: HeightField, anchor: RenderAnchor, ship: Vec3?, forward: Vec3, complete: Bool) -> [GroundRockData] {
         let r = field.body.radius, d = anchor.camera.normalizedOrZero, look = GroundLook.of(anchor.body), clear = anchor.clearance
         var out: [GroundRockData] = [], made = 0
         let u = d.anyPerpendicular, v = d.cross(u)
@@ -378,7 +413,10 @@ struct RockField {
             } }
         }
         if patches.count > 4000 { patches = [:] }
-        return out.map { ($0, simd_length_squared(SIMD3($0.position.x, $0.position.y, $0.position.z))) }.sorted { $0.1 < $1.1 }.map(\.0)
+        // Distance in the upper half and place in the lower half, so whole numbers put the nearest first.
+        var order = out.indices.map { i in UInt64(simd_length_squared(SIMD3(out[i].position.x, out[i].position.y, out[i].position.z)).bitPattern) << 32 | UInt64(i) }
+        order.sort()
+        return order.map { out[Int($0 & 0xFFFF_FFFF)] }
     }
 
     private static func fill(_ tile: CubeTile, _ field: HeightField, count: Int, small: Double, large: Double) -> [Stone] {
@@ -391,6 +429,10 @@ struct RockField {
             return s.isSea ? nil : Stone(place: d * (field.body.radius + s.metres / 1000 + size * 0.12), size: Float(size / 2), spin: spin, tone: tone)
         }
     }
+}
+
+private extension simd_float4x4 {
+    init(translation t: SIMD3<Float>) { self = matrix_identity_float4x4; columns.3 = SIMD4(t, 1) }
 }
 
 enum TerrainFade { static func smooth(_ a: Double, _ b: Double, _ x: Double) -> Double { let t = min(max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t) } }

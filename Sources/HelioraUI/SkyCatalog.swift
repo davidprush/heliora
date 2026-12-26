@@ -138,7 +138,7 @@ struct TelescopeCard: View {
         let seen = t.sees(.body(t.target)), scope = model.telescope(for: t.target), resolved = Telescope.resolves(seen.angularDiameter)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Caption("Telescope · \(t.target.name)")
+                Caption("Telescope · \(t.target.name)").minimumScaleFactor(0.75)
                 Spacer(minLength: 0)
                 Text(Readout.warp(scope.magnification)).font(.system(size: 11, weight: .bold)).monospacedDigit().padding(.horizontal, 7).padding(.vertical, 2.5).background(Capsule().fill(Theme.accent.opacity(0.55)))
             }

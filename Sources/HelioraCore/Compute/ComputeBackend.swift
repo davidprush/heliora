@@ -20,8 +20,9 @@ public struct OrbitBatch: Sendable {
 
     /// Wrapped in double precision, because single precision cannot hold five centuries of turns.
     public func anomalies(at seconds: Double) -> [Float] {
-        (0..<count).map { Float(remainder(meanAnomaly[$0] + meanMotion[$0] * seconds, 2 * .pi)) }
+        (0..<count).map { anomaly($0, at: seconds) }
     }
+    func anomaly(_ i: Int, at seconds: Double) -> Float { Float(remainder(meanAnomaly[i] + meanMotion[i] * seconds, 2 * .pi)) }
 }
 
 /// Batched mathematics for swarms, belts and predicted paths. This is array arithmetic only.
@@ -43,12 +44,19 @@ public final class CPUComputeBackend: ComputeBackend {
     public init() {}
 
     public func positions(_ batch: OrbitBatch, at seconds: Double) -> [SIMD3<Float>] {
-        let M = batch.anomalies(at: seconds)
-        return (0..<batch.count).map { i in
-            let e = batch.eccentricity[i], m = M[i]
-            var E = m + e * sin(m)
-            for _ in 0..<keplerIterations { E -= (E - e * sin(E) - m) / (1 - e * cos(E)) }
-            return (cos(E) - e) * batch.axisP[i] + sin(E) * batch.axisQ[i]
+        // Every orbit is worked out on its own, so sharing them between cores changes no bit.
+        let n = batch.count, parts = n < 1500 ? 1 : 4
+        return [SIMD3<Float>](unsafeUninitializedCapacity: n) { out, count in
+            nonisolated(unsafe) let out = out
+            DispatchQueue.concurrentPerform(iterations: parts) { part in
+                for i in n * part / parts..<n * (part + 1) / parts {
+                    let e = batch.eccentricity[i], m = batch.anomaly(i, at: seconds)
+                    var E = m + e * sin(m)
+                    for _ in 0..<keplerIterations { E -= (E - e * sin(E) - m) / (1 - e * cos(E)) }
+                    (out.baseAddress! + i).initialize(to: (cos(E) - e) * batch.axisP[i] + sin(E) * batch.axisQ[i])
+                }
+            }
+            count = n
         }
     }
 

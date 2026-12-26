@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.4.0 Astrodynamics (build 6)
+
+Plan a trip the way mission designers do, then fly the trip you planned. This version also gives you somewhere to dock and probes to send ahead.
+
+### Added
+
+- Burn handles in 3D: pull arrows on the map to change a burn, and see the new path, cost, burn length and countdown as you pull.
+- A Map camera on the Flight Deck that shows the whole orbit from outside.
+- Porkchop plots of launch energy or total Δv for any pair of planets. Click a point, and the ship can fly that transfer.
+- Gravity assists: six planned routes, among them Earth–Venus–Mars and Earth–Jupiter–Saturn, with the pass height, the turn, the speed gained and what it saves against the direct trip. The ship flies them from departure to capture.
+- Hohmann vs Torch: cost, travel time, highest speed and propellant share side by side, with a button to fly either.
+- Orbit & Ground Track: the full set of orbital elements, and the path under the ship on a flat map and on the globe, for up to 12 turns.
+- Three stations: Meridian Orbital Dock at Earth, Selene Gateway at the Moon and Ares Spire at Mars. Dock by hand or on autopilot, with range, closing speed, offset and attitude on the display.
+- Flyby probes: release up to eight, each on its own path, with live telemetry and science data.
+- **Skip ahead** passes over the waiting in a long trip. The physics stay the same.
+
+### Changed
+
+- The Maneuver Planner has six pages. The page from earlier versions is now called Transfer.
+- Orbit lines fade away beside a station, so they do not cross it.
+- Views over the ground, near comets and in fast tours take less work to draw. Every timed view keeps 95 of 100 frames under 16.7 ms on an M1 at 2560×1600.
+- Saves and recordings from earlier versions still open, and a 1.3.0 recording replays to the same state.
+
 ## 1.3.0 Sim Phase 3 (build 5)
 
 Heliora can now show you around. This version adds a guided tour, seven ready-made scenes and drawings that explain what you see.

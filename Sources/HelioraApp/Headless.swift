@@ -55,6 +55,7 @@ enum Headless {
         for (name, sim, rig) in SurfaceScenes.flights where only == nil || name.contains(only!) { let s = sim(); try save(name, builder.flight(s, rig: rig, size: size, options: options, clock: 40)) }
         for (name, scene) in skyScenes(builder, size: size, options: options) { try save(name, scene(0)) }
         for (name, model) in exploreScenes() where only == nil || name.contains(only!) { try save(name, model().deckScene(size)) }
+        for (name, make) in VoyageStages.scenes(builder, size: size, options: options, only: only) { let scene = make(); try save(name, scene(0)) }
         let scope = Simulation()
         for id in [BodyID.saturn, .jupiter, .moon, .pluto] {
             let power = Telescope.fitting(arcseconds: SceneBuilder.telescopeWidth(id, from: scope.shipState.position, in: scope.ephemeris))
@@ -139,27 +140,35 @@ enum Headless {
 
     /// Times whole frames on the GPU: finished pictures, one after another, with nothing shown on screen.
     static func benchmark(frames: Int) throws {
+        // The app draws on a thread of this quality, so the measurement does too.
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
         let renderer = try Renderer(), builder = SceneBuilder(), size = SIMD2<Float>(2560, 1600)
         var options = GraphicsSettings().options(showOrbits: true, showTrajectory: true, showMarkers: true)
         options.samples = 4
         print("Heliora Metal benchmark · \(renderer.device.name) · 2560x1600 · \(frames) frames a scene · 4x MSAA · CPU solver")
         let sim = Simulation()
         func run(_ name: String, _ scene: @escaping (Int) -> RenderScene, warmup: Int = 30) throws { print(try renderer.benchmark(name: name, width: 2560, height: 1600, frames: frames, warmup: warmup, scene: scene).line) }
-        try run("Flight, low Earth orbit") { i in sim.step(realSeconds: 1 / 60); var rig = CameraRig.flight(.chase); rig.yaw += Double(i) * 0.004; return builder.flight(sim, rig: rig, size: size, options: options, clock: Double(i) / 60) }
-        try run("Solar Orrery") { i in var rig = CameraRig.orrery; rig.yaw += Double(i) * 0.002; return builder.orrery(sim, rig: rig, focus: .sol, size: size, options: options, clock: Double(i) / 60) }
+        func core(_ name: String, _ scene: @escaping (Int) -> RenderScene) throws { if value(after: "--only").map(name.contains) ?? true { try run(name, scene) } }
+        try core("Flight, low Earth orbit") { i in sim.step(realSeconds: 1 / 60); var rig = CameraRig.flight(.chase); rig.yaw += Double(i) * 0.004; return builder.flight(sim, rig: rig, size: size, options: options, clock: Double(i) / 60) }
+        try core("Solar Orrery") { i in var rig = CameraRig.orrery; rig.yaw += Double(i) * 0.002; return builder.orrery(sim, rig: rig, focus: .sol, size: size, options: options, clock: Double(i) / 60) }
         // The same views with full systems: folded and moving radiators, damage, radar and a dozen tracks.
         let game = Simulation()
         game.issue(.newFlight(.fullSystems)); game.issue(.radar(true)); game.issue(.lidar(true)); game.issue(.launchDrone)
         for _ in 0..<1500 { game.step(realSeconds: 1 / 60) }
         game.issue(.track(game.systems.tracks.first?.id)); game.issue(.damageDrill); game.issue(.throttle(0.6))
-        try run("Flight, full systems") { i in if i % 240 == 0 { game.issue(.radiators(i % 480 == 0 ? 0 : 1)) }; game.step(realSeconds: 1 / 60); var rig = CameraRig.flight(.chase); rig.yaw += Double(i) * 0.004; return builder.flight(game, rig: rig, size: size, options: options, clock: Double(i) / 60) }
-        try run("Solar Orrery with contacts") { i in game.step(realSeconds: 1 / 60); var rig = CameraRig.orrery; rig.yaw += Double(i) * 0.002; return builder.orrery(game, rig: rig, focus: .sol, size: size, options: options, clock: Double(i) / 60) }
-        try run("Earth, full screen") { i in builder.portrait(.earth, size: size, options: options, clock: Double(i) / 60, longitude: Double(i) * 0.1, sun: [-0.62, 0.32, 0.72], fill: 0.9, sky: true) }
-        try run("Saturn and its rings") { i in builder.portrait(.saturn, size: size, options: options, clock: Double(i) / 60, longitude: Double(i) * 0.1, latitude: 18, sun: [-0.62, 0.32, 0.72], fill: 0.95, sky: true) }
+        try core("Flight, full systems") { i in if i % 240 == 0 { game.issue(.radiators(i % 480 == 0 ? 0 : 1)) }; game.step(realSeconds: 1 / 60); var rig = CameraRig.flight(.chase); rig.yaw += Double(i) * 0.004; return builder.flight(game, rig: rig, size: size, options: options, clock: Double(i) / 60) }
+        try core("Solar Orrery with contacts") { i in game.step(realSeconds: 1 / 60); var rig = CameraRig.orrery; rig.yaw += Double(i) * 0.002; return builder.orrery(game, rig: rig, focus: .sol, size: size, options: options, clock: Double(i) / 60) }
+        try core("Earth, full screen") { i in builder.portrait(.earth, size: size, options: options, clock: Double(i) / 60, longitude: Double(i) * 0.1, sun: [-0.62, 0.32, 0.72], fill: 0.9, sky: true) }
+        try core("Saturn and its rings") { i in builder.portrait(.saturn, size: size, options: options, clock: Double(i) / 60, longitude: Double(i) * 0.1, latitude: 18, sun: [-0.62, 0.32, 0.72], fill: 0.95, sky: true) }
         // Sim Phase 2.
         for (name, scene) in SurfaceScenes.timed(builder, size: size, options: options) {
             if let only = value(after: "--only"), !name.contains(only) { continue }
             try run(name, scene, warmup: 220)
+        }
+        // Voyages, docking and probes.
+        for (name, make) in VoyageStages.timed(builder, size: size, options: options) {
+            if let only = value(after: "--only"), !name.contains(only), only != "1.4.0" { continue }
+            try run(name, make(), warmup: 60)
         }
         if value(after: "--only") == nil { try run("Jupiter's rings, backlit") { i in builder.closeUp(.jupiter, at: SimulationTime.campaignStart, phase: 172, tilt: 3.2, fill: 0.62, size: size, options: options, clock: Double(i) / 60) } }
         // Sim Phase 3: the tour in real time at its heavier stops, the whole tour in fast motion, every preset, and all overlays at once.

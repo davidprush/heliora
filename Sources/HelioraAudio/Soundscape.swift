@@ -158,7 +158,8 @@ public final class Soundscape {
         case .shotFired(let kind): kind == .railgun ? .railgun : .laser
         case .compartmentSealed, .gearMoving: .clamp
         case .touchdown: .touchdown
-        case .hardContact, .gearDamaged: .impact
+        case .hardContact, .gearDamaged, .stationContact: .impact
+        case .softCapture: .touchdown
         default: nil
         }
     }
@@ -196,6 +197,15 @@ public final class Soundscape {
         case .assistEngaged, .assistEnded: .click
         case .hardContact, .gearDamaged, .deckFloor, .airframeStress: .warning
         case .enteredAtmosphere, .leftAtmosphere: .sphereChange
+        case .voyageStarted: .burnStart
+        case .voyagePhase: .nodePlanned
+        case .voyageComplete: .arrival
+        case .voyageAborted: .click
+        case .stationContact, .probeLost: .warning
+        case .docked: .arrival
+        case .undocked, .probeReleased: .sealed
+        case .probeArrived: .sphereChange
+        case .softCapture: .contactLock
         case .warpLimited, .radiatorsMoving, .shotFired, .shotMissed, .gearMoving, .touchdown, .liftOff: nil
         }
     }

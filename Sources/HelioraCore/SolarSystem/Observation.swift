@@ -19,10 +19,10 @@ public struct Observation: Sendable, Hashable {
 
     /// The body that stands in front of a point, if there is one. Positions are heliocentric.
     public static func blocker(of point: Vec3, from observer: Vec3, in sky: EphemerisSnapshot, except id: BodyID? = nil) -> BodyID? {
-        let to = point - observer, far = to.length, ray = to / max(far, 1e-9)
-        for (i, b) in Catalog.bodies.enumerated() where b.id != id {
+        let to = point - observer, far = to.length, ray = to / max(far, 1e-9), left = id.map { Catalog.position(of: $0) } ?? -1
+        for (i, b) in Catalog.pulls.enumerated() where i != left {
             let c = sky.states[i].position - observer, along = c.dot(ray)
-            if along > 0, along < far, c.lengthSquared - along * along < b.radius * b.radius { return b.id }
+            if along > 0, along < far, c.lengthSquared - along * along < b.radius * b.radius { return Catalog.bodies[i].id }
         }
         return nil
     }

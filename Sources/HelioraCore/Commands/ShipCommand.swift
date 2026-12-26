@@ -63,6 +63,24 @@ public enum ShipCommand: Codable, Hashable, Sendable {
     case placeOnGround(BodyID, SurfacePoint, heading: Double)
     /// Puts the ship on a round orbit inside a planet's bright rings.
     case placeInRings(BodyID)
+    /// Flies a planned trip in free fall. The wait for its departure date can be left out.
+    case fly(VoyagePlan, skipWait: Bool)
+    /// Flies from the present orbit to a station.
+    case rendezvous(StationID)
+    case cancelVoyage
+    /// Moves on to the next burn or correction of a voyage, with the same physics.
+    case skipCoast
+    /// Chooses the station that the docking display works with.
+    case station(StationID?)
+    /// Puts the ship on a station's approach axis, at a distance in km.
+    case placeAtStation(StationID, distance: Double)
+    /// Docking assist on or off.
+    case dock(Bool)
+    case undock
+    /// Releases a probe with a speed in km/s. An aimed flyby works out its own speed.
+    case launchProbe(ProbeAim, speed: Double)
+    case selectProbe(Int?)
+    case removeProbe(Int)
 }
 
 public enum CommandSource: String, Codable, CaseIterable, Sendable { case player, keyboard, controller, crew, autopilot, assistant, extensions }

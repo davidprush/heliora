@@ -1,5 +1,6 @@
 import AppKit
 import MetalKit
+import simd
 import SwiftUI
 
 /// Hosts the live renderer. The owner supplies a scene for every frame.
@@ -14,9 +15,14 @@ public final class HelioraMetalView: MTKView, MTKViewDelegate {
     public var onZoom: ((Double) -> Void)?
     /// Click position in 0...1 from the top left.
     public var onClick: ((SIMD2<Double>) -> Void)?
+    /// Takes hold of something in the scene. When it says yes, the drag moves that instead of the camera. Distances are shares of the view height.
+    public var onGrab: ((SIMD2<Double>, Double) -> Bool)?
+    public var onPull: ((SIMD2<Double>, Bool) -> Void)?
+    public var onRelease: (() -> Void)?
+    public var onHover: ((SIMD2<Double>, Double) -> Void)?
     private let renderer: Renderer
     private var last = CACurrentMediaTime()
-    private var dragged = false
+    private var dragged = false, holds = false
 
     public init(renderer: Renderer) {
         self.renderer = renderer
@@ -29,15 +35,30 @@ public final class HelioraMetalView: MTKView, MTKViewDelegate {
     @available(*, unavailable) required init(coder: NSCoder) { fatalError("not used") }
 
     public override var acceptsFirstResponder: Bool { true }
-    public override func mouseDown(with event: NSEvent) { dragged = false; window?.makeFirstResponder(self) }
+    public override func mouseDown(with event: NSEvent) {
+        dragged = false; window?.makeFirstResponder(self)
+        holds = place(event).map { onGrab?($0, bounds.width / bounds.height) ?? false } ?? false
+    }
+    /// Where an event lies, in 0...1 from the top left.
+    private func place(_ event: NSEvent) -> SIMD2<Double>? {
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        let p = convert(event.locationInWindow, from: nil)
+        return SIMD2(p.x / bounds.width, 1 - p.y / bounds.height)
+    }
+    public override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for a in trackingAreas where a.owner === self { removeTrackingArea(a) }
+        if onHover != nil { addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)) }
+    }
+    public override func mouseMoved(with event: NSEvent) { if let p = place(event) { onHover?(p, bounds.width / bounds.height) } }
     public override func mouseDragged(with event: NSEvent) {
         if abs(event.deltaX) + abs(event.deltaY) > 0 { dragged = true }
-        onDrag?(event.deltaX, event.deltaY)
+        if holds { onPull?(SIMD2(event.deltaX, event.deltaY) / max(bounds.height, 1), event.modifierFlags.contains(.option)) } else { onDrag?(event.deltaX, event.deltaY) }
     }
     public override func mouseUp(with event: NSEvent) {
-        guard !dragged, bounds.width > 0, bounds.height > 0 else { return }
-        let p = convert(event.locationInWindow, from: nil)
-        onClick?(SIMD2(p.x / bounds.width, 1 - p.y / bounds.height))
+        if holds { holds = false; onRelease?(); return }
+        guard !dragged, let p = place(event) else { return }
+        onClick?(p)
     }
     public override func rightMouseDragged(with event: NSEvent) { onDrag?(event.deltaX, event.deltaY) }
     public override func scrollWheel(with event: NSEvent) { onZoom?(exp(-event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.004 : 0.08))) }

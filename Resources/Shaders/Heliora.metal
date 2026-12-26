@@ -135,17 +135,24 @@ vertex ScreenOut screenVertex(uint id [[vertex_id]]) {
     return { float4(p * 2 - 1, 0, 1), float2(p.x, 1 - p.y) };
 }
 
-fragment float4 skyFragment(ScreenOut in [[stage_in]], constant Frame &frame [[buffer(0)]], texture3d<float> noiseMap [[texture(0)]]) {
-    float2 s = float2(in.uv.x * 2 - 1, 1 - in.uv.y * 2);
-    float3 d = normalize(frame.forward.xyz + s.x * frame.right.w * frame.right.xyz + s.y * frame.up.w * frame.up.xyz);
+/// Paints the sky once, as the six faces of a cube.
+kernel void skyFaces(uint3 id [[thread_position_in_grid]], texturecube<float, access::write> out [[texture(0)]], texture3d<float> noiseMap [[texture(1)]]) {
+    float2 a = (float2(id.xy) + 0.5) / float(out.get_width()) * 2 - 1;
+    float3 faces[6] = { float3(1, -a.y, -a.x), float3(-1, -a.y, a.x), float3(a.x, 1, a.y), float3(a.x, -1, -a.y), float3(a.x, -a.y, 1), float3(-a.x, -a.y, -1) }, d = normalize(faces[id.z]);
     // The galactic plane, tilted 60 degrees to the ecliptic.
     float3 pole = normalize(float3(-0.09, -0.86, 0.50)), core = normalize(float3(-0.05, -0.99, -0.10));
     float lat = dot(d, pole), toward = saturate(dot(d, core) * 0.5 + 0.5);
-    float n = fbm(noiseMap, d * 5, 4, 0.55).w, dust = fbm(noiseMap, d * 9 + 3, 4, 0.6).w;
+    float n = 0, dust = 0, a1 = 0.5, a2 = 0.5, f = 1;
+    for (int i = 0; i < 4; i++) { n += noise(noiseMap, d * 5 * f + float(i) * 3.71, 0.0).w * a1; dust += noise(noiseMap, (d * 9 + 3) * f + float(i) * 3.71, 0.0).w * a2; a1 *= 0.55; a2 *= 0.6; f *= 2.03; }
     float band = exp(-lat * lat * mix(38.0, 15.0, toward)) * (0.55 + 0.9 * n) * (0.28 + 0.95 * toward * toward);
     band *= 1 - 0.75 * smoothstep(0.0, 0.32, dust + 0.16 - abs(lat) * 2.2);
     float3 color = float3(0.0012, 0.0018, 0.0036) + max(band, 0.0) * mix(float3(0.016, 0.022, 0.040), float3(0.052, 0.040, 0.032), toward * toward);
-    return float4(color * frame.options.y, 1);
+    out.write(float4(color * 64, 1), id.xy, id.z);
+}
+
+fragment float4 skyFragment(ScreenOut in [[stage_in]], constant Frame &frame [[buffer(0)]], texturecube<float> sky [[texture(18)]]) {
+    float2 s = float2(in.uv.x * 2 - 1, 1 - in.uv.y * 2);
+    return float4(sky.sample(clampSampler, frame.forward.xyz + s.x * frame.right.w * frame.right.xyz + s.y * frame.up.w * frame.up.xyz).rgb * (frame.options.y / 64), 1);
 }
 
 // MARK: - Point sprites: stars, belt, beacons and markers
@@ -826,13 +833,13 @@ fragment SurfaceOut cometFragment(SphereOut in [[stage_in]], constant Frame &fra
             from = to;
         }
         lo = max(lo, 0.0); if (hi <= lo) discard_fragment();
-        const int steps = 13; float dt = (hi - lo) / steps, jitter = hash12(in.position.xy), sum = 0, inner = 0, weight = 0;
-        float3 e = normalize(cross(A, abs(A.z) < 0.9 * len ? float3(0, 0, 1) : float3(1, 0, 0))), k = cross(A / len, e); float skew = dot(A, B) / len2;
+        const int steps = 12; float dt = (hi - lo) / steps, jitter = hash12(in.position.xy), sum = 0, inner = 0, weight = 0;
+        float3 e = normalize(cross(A, abs(A.z) < 0.9 * len ? float3(0, 0, 1) : float3(1, 0, 0))), k = cross(A / len, e); float skew = dot(A, B) / len2, tight = ions ? 2.308 : 1.875, fade = ions ? 1.1 : 1.7;
         for (int i = 0; i < steps; i++) {
             float t = lo + (i + 0.25 + 0.5 * jitter) * dt; float3 p = d * t - h; float s = dot(p, A) / len2; s = 2 * s / (1 + sqrt(max(1 + 4 * skew * s, 0.0))); if (s <= -0.01) continue;
-            s = max(s, 0.0); float3 off = p - A * s - B * s * s; float R = root + widen * s, r = length(off) / R; if (s > 1.05 || r > 3) continue;
+            s = max(s, 0.0); float3 off = p - A * s - B * s * s; float R = root + widen * s, r2 = dot(off, off) / (R * R); if (s >= 1 || r2 > 9) continue;
             // The same matter spreads over a wider tube, so it thins out.
-            float body = exp(-r * r * (ions ? 1.6 : 1.3)) * sqrt(root / R) / R * pow(saturate(1 - s), ions ? 1.1 : 1.7) * smoothstep(0.0, 0.004, s + 0.001);
+            float body = exp2(fade * log2(1 - s) - r2 * tight) * sqrt(root / R) / R * smoothstep(0.0, 0.004, s + 0.001);
             sum += body; inner += body * s; weight += body * t;
         }
         if (sum <= 0) discard_fragment(); float s = inner / sum; at = weight / sum;

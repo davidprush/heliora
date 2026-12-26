@@ -2,7 +2,7 @@
 
 A native Solar System flight simulator for Apple Silicon Macs, set in the year 2549 and written in Swift, SwiftUI and Metal.
 
-![Showcase Mode at Saturn](docs/screenshots/v130/v130-07-showcase-saturn.png)
+![ISV Meridian approaching Meridian Orbital Dock](docs/screenshots/v140/v140-06-docking-approach-dark.png)
 
 - **Take the tour.** One click starts an eleven-minute guided flight from Sol to Pluto, with captions and live figures.
 - **Open a scene.** Seven presets show an eclipse, Saturn's ring shadow, the dance of Jupiter's moons, a Mars transfer window and more.
@@ -17,12 +17,27 @@ A native Solar System flight simulator for Apple Silicon Macs, set in the year 2
 - **Find the next event.** Eclipses, transits, oppositions and perihelia are predicted. Jump to one, or let Heliora fly you to a good seat.
 - **Chase a comet.** Halley, Encke and 67P grow a blue ion tail and a curved dust tail as they near the Sun.
 - **See the quiet things.** Ice jets on Enceladus and Europa, and auroras on five planets.
-- **Plan like a navigator.** Launch-window search, Lambert transfers, burn breakdown and a hand-made burn with a live orbit preview.
+- **Plan like a navigator.** Read a porkchop plot, click a date, and the ship flies that Lambert transfer. Or pull a burn into shape with arrows on the map.
+- **Borrow speed from a planet.** Six gravity-assist routes can be planned and flown, with what each one saves.
+- **Compare.** A slow Hohmann transfer and the fusion torch, side by side.
+- **Follow your orbit.** All the orbital elements, and the ground track on a flat map and on the globe.
+- **Dock.** Three stations wait at Earth, the Moon and Mars. Bring the ship in by hand or let the autopilot do it.
+- **Send a probe.** Release up to eight. Each flies its own path and reports back.
 - **Skip the waiting.** Time warp runs from 1× to 100,000× and slows by itself near planets and burns.
 - **An Earth worth visiting.** NASA imagery, crisp coastlines, city lights at night and a thin blue atmosphere on the limb.
 - **Sound made live.** Hear the torch through the hull, or switch to realistic vacuum.
 - **Keyboard, mouse or controller.** Xbox, PlayStation and MFi controllers connect while you fly.
 - **Private.** No accounts, no network access and no analytics.
+
+| Porkchop plot | Gravity assist |
+| --- | --- |
+| ![Porkchop plot from Earth to Mars](docs/screenshots/v140/v140-02-porkchop-dark.png) | ![Earth to Mercury by way of Venus](docs/screenshots/v140/v140-03-gravity-assist-dark.png) |
+| **Burn handles on the map** | **Orbital elements and ground track** |
+| ![Burn handles around Earth](docs/screenshots/v140/v140-01-burn-handles-dark.png) | ![Ground track in light mode](docs/screenshots/v140/v140-05-orbit-ground-track-light.png) |
+| **Docked at Selene Gateway** | **Ares Spire over Mars** |
+| ![Docked in lunar orbit](docs/screenshots/v140/v140-07-docked-selene-dark.png) | ![Ares Spire over Mars](docs/screenshots/v140/v140-08-ares-spire-dark.png) |
+
+From Sim Phase 3:
 
 | Saturn's ring shadow | Earth–Moon eclipse |
 | --- | --- |
@@ -56,7 +71,7 @@ From Sim Phase 1:
 | **Catalog** | **Events** |
 | ![Catalog with live distances](docs/screenshots/sim1-08-solar-atlas-catalog.png) | ![Predicted events in light mode](docs/screenshots/sim1-11-solar-atlas-events-light.png) |
 
-Every picture is in [docs/screenshots](docs/screenshots). Those in [v130](docs/screenshots/v130) show this version.
+Every picture is in [docs/screenshots](docs/screenshots). Those in [v140](docs/screenshots/v140) show this version.
 
 ## Install
 
@@ -90,6 +105,12 @@ New to it? Press `Tab` until the target is the one you want, then `T`. The autop
 To land, open the **Surface** tab on the Flight Deck, pick a place, press **Go there**, then **Land here**. **Climb to orbit** takes you back up. For Saturn's ring ice, choose Saturn there and press **Fly among the ring ice**.
 
 For a guided start, press **Showcase** at the top left, or pick a scene from **Presets**. Both leave your flight as it was. **Fly from here** takes the ship to what you are looking at.
+
+To fly a planned trip, open **Maneuver Planner**, choose **Porkchop Plot** or **Gravity Assist**, and press the button that flies it. **Skip ahead** on the Flight Deck passes over the long coasts.
+
+To shape a burn, choose **Burn Handles**, or **Map** among the Flight Deck cameras, and pull an arrow. Hold `⌥` for fine steps.
+
+To dock, open the **Docking** page on the Flight Deck, pick a station, press **Start beside the port**, then **Dock on autopilot**. By hand, come in under 0.40 m/s, within 35 cm of the axis and 4° of straight.
 
 The **Science** page on the Flight Deck turns each overlay on or off.
 
@@ -128,11 +149,11 @@ swift test -j 4
 scripts/build_dmg.sh
 ```
 
-The script writes `dist/Heliora-1.3.0.dmg` with its checksums.
+The script writes `dist/Heliora-1.4.0.dmg` with its checksums.
 
 | Command | Result |
 | --- | --- |
-| `HelioraApp --capture-screenshots <folder>` | The numbered, `m1-`, `sim1-`, `sim2-` and `v130-` screenshots, 2560×1600. Add `--only v130-` for one set |
+| `HelioraApp --capture-screenshots <folder>` | The numbered, `m1-`, `sim1-`, `sim2-`, `v130-` and `v140-` screenshots, 2560×1600. Add `--only v140-` for one set |
 | `HelioraApp --capture-screenshots <folder> --showcase-stop 6` | One stop of the tour. `--leg`, `--share` and `--light` choose the moment and the look |
 | `HelioraApp --render-scenes <folder> --showcase-times 30,120` | The tour's view at those seconds, without panels |
 | `HelioraApp --benchmark-metal` | Frame times off screen at 2560×1600. Add `--only Showcase` for part of it |
@@ -166,6 +187,9 @@ Some things are simplified or invented:
 - Drag and entry heating follow standard engineering formulas. In Free Flight the ship is never damaged.
 - The ring ice stands farther apart than the real thing, so that a ship can fly in it. Jupiter's rings are shown brighter than an eye would see.
 - The giants have no ground. The ship floats near their cloud tops.
+- Planned trips are solved around the Sun alone and then flown in the full gravity field. The flight computer makes small corrections on the way.
+- The three stations are fiction. They keep perfect circular orbits.
+- **Skip ahead** and **Start beside the port** save waiting. Everything else is flown.
 - Lagrange points use the circular restricted three-body model.
 - Light in an eclipse follows the real angular sizes of the Sun and the body in front. The copper glow on the Moon is brighter than an eye would see.
 - Auroras on the giant planets shine mostly in ultraviolet and infrared. Here they are shown in soft visible colours.
@@ -181,7 +205,7 @@ MLX positions the asteroid belt and the beacons on the GPU. Heliora checks it ag
 
 ## Next
 
-[The roadmap](docs/ROADMAP-2.0.0.md) puts the simulator first. Its three phases are built. Burn handles in 3D, porkchop plots, gravity assists, J2 gravity, docking and probes may follow. Combat, the Dyson foundry and two-player flight are parked as a long-term option.
+[The roadmap](docs/ROADMAP-2.0.0.md) puts the simulator first. Its three phases and the astrodynamics tools are built. The pull of flattened planets and sunlight pressure may follow. Combat, the Dyson foundry and two-player flight are parked as a long-term option.
 
 ## License
 

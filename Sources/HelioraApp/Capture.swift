@@ -38,6 +38,7 @@ struct Capture {
         try simulatorPages()
         try surfacePages()
         try explorePages()
+        try voyagePages()
         guard extras else { return }
         try page("07-solar-atlas") { m in m.tab = .atlas; m.selected = .saturn }
         try page("08-ship-engineering") { m in m.tab = .engineering; Capture.stageFlight(m) }
@@ -46,6 +47,29 @@ struct Capture {
         try page("11-solar-orrery-light", dark: false) { m in m.tab = .orrery; m.selected = .earth }
         try page("12-ship-engineering-light", dark: false) { m in m.tab = .engineering }
         try page("13-flight-start") { m in m.tab = .flight }
+    }
+
+    /// The 1.4.0 pages, each in both themes. Every flight shown was reached by commands.
+    private func voyagePages() throws {
+        func both(_ name: String, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] { try page("v140-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in m.settings.appearance = dark ? .dark : .light; set(m); m.sync() } }
+        }
+        try both("01-burn-handles") { m in
+            m.tab = .planner; m.addNode()
+            m.setNode(ManeuverNode(time: m.simulation.time + 1500, prograde: 1.35, normal: 0.9, radial: 0.35)); m.open(.burn)
+        }
+        try both("02-porkchop") { m in m.tab = .planner; m.choosePorkchop(from: .earth, to: .mars); m.open(.porkchop) }
+        try both("03-gravity-assist") { m in m.tab = .planner; m.chooseRoute(3); m.open(.assist) }
+        try both("04-hohmann-torch") { m in m.tab = .planner; m.open(.compare) }
+        try both("05-orbit-ground-track") { m in m.tab = .planner; m.open(.orbit) }
+        try both("06-docking-approach") { m in m.tab = .flight; VoyageStages.approach(m.simulation, .meridianDock); m.showsDocking = true; m.flightCamera = CameraRig(preset: .chase, yaw: 0.42, pitch: 0.24, distance: 105) }
+        try both("07-docked-selene") { m in m.tab = .flight; VoyageStages.dock(m.simulation, .seleneGateway); m.showsDocking = true; m.stillPose = VoyageStages.beside(m.simulation, .seleneGateway, [0.085, 0.105, 0.045], field: 46) }
+        try both("08-ares-spire") { m in m.tab = .flight; VoyageStages.approach(m.simulation, .aresSpire); m.showsDocking = true; m.stillPose = VoyageStages.beside(m.simulation, .aresSpire, [0.24, 0.26, 0.05], field: 50) }
+        try both("09-probes") { m in m.tab = .flight; m.showsProbes = true; VoyageStages.releaseProbes(m.simulation); m.stillPose = VoyageStages.besideProbe(m.simulation) }
+        try both("10-voyage-flown") { m in m.tab = .flight; VoyageStages.passVenus(m.simulation); m.flightCamera = CameraRig(preset: .planet, yaw: 0.42, pitch: 0.30, distance: 120) }
+        try both("11-map-camera") { m in m.tab = .flight; VoyageStages.burn(m.simulation); m.showsCatalog = false; m.flightCamera = SceneBuilder().mapRig(for: m.simulation) }
+        try both("12-showcase-overlays") { m in m.holdShowcase(stop: 2, leg: 0, share: 0.5); m.science = .all }
+        try both("13-outer-assist") { m in m.tab = .planner; m.chooseRoute(2); m.open(.assist) }
     }
 
     /// Milestone 1 pictures. Each one is a real flight, flown by commands and then held still.

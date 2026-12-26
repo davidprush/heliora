@@ -73,9 +73,12 @@ public enum Catalog {
               "Coma near the Sun", 180, "Two lobes of dust and ice. Rosetta flew beside it from 2014 to 2016.")
     ]
 
-    private static let index: [BodyID: Int] = Dictionary(uniqueKeysWithValues: bodies.enumerated().map { ($1.id, $0) })
-    public static func body(_ id: BodyID) -> Body { bodies[index[id]!] }
-    public static func position(of id: BodyID) -> Int { index[id]! }
+    private static let index: [Int] = BodyID.allCases.map { id in bodies.firstIndex { $0.id == id }! }
+    public static func body(_ id: BodyID) -> Body { bodies[index[id.ordinal]] }
+    public static func position(of id: BodyID) -> Int { index[id.ordinal] }
+    /// The figures that gravity needs, and the place of each parent or -1, in the order of `bodies`. Whole bodies are slow to copy in tight loops.
+    static let pulls: [(mu: Double, radius: Double)] = bodies.map { ($0.mu, $0.radius) }
+    static let hosts: [Int] = bodies.map { $0.parent.map { position(of: $0) } ?? -1 }
     public static func moons(of id: BodyID) -> [Body] { id == .sol ? [] : bodies.filter { $0.parent == id } }
 
     /// A body's own planetary system: its planet, that planet's moons, and itself. Bodies that circle the Sun alone have no one else.

@@ -43,12 +43,19 @@ public enum Readout {
         return String(format: arcseconds >= 100 ? "%.0f″" : arcseconds >= 10 ? "%.1f″" : arcseconds >= 0.01 ? "%.2f″" : "%.4f″", arcseconds)
     }
     public static func phase(_ radians: Double?) -> String { radians.map { String(format: "%.1f°", $0.degrees) } ?? "—" }
+    /// A day such as 12 Mar 2550.
+    public static func date(_ t: SimulationTime) -> String { t.label.components(separatedBy: " · ")[0] }
     public static func warp(_ w: Double) -> String { grouped(w.rounded()) + "×" }
-    public static func grouped(_ v: Double, digits: Int = 0) -> String {
+    /// One for each number of digits. They are slow to make and are never changed afterwards, so any thread may use them.
+    private static let formatters: [NumberFormatter] = (0...6).map { digits in
         let f = NumberFormatter()
         f.locale = Locale(identifier: "en_US")
         f.numberStyle = .decimal
         f.maximumFractionDigits = digits; f.minimumFractionDigits = digits
+        return f
+    }
+    public static func grouped(_ v: Double, digits: Int = 0) -> String {
+        let f = formatters[min(max(digits, 0), formatters.count - 1)]
         return f.string(from: NSNumber(value: v)) ?? "\(v)"
     }
 }

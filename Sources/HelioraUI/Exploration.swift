@@ -403,7 +403,7 @@ extension AppModel {
         case .nextStop where p.stage == .observer, .cycleCamera where p.stage == .observer: chooseView((run.view + 1) % max(1, p.views.count)); return true
         case .previousStop where p.stage == .observer: chooseView((run.view + max(1, p.views.count) - 1) % max(1, p.views.count)); return true
         case .cycleCamera where p.stage == .surface:
-            let all = CameraPreset.allCases
+            let all = CameraPreset.allCases.filter { $0 != .map }
             run.rig = .flight(all[(all.firstIndex(of: run.rig.preset)! + 1) % all.count]); return true
         case .nextStop, .previousStop: return true
         case .pause, .warpUp, .warpDown: return false

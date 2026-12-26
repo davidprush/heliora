@@ -4,20 +4,46 @@ import SwiftUI
 struct PlannerView: View {
     @ObservedObject var model: AppModel
     var body: some View {
-        HStack(spacing: 0) {
-            ZStack(alignment: .topLeading) {
-                SceneView(model: model, kind: .planner)
-                PlanSummary(model: model).padding(12)
+        VStack(spacing: 0) {
+            PlannerModes(model: model)
+            HStack(spacing: 0) {
+                left
+                VStack(spacing: 12) { right }.frame(width: 344).padding(12)
             }
-            VStack(spacing: 12) {
-                TransferCard(model: model).frame(maxHeight: .infinity)
-                NodeCard(model: model, store: model.telemetry)
-            }
-            .frame(width: 344).padding(12)
         }
         .onAppear {
             guard !model.isStill else { return }
             if model.planner.plan == nil { model.planner.origin = model.simulation.ship.reference; if model.planner.destination == model.planner.origin { model.planner.destination = .earth }; model.solveTransfer() }
+            if model.plannerMode != .transfer { model.open(model.plannerMode) }
+        }
+    }
+
+    @ViewBuilder private var left: some View {
+        switch model.plannerMode {
+        case .transfer:
+            ZStack(alignment: .topLeading) { SceneView(model: model, kind: .planner); PlanSummary(model: model).padding(12) }
+        case .burn:
+            ZStack(alignment: .bottom) { SceneView(model: model, kind: .map); StepBar(model: model).padding(12) }
+                .overlay(alignment: .topTrailing) { SceneChip("Face the burn", icon: "scope") { model.faceBurn() }.environment(\.colorScheme, .dark).padding(12) }
+        case .porkchop:
+            GeometryReader { g in VStack(spacing: 0) { PorkchopView(model: model).padding(.leading, 12).padding(.bottom, 12).frame(height: g.size.height * 0.60); SceneView(model: model, kind: .planner) } }
+        case .assist:
+            ZStack(alignment: .topLeading) { SceneView(model: model, kind: .planner); if let t = model.tour { TourLine(plan: t.plan).padding(12) } }
+        case .compare:
+            VStack(spacing: 0) { SceneView(model: model, kind: .planner); if let c = model.desk.comparison { CompareTable(c: c).padding(.leading, 12).padding(.vertical, 12) } }
+        case .orbit:
+            GeometryReader { g in VStack(spacing: 0) { SceneView(model: model, kind: .map); GroundTrackMap(model: model, store: model.telemetry).frame(height: min(g.size.height * 0.56, (g.size.width - 12) / 2)).padding(.leading, 12).padding(.vertical, 12) } }
+        }
+    }
+    @ViewBuilder private var right: some View {
+        if model.simulation.voyage != nil, model.plannerMode != .orbit { VoyageCard(model: model, store: model.telemetry).card() }
+        switch model.plannerMode {
+        case .transfer: TransferCard(model: model).frame(maxHeight: .infinity); NodeCard(model: model, store: model.telemetry)
+        case .burn: ForecastCard(model: model, store: model.telemetry).frame(maxHeight: .infinity); NodeCard(model: model, store: model.telemetry)
+        case .porkchop: PorkchopCard(model: model)
+        case .assist: AssistCard(model: model)
+        case .compare: CompareCard(model: model)
+        case .orbit: ElementsCard(model: model, store: model.telemetry)
         }
     }
 }
@@ -110,13 +136,13 @@ private struct NodeCard: View {
             slider("Radial", $model.planner.radial, reach(model.planner.radial), Theme.ice)
             HStack(spacing: 8) {
                 Text("Starts in").font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 62, alignment: .leading)
-                track($model.planner.delay, 60...max(sim.orbit.isBound ? min(sim.orbit.period, 40 * 86400) : 86400, model.planner.delay))
+                track($model.planner.delay, 60...max(sim.orbit.isBound ? min(sim.orbit.period, 40 * 86400) : 86400, model.planner.delay), movesTime: true)
                 Text(Readout.duration(model.planner.delay)).font(.system(size: 11.5, weight: .semibold)).monospacedDigit().frame(width: 72, alignment: .trailing)
             }
             Divider()
             HStack(alignment: .top, spacing: 14) {
                 VStack(spacing: 4) { Row("Pe", after.map { Readout.distance($0.periapsis - r) } ?? "—", tint: after.map { $0.periapsis < r } == true ? Theme.red : nil); Row("Ecc", after.map { String(format: "%.3f", $0.eccentricity) } ?? "—") }
-                VStack(spacing: 4) { Row("Ap", after.map { $0.isBound ? Readout.distance($0.apoapsis - r) : "Escape" } ?? "—"); Row("Inc", after.map { String(format: "%.1f°", $0.inclination.degrees) } ?? "—") }
+                VStack(spacing: 4) { Row("Ap", after.map { $0.isBound ? Readout.distance($0.apoapsis - r) : "Escape" } ?? "—"); Row("Inc, ecliptic", after.map { String(format: "%.1f°", $0.inclination.degrees) } ?? "—") }
             }
             HStack(spacing: 8) {
                 ActionButton("Clear", icon: "xmark") { model.clearNode() }.disabled(sim.node == nil)
@@ -133,5 +159,5 @@ private struct NodeCard: View {
             Text(String(format: "%+.3f", v.wrappedValue)).font(.system(size: 11.5, weight: .semibold)).monospacedDigit().frame(width: 72, alignment: .trailing)
         }
     }
-    private func track(_ v: Binding<Double>, _ range: ClosedRange<Double>) -> some View { Slider(value: Binding(get: { v.wrappedValue }, set: { v.wrappedValue = $0; model.updateNode() }), in: range).controlSize(.small) }
+    private func track(_ v: Binding<Double>, _ range: ClosedRange<Double>, movesTime: Bool = false) -> some View { Slider(value: Binding(get: { v.wrappedValue }, set: { v.wrappedValue = $0; model.updateNode(movesTime: movesTime) }), in: range).controlSize(.small) }
 }
