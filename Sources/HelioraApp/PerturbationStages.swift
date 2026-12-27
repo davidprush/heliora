@@ -42,16 +42,16 @@ enum PerturbationStages {
         }
         try run(.sunSynchronous, 30)
         guard let a = m.flownRates, let theory = OrbitDrift(m.stage.ship.local, around: .earth), abs(a.node - 0.9856) < 0.01, abs(theory.nodePerDay - 0.9856) < 0.01 else { throw fail("the orbit does not keep up with the Sun: \(m.flownRates?.node ?? 0)") }
-        print(String(format: "Sun-synchronous orbit: plane turned %+.4f degrees a day over %.0f days, theory %+.4f, the Sun %+.4f", a.node, a.days, theory.nodePerDay, DriftOrbit.sunRate(.earth)))
+        SelfCheck.log(String(format: "Sun-synchronous orbit: plane turned %+.4f degrees a day over %.0f days, theory %+.4f, the Sun %+.4f", a.node, a.days, theory.nodePerDay, DriftOrbit.sunRate(.earth)))
         try run(.molniya, 30)
         guard let b = m.flownRates, abs(b.apsis) < 0.03 else { throw fail("the Molniya high point wandered: \(m.flownRates?.apsis ?? 0)") }
-        print(String(format: "Molniya orbit: high point turned %+.4f degrees a day over %.0f days, %+.4f at 45 degrees tilt, %.0f%% of each turn north of 45 degrees", b.apsis, b.days, OrbitDrift.perDay(around: .earth, a: 26_562, e: 0.74, inclination: 45)?.apsis ?? 0, DriftOrbit.dwell(m.stage.ship.local, around: .earth, north: 45) * 100))
+        SelfCheck.log(String(format: "Molniya orbit: high point turned %+.4f degrees a day over %.0f days, %+.4f at 45 degrees tilt, %.0f%% of each turn north of 45 degrees", b.apsis, b.days, OrbitDrift.perDay(around: .earth, a: 26_562, e: 0.74, inclination: 45)?.apsis ?? 0, DriftOrbit.dwell(m.stage.ship.local, around: .earth, north: 45) * 100))
         try run(.solarSail, 10)
         guard let p = m.stage.fleet?.probes.first, let drift = m.stage.telemetry(of: p).drift, drift > 500 else { throw fail("sunlight did not move the sail") }
         var dark = false, lit = false
         for _ in 0..<3000 where !(dark && lit) { m.stage.advance(by: 20); let push = m.stage.telemetry(of: m.stage.fleet!.probes[0]).push ?? 0; if push == 0 { dark = true } else if push > 3e-7 { lit = true } }
         guard dark, lit else { throw fail("the shadow did not cut the push of sunlight") }
-        print(String(format: "Solar sail: %.0f km from its twin after 10 days, push 0 in the Earth's shadow", drift))
+        SelfCheck.log(String(format: "Solar sail: %.0f km from its twin after 10 days, push 0 in the Earth's shadow", drift))
         m.returnToFlight()
 
         // The crew's own flight with all of it, recorded and played again.

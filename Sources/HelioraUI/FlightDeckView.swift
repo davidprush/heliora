@@ -100,6 +100,27 @@ struct FlightHUD: View {
                             LiveAerobrakeCorridorCard(model: model).frame(width: 332)
                         }
                     }
+                    if model.showsStationBuilder {
+                        OrbitalStationBuilderPanel(model: model).frame(width: 288)
+                    }
+                    if model.showsEVAPanel && model.simulation.eva.isActive {
+                        EVAHUDPanel(model: model).frame(width: 288)
+                    }
+                    if model.showsAutopilotTourHUD {
+                        AutopilotShowcaseTourPanel(model: model).frame(width: 344)
+                    }
+                    if model.showsCinemaPanel && model.simulation.cinemaMode.isActive {
+                        CinemaModePanel(model: model).frame(width: 304)
+                    }
+                    if model.showsTelemetryLab {
+                        TelemetryLabPanel(model: model).frame(width: 296)
+                    }
+                    if model.showsSurfaceOutpostPanel && model.simulation.surface.isLanded {
+                        SurfaceOutpostPanel(model: model).frame(width: 296)
+                    }
+                    if model.showsRendezvousPanel {
+                        RendezvousGuidancePanel(model: model).frame(width: 292)
+                    }
                     if model.showsMachine {
                         MachinePanel(store: model.machine) { model.toggleMachine() }.frame(width: 238).hudCard()
                     }

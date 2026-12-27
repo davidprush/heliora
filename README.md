@@ -2,11 +2,14 @@
 
 A native Solar System flight simulator for Apple Silicon Macs, set in the year 2549 and written in Swift, SwiftUI and Metal.
 
-![Comet C/2549 Heliora with its cyan ion tail and golden dust tail](docs/screenshots/v111/v111-01-comet-dual-tail-dark.png)
+![Photo / Cinema Mode at 2.39:1 beside Saturn and its rings](docs/screenshots/v112/v112-02b-cinema-mode-saturn-dark.png)
 
+- **Assemble orbital stations & conduct zero-G EVA.** Build modular stations in orbit (habitat ring, solar wings, docking node, radiator truss, comms dish, cargo bay) with real mass/power/thermal budgets, deploy a 6-DOF zero-G EVA astronaut with retractable safety tether and suit telemetry, and solve multi-burn Clohessy-Wiltshire orbital rendezvous transfers on MLX GPU.
+- **Build surface outposts across four worlds.** Construct persistent solar-array, dome-habitat, science-lab, landing-pad, and comms-relay outposts on **Luna**, **Mars**, **Titan**, and **Europa** (with backlit cryovolcanic plumes), navigate with an MLX GPU terrain-aware A* rover pathfinder, and receive adaptive exploration directives.
+- **Launch the Guided Autopilot Showcase Tour & Photo / Cinema Mode.** Run a deterministic 5-chapter Apple Silicon Showcase tour (*Comet C/2549 Heliora*, *Saturn Rings & Cassini Eclipse*, *Titan Atmospheric Entry*, *Meridian Station & Zero-G EVA*, *Europa & Mars Surface Outpost*), toggle **Photo / Cinema Mode** with camera presets, exposure, radial depth-of-field, vignette, 2.39:1 letterbox, and clean HUD, and inspect real-time GPU & MLX metrics in the **Metal & MLX Telemetry Lab**.
 - **Explore deep-space phenomena.** Fly alongside active **Comet C/2549 Heliora** (cyan-blue anti-solar ion tail + curved golden dust tail), backlit **Enceladus** south-polar cryovolcanic plumes, **Io** volcanic jets, and instanced tumbling asteroid-belt survey waypoints.
 - **Scan worlds live on MLX GPU.** Run the 64-band `0.40–4.20 µm` **MLX Spectral & Anomaly Scanner** (`H₂O`, `CH₄`, `SiO₂`, `Fe–Ni`, `CHON`), **MLX Aerobraking Corridor** solver, and **Metal + MLX Telemetry** drawer directly on the Flight HUD.
-- **Rove across three worlds.** Deploy the articulated 6-wheel rover on **Luna** (*Mare Tranquillitatis*), **Mars** (*Jezero Ridge*), or **Titan** (*Kraken Mare Shore*) with core-sample drilling, elevation profiles, science beacons, and orbital relay telemetry.
+- **Rove across four worlds.** Deploy the articulated 6-wheel rover on **Luna** (*Mare Tranquillitatis*), **Mars** (*Jezero Ridge*), **Titan** (*Kraken Mare Shore*), or **Europa** (*Conamara Chaos*) with core-sample drilling, elevation profiles, science beacons, and orbital relay telemetry.
 - **Dock across the system.** Seven procedural 2549 orbital stations orbit Earth, the Moon, Mars, Phobos, Ceres, Europa and Titan with rotating centrifuge rings, docking collars and ambient civilian traffic on Keplerian arcs.
 - **Plan multi-hop missions on MLX.** Solve multi-leg interplanetary itineraries with gravity-assist savings, fuel budgets and one-click autopilot burn execution with instant manual override.
 - **Drive the 3D surface rover.** Deploy a visible 6-wheel articulated rover beside the landed ship with terrain-following suspension, dust plumes, headlights, chase/mast cameras and deployable science beacons.
@@ -49,6 +52,20 @@ A native Solar System flight simulator for Apple Silicon Macs, set in the year 2
 - **Private.** No accounts, no network access and no analytics.
 
 
+## Heliora 1.12.0
+
+Orbital Frontier, surface outposts and the Apple Silicon showcase, built on the 1.11.0 deep-space systems: modular orbital station assembly with a zero-G EVA suit and tether, an MLX orbital rendezvous solver, surface outposts and the rover on Luna, Mars, Titan and Europa, the Autopilot Showcase Tour, Photo / Cinema Mode at 2.39:1, and the Metal & MLX Telemetry Lab.
+
+| Photo / Cinema Mode, 2.39:1 | Europa surface outpost and rover |
+| --- | --- |
+| ![Photo / Cinema Mode at 2.39:1 beside Saturn and its rings](docs/screenshots/v112/v112-02b-cinema-mode-saturn-dark.png) | ![The surface outpost and articulated rover at Conamara Chaos on Europa](docs/screenshots/v112/v112-04-europa-outpost-rover-dark.png) |
+| **Zero-G EVA and orbital rendezvous** | **Orbital station and Metal & MLX Telemetry Lab** |
+| ![A tethered astronaut on a zero-G EVA beside Meridian Orbital Dock](docs/screenshots/v112/v112-05-zero-g-eva-rendezvous-dark.png) | ![The rendezvous approach to Meridian Orbital Dock with the Telemetry Lab](docs/screenshots/v112/v112-03-telemetry-lab-station-dark.png) |
+| **Autopilot Showcase Tour** | **Photo / Cinema Mode, light mode** |
+| ![The Autopilot Showcase Tour beside Comet C/2549 Heliora](docs/screenshots/v112/v112-01-showcase-tour-comet-dark.png) | ![Photo / Cinema Mode at 2.39:1 beside Saturn, light mode](docs/screenshots/v112/v112-02b-cinema-mode-saturn-light.png) |
+
+From 1.11.0:
+
 ## Heliora 1.11.0
 
 Deep Space Mastery and the Apple Silicon showcase, built on the 1.10.0 living Solar System: an active dual-tail comet, backlit Enceladus plumes, a docking alignment camera with the 3D Navball, the MLX spectral scanner and aerobraking corridor, and articulated rovers on Luna, Mars and Titan.
@@ -61,115 +78,7 @@ Deep Space Mastery and the Apple Silicon showcase, built on the 1.10.0 living So
 | **MLX spectral scanner and aerobrake corridor** | **Showcase Director** |
 | ![The MLX spectral scanner and aerobraking corridor over Mars](docs/screenshots/v111/v111-05-mlx-spectral-aerobrake-dark.png) | ![Saturn eclipse with the expanded Showcase Director](docs/screenshots/v111/v111-06-showcase-director-dark.png) |
 
-From 1.10.0:
-
-## Heliora 1.10.0
-
-Living Solar System and deep-space photorealism, built on the 1.9.0 foundations of atmospheric entry, dynamic worlds and the blurred-glass cockpit.
-
-| Station docking | Saturn ring eclipse |
-| --- | --- |
-| ![ISV Meridian lined up with Meridian Orbital Dock](docs/screenshots/v110/v110-01-station-docking-dark.png) | ![Saturn's rings crossing the planet in eclipse](docs/screenshots/v110/v110-02-saturn-eclipse-dark.png) |
-| **Solar coronal mass ejection** | **Multi-hop planner, light mode** |
-| ![A coronal mass ejection arching off the Sun](docs/screenshots/v110/v110-03-solar-cme-dark.png) | ![The MLX multi-hop itinerary from Earth to Saturn](docs/screenshots/v110/v110-04-multihop-planner-light.png) |
-| **Mars surface rover** | **Showcase Director** |
-| ![The articulated rover and a science beacon beside the landed ship](docs/screenshots/v110/v110-05-mars-rover-dark.png) | ![Earth re-entry plasma and polar auroras in Showcase Director](docs/screenshots/v110/v110-06-showcase-director-dark.png) |
-
-From 1.9.0:
-
-| Entry at Titan | On the flight deck during an entry |
-| --- | --- |
-| ![Violet plasma over the haze of Titan](docs/screenshots/v190/v190-04-titan-entry-dark.png) | ![Thermal page in the middle](docs/screenshots/v190/v190-02-earth-entry-cockpit-dark.png) |
-| **Aerobraking at Mars** | **Plumes on Io** |
-| ![The corridor and the orbit after the pass](docs/screenshots/v190/v190-20-planner-aerobrake-orbit-dark.png) | ![Grains over the vents of Io](docs/screenshots/v190/v190-09-io-plumes-dark.png) |
-| **On foot on the Moon** | **Aurora, light mode** |
-| ![The ship from outside](docs/screenshots/v190/v190-17-on-foot-moon-dark.png) | ![Lights over the Earth's night side](docs/screenshots/v190/v190-06-earth-aurora-light.png) |
-
-From 1.8.0:
-
-| Down through the clouds | On the flight deck among the ice |
-| --- | --- |
-| ![The ship in front of cumulus](docs/screenshots/v180/v180-24-earth-cloud-dive.png) | ![Canopy and live screens over Saturn's rings](docs/screenshots/v180/v180-21-saturn-ring-skim-flight-deck.png) |
-| **Low through a canyon on Mars** | **Live sweep of a launch window** |
-| ![The ship and its shadow in Coprates Chasma](docs/screenshots/v180/v180-30-mars-canyon-wall.png) | ![The live sweep with the Metal and MLX panel](docs/screenshots/v180/v180-04-live-mlx-sweep-dark.png) |
-| **Clouds from the pilot's seat, light mode** | **Live Sweep in the planner** |
-| ![Cloud dive with readings](docs/screenshots/v180/v180-05-flight-deck-clouds-light.png) | ![The planner's Live Sweep page](docs/screenshots/v180/v180-07-planner-live-sweep-dark.png) |
-
-From 1.7.0:
-
-| Warm light from Mars | Shock diamonds in the torch |
-| --- | --- |
-| ![The ship over the daylit limb of Mars](docs/screenshots/v170/v170-22-ship-mars-fill.png) | ![The torch from the side](docs/screenshots/v170/v170-26-ship-plume.png) |
-| **Entry over the Earth** | **Saturn, lit from behind** |
-| ![Shock and ion glow around the ship](docs/screenshots/v170/v170-28-entry-earth.png) | ![Saturn's rings and shadow](docs/screenshots/v170/v170-38-world-saturn-backlit.png) |
-| **Low over the Moon** | **Thrusters on every side** |
-| ![Craters near the terminator](docs/screenshots/v170/v170-42-world-moon-relief.png) | ![Thruster puffs on the Flight Deck](docs/screenshots/v170/v170-05-flight-deck-ship-rcs-dark.png) |
-
-From 1.6.0:
-
-| Orion with its constellations | Andromeda by telescope |
-| --- | --- |
-| ![Orion with constellation figures](docs/screenshots/v160/v160-02-orion-constellations-dark.png) | ![The Andromeda Galaxy](docs/screenshots/v160/v160-04-andromeda-m31-dark.png) |
-| **The Orion Nebula** | **The ecliptic from Earth orbit** |
-| ![The Orion Nebula](docs/screenshots/v160/v160-05-orion-nebula-m42-dark.png) | ![Ecliptic and constellations over the Earth](docs/screenshots/v160/v160-10-ecliptic-summer-dark.png) |
-| **A galaxy on the Flight Deck telescope** | **Equatorial grid, light mode** |
-| ![The telescope on Andromeda](docs/screenshots/v160/v160-13-flight-deck-telescope-m31-dark.png) | ![Equatorial grid over Orion](docs/screenshots/v160/v160-12-equatorial-grid-light.png) |
-
-From 1.5.0:
-
-| Molniya orbit | Solar sail and its twin |
-| --- | --- |
-| ![Molniya orbit with its ground track](docs/screenshots/v150/v150-03-molniya-ground-track-dark.png) | ![A solar sail pushed off its path](docs/screenshots/v150/v150-04-solar-sail-drift-dark.png) |
-| **The push stops in shadow** | **How fast an orbit turns** |
-| ![The sail in the Earth's shadow, light mode](docs/screenshots/v150/v150-05-solar-sail-shadow-light.png) | ![Drift rates beside the ground track, light mode](docs/screenshots/v150/v150-08-orbit-drift-rates-light.png) |
-| **Bulge and sunlight at Jupiter** | **A probe carried by sunlight** |
-| ![Force arrows at Jupiter](docs/screenshots/v150/v150-06-force-overlay-dark.png) | ![A probe and its twin](docs/screenshots/v150/v150-07-probe-drift-dark.png) |
-
-From 1.4.0:
-
-| Porkchop plot | Gravity assist |
-| --- | --- |
-| ![Porkchop plot from Earth to Mars](docs/screenshots/v140/v140-02-porkchop-dark.png) | ![Earth to Mercury by way of Venus](docs/screenshots/v140/v140-03-gravity-assist-dark.png) |
-| **Burn handles on the map** | **Orbital elements and ground track** |
-| ![Burn handles around Earth](docs/screenshots/v140/v140-01-burn-handles-dark.png) | ![Ground track in light mode](docs/screenshots/v140/v140-05-orbit-ground-track-light.png) |
-| **Docked at Selene Gateway** | **Ares Spire over Mars** |
-| ![Docked in lunar orbit](docs/screenshots/v140/v140-07-docked-selene-dark.png) | ![Ares Spire over Mars](docs/screenshots/v140/v140-08-ares-spire-dark.png) |
-
-From Sim Phase 3:
-
-| Saturn's ring shadow | Earth–Moon eclipse |
-| --- | --- |
-| ![Saturn ring shadow preset](docs/screenshots/v130/v130-23-preset-saturn-ring-shadow.png) | ![The Moon's shadow on Earth](docs/screenshots/v130/v130-20-preset-eclipse.png) |
-| **Jupiter's moons in step** | **Mars transfer window** |
-| ![Galilean resonance preset](docs/screenshots/v130/v130-26-preset-galilean-io-shadow.png) | ![Mars transfer window preset](docs/screenshots/v130/v130-29-preset-mars-window.png) |
-| **Science overlays at Saturn** | **Lagrange points in light mode** |
-| ![All overlays during the tour](docs/screenshots/v130/v130-15-showcase-science.png) | ![Lagrange points preset](docs/screenshots/v130/v130-32-preset-lagrange-light.png) |
-| **Halley, end of the tour** | **Kraken Mare on Titan** |
-| ![Halley's two tails](docs/screenshots/v130/v130-14-showcase-halley.png) | ![Over Kraken Mare](docs/screenshots/v130/v130-34-preset-kraken-light.png) |
-
-From Sim Phase 2:
-
-| Entry over Earth | Among Saturn's ring ice |
-| --- | --- |
-| ![Entry glow over Earth](docs/screenshots/sim2/sim2-23-entry-earth.png) | ![Ice in Saturn's B ring](docs/screenshots/sim2/sim2-25-rings.png) |
-| **Above the clouds** | **Jupiter's rings, lit from behind** |
-| ![Flying over clouds](docs/screenshots/sim2/sim2-27-earth-clouds.png) | ![Jupiter's faint rings](docs/screenshots/sim2/sim2-22-jupiter-rings-backlit.png) |
-| **Landed at Tranquility Base** | **Over the Himalayas** |
-| ![Landed on the Moon](docs/screenshots/sim2/sim2-01-surface-hud-moon.png) | ![Mount Everest in the distance](docs/screenshots/sim2/sim2-04-surface-hud-himalaya-light.png) |
-
-From Sim Phase 1:
-
-| Lunar eclipse | Aurora over the Arctic |
-| --- | --- |
-| ![The Moon in the Earth's shadow](docs/screenshots/sim1-02-flight-deck-lunar-eclipse.png) | ![Aurora curtains over the Arctic](docs/screenshots/sim1-28-sky-aurora-limb.png) |
-| **Io's shadow on Jupiter** | **Halley after perihelion** |
-| ![Io's shadow on Jupiter](docs/screenshots/sim1-04-flight-deck-io-shadow.png) | ![Halley with its ion and dust tails](docs/screenshots/sim1-26-sky-comet.png) |
-| **Enceladus and its jets** | **Solar Orrery** |
-| ![Ice jets on Enceladus](docs/screenshots/sim1-05-flight-deck-enceladus-plumes.png) | ![Solar Orrery](docs/screenshots/sim1-13-solar-orrery.png) |
-| **Catalog** | **Events** |
-| ![Catalog with live distances](docs/screenshots/sim1-08-solar-atlas-catalog.png) | ![Predicted events in light mode](docs/screenshots/sim1-11-solar-atlas-events-light.png) |
-
-Every picture is in [docs/screenshots](docs/screenshots). Those in [v111](docs/screenshots/v111) show this version.
+Every picture is in [docs/screenshots](docs/screenshots). Those in [v112](docs/screenshots/v112) show this version.
 
 ## Install
 
@@ -259,7 +168,7 @@ scripts/build_dmg.sh
 
 `python3 scripts/make_sky.py` rebuilds the star file from Wikidata. The finished file is in the repository, so a build does not need it.
 
-The script writes `dist/Heliora-1.11.0.dmg` with its checksums.
+The script writes `dist/Heliora-1.12.0.dmg` with its checksums.
 
 | Command | Result |
 | --- | --- |

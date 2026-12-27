@@ -72,7 +72,7 @@ final class DeepSpaceMasteryTests: XCTestCase {
     }
 
     func testMultiBodyRoverOutpostsAndCoreDrill() {
-        XCTAssertEqual(RoverWorld.allCases.count, 3)
+        XCTAssertEqual(RoverWorld.allCases.count, 4)
         let sim = Simulation()
         for world in RoverWorld.allCases {
             let coords = world.coordinates

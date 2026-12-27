@@ -84,6 +84,7 @@ public struct RenderScene {
     var farSprites = 0
     /// Stations and probes near the camera, and the arrows of a planned burn.
     var structures: [StructureDraw] = []
+    var dynamicMeshes: [Int: [HullVertex]] = [:]
     var handles: [HandleInstance] = []
     public var screenHandles: [ScreenHandle] = []
     var showsNoseRing = false
@@ -96,6 +97,7 @@ public struct RenderScene {
     public var options = RenderOptions()
     /// Cockpit canopy glass effects: x = cryogenic frost, y = entry micro-reflection.
     var canopyFX = SIMD2<Float>.zero
+    public var cinemaFX = SIMD4<Float>(1, 0, 0.32, 0)
 }
 
 /// Turns the simulation into camera-relative instances. Subtraction happens in double precision, then drawing in single.
@@ -148,7 +150,8 @@ public final class SceneBuilder {
     func begin(_ pose: CameraPose, size: SIMD2<Float>, options: RenderOptions, clock: Double) -> RenderScene {
         var scene = RenderScene()
         scene.pose = pose
-        scene.options = options; scene.pixelHeight = size.y
+        scene.options = options
+        scene.pixelHeight = size.y
         scene.frame = pose.uniforms(size: size)
         scene.frame.sun.w = Float(clock)
         scene.frame.options = SIMD4(Float(options.atmosphereSteps), Float(options.starBrightness), Float(options.exposure), 0)
@@ -259,6 +262,7 @@ public final class SceneBuilder {
             let up = sim.ship.local.position.normalizedOrZero, pole = Catalog.body(sim.ship.reference).pole, flat = pole - up * pole.dot(up)
             let north = flat.length > 1e-6 ? flat.normalizedOrZero : up.anyPerpendicular, out = swing(north, up.cross(north), up)
             return CameraPose(position: ship + out * metres, forward: up * 0.05 - out, up: up, fieldOfView: rig.fieldOfView, near: 0.002)
+        case .eva: return evaCameraPose(rig, simulation: sim)
         case .docking:
             let fwd = q.act([1, 0, 0]), up = q.act([0, 0, 1]), right = q.act([0, -1, 0])
             let eye = ship + fwd * 0.018 + up * 0.0022
@@ -354,6 +358,10 @@ public final class SceneBuilder {
         addStations(sim, camera: camera, aspect: aspect, isMap: isMap, scale: scale, clock: clock, to: &scene)
         addCivilianTraffic(sim, camera: camera, aspect: aspect, isMap: isMap, scale: scale, clock: clock, to: &scene)
         addSurfaceRoverAndBeacons(sim, camera: camera, aspect: aspect, scale: scale, clock: clock, to: &scene)
+        addSurfaceOutpostAndPath(sim, camera: camera, aspect: aspect, scale: scale, clock: clock, to: &scene)
+        scene.cinemaFX = sim.cinemaMode.metalVector
+        addEVASuitAndTether(sim, camera: camera, aspect: aspect, scale: scale, clock: clock, to: &scene)
+        addRendezvousCorridor(sim, camera: camera, aspect: aspect, scale: scale, clock: clock, to: &scene)
         addLocalAsteroidCluster(sim, camera: camera, aspect: aspect, scale: scale, clock: clock, to: &scene)
         addActiveCometHeliora(sim, camera: camera, aspect: aspect, scale: scale, to: &scene)
         if options.showCanopyEffects, isInside {

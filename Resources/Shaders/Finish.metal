@@ -24,6 +24,7 @@ struct Post {
     float4 path[2];                 // hot gas: where it starts and where it ends
     float4 heat[2];                 // its half width at both ends, strength, seed
     float4 info;                    // width over height, seconds
+    float4 cinema;                  // x: exposure gain, y: subtle radial DOF, z: vignette, w: letterbox
 };
 struct FinishOut { float4 position [[position]]; float2 uv; float glare [[flat]]; };
 
@@ -47,7 +48,17 @@ fragment float4 finishFragment(FinishOut in [[stage_in]], constant Frame &frame 
         bent += (noise(noiseMap, at, 0.0).xy + 0.5 * noise(noiseMap, at * 2.3, 0.0).xy) * exp(-d * d * 1.6) * smoothstep(0.0, 0.10, t) * (1 - smoothstep(0.60, 1.0, t)) * h.z * min(wide, 0.05) * 0.055;
     }
     uv += bent / tall;
-    float4 seen = scene.sample(clampSampler, uv); float3 c = seen.rgb + bloom.sample(clampSampler, uv).rgb * frame.shipState.w;
+    float4 seen = scene.sample(clampSampler, uv);
+    if (post.cinema.y > 0.005) {
+        float dofMask = smoothstep(0.26, 0.72, length(in.uv - 0.5)) * post.cinema.y;
+        float2 stepUV = (1.5 + 3.0 * dofMask) / float2(scene.get_width(), scene.get_height());
+        float3 blurRGB = (scene.sample(clampSampler, uv + float2(stepUV.x, stepUV.y)).rgb
+                        + scene.sample(clampSampler, uv + float2(-stepUV.x, stepUV.y)).rgb
+                        + scene.sample(clampSampler, uv + float2(stepUV.x, -stepUV.y)).rgb
+                        + scene.sample(clampSampler, uv + float2(-stepUV.x, -stepUV.y)).rgb) * 0.25;
+        seen.rgb = mix(seen.rgb, blurRGB, dofMask * 0.65);
+    }
+    float3 c = seen.rgb + bloom.sample(clampSampler, uv).rgb * frame.shipState.w;
     if (in.glare > 0) {
         // Light of the Sun scattered in the eye: chromatic-safe narrow core + soft optical halation veil.
         float r = max(length((in.uv - post.sun.xy) * tall) - post.sun.z, 0.0);
@@ -61,10 +72,13 @@ fragment float4 finishFragment(FinishOut in [[stage_in]], constant Frame &frame 
         c += float3(0.58, 0.78, 0.96) * edge * crystal * post.info.z * 0.14;
         c += float3(1.0, 0.46, 0.18) * edge * (0.6 + 0.4 * crystal) * post.info.w * 0.11;
     }
-    c *= frame.options.z * eye.x;
-    float2 q = in.uv - 0.5; c *= 1 - 0.32 * dot(q, q); c = max(mix(float3(dot(c, float3(0.2126, 0.7152, 0.0722))), c, 1.14), 0.0);
+    c *= frame.options.z * eye.x * max(post.cinema.x, 0.2);
+    float2 q = in.uv - 0.5; c *= 1 - post.cinema.z * dot(q, q); c = max(mix(float3(dot(c, float3(0.2126, 0.7152, 0.0722))), c, 1.14), 0.0);
     c = filmic(c); c = select(1.055 * pow(c, 1 / 2.4) - 0.055, c * 12.92, c < 0.0031308);
     // Alpha lets portraits sit on any background: solid where a body is, and as strong as the light elsewhere.
+    if (post.cinema.w > 0.001 && (in.uv.y < post.cinema.w || in.uv.y > 1.0 - post.cinema.w)) {
+        return float4(0.0, 0.0, 0.0, 1.0);
+    }
     float a = saturate(max(seen.a, max3(c.r, c.g, c.b)));
     return float4(c + (hash12(in.position.xy) - 0.5) / 255.0 * a, a);
 }

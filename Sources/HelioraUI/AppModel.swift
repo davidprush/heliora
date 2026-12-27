@@ -186,6 +186,16 @@ public final class AppModel: ObservableObject {
     @Published public var spectralReading: SpectralReading?
     @Published public var liveAerobrakeResult: AerobrakeResult?
     @Published public var showsSpectralDrawer: Bool = false
+    @Published public var showsStationBuilder: Bool = false
+    @Published public var showsEVAPanel: Bool = false
+    @Published public var showsRendezvousPanel: Bool = false
+    @Published public var rendezvousSolution: RendezvousSolution?
+    @Published public var showsSurfaceOutpostPanel: Bool = false
+    @Published public var terrainPathSolution: TerrainPathSolution?
+    @Published public var adaptiveObjectives: [SurfaceMissionObjective] = []
+    @Published public var showsAutopilotTourHUD: Bool = false
+    @Published public var showsCinemaPanel: Bool = false
+    @Published public var showsTelemetryLab: Bool = false
     /// MLX Multi-Hop interplanetary mission planner state.
     @Published public var multiHopPreset: MultiHopPreset = .grandOuterTour
     @Published public var multiHopPreference: MultiHopPreference = .balanced

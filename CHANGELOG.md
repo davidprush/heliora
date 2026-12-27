@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.12.0 Orbital Frontier, Surface Outposts & Apple Silicon Showcase (build 15)
+
+Interactive modular orbital station construction, Zero-G 6-DOF EVA suit & safety tether physics, MLX GPU orbital rendezvous solver, low-gravity modular surface outposts across Luna, Mars, Titan, and Europa with MLX terrain-aware rover pathfinding and Adaptive Mission Director, scripted 4K-ready Autopilot Showcase Tour, deterministic Photo/Cinema Mode with Metal post-process controls, and a Live Metal GPU & MLX Compute Telemetry Lab. Earlier flight recordings continue to replay bit-identically.
+
+### Added
+
+- **Orbital Station Construction & Modular Docking:** Interactive `OrbitalStationBuilder` with Structural Truss, Pressurized Habitat Ring, Solar/Radiator Array, and Modular Docking Bay units, live mass/power/thermal/crew budgets, docking bay cycling, soft/hard capture states, and dynamically cached Metal PBR station meshes.
+- **Zero-G EVA Suit Mode & 6-DOF Tether Physics:** Dedicated `EVASimulator` and `EVA` camera mode (Chase & Helmet Visor) with 6-DOF cold-gas thruster dynamics, Tsiolkovsky propellant/Δv tracking, elastic-damped station tether constraint, magnetic boots lock, sculpted 3D EMU spacesuit, backpack RCS puffs, and illuminated tether polyline.
+- **MLX GPU Orbital Rendezvous Solver:** Batched Clohessy-Wiltshire + Hohmann two-burn orbital rendezvous solver (`MLXRendezvousSolver` via `MLXArray` with deterministic Swift CPU parity), 3D glowing approach arc with Burn 1 & Burn 2 markers, and blurred-glass guidance HUD.
+- **Low-Gravity Surface Outposts & Europa Ice Frontier:** Expanded `RoverWorld` to four worlds (Luna, Mars, Titan, and **Europa — Conamara Chaos** with backlit cryovolcanic water-ice plumes), world-tuned low-gravity rover dynamics, modular Surface Habitat / Solar or RTG Power Array / High-Gain Comms Relay placement, `MLXTerrainPathfinder` GPU slope/roughness/hazard grid solver with glowing Metal safe-route ribbon, and `SurfaceMissionDirector`.
+- **Autopilot Showcase Tour, Photo/Cinema Mode & Live Telemetry Lab:** Five-chapter scripted Autopilot Showcase Tour, deterministic Photo/Cinema Mode (2.39:1 letterbox, clean HUD toggle, 5 camera presets, real Metal exposure/DOF/vignette uniforms in `Finish.metal`), and a Live Metal GPU & MLX Compute Telemetry Lab reporting real device name, frame pacing, draw/instance/particle counts, MLX kernel solve timings, and resident memory footprint.
+
 ## 1.11.0 Deep Space Mastery & Apple Silicon Showcase (build 13)
 
 Active dual-tail comet encounter, instanced asteroid belt survey clusters, next-gen Docking & Flyby camera suite with 3D Navball orbital/burn telemetry, MLX GPU 64-band live spectral scanner and aerobraking corridor HUD, multi-body articulated surface rover outposts across Luna, Mars, and Titan, procedural rover & scanner audio, and expanded Showcase Director presets. Earlier flight recordings (1.3.0 through 1.10.0) continue to replay bit-identically.

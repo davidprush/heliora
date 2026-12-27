@@ -374,7 +374,7 @@ struct StructureUniforms {
     var sun = SIMD4<Float>.zero, planetLight = SIMD4<Float>.zero, planetColor = SIMD4<Float>.zero, info = SIMD4<Float>.zero
 }
 struct StructureDraw {
-    enum Mesh: Hashable { case station(StationID), probe, rover, beacon, freighter }
+    enum Mesh: Hashable { case station(StationID), modularStation(Int), evaSuit, outpostHab, outpostSolar, outpostRTG, outpostComms, probe, rover, beacon, freighter }
     var mesh: Mesh
     var uniforms: StructureUniforms
 }

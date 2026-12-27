@@ -46,7 +46,7 @@ public final class Simulation {
     public var isPaused = false
     /// Thrust and RCS acceleration applied in the last step, in km/s².
     public internal(set) var properAcceleration = 0.0
-    public internal(set) var rcsActivity = Vec3.zero
+    public var rcsActivity = Vec3.zero
     public internal(set) var rotationActivity = Vec3.zero
 
     /// Everything that happened since the last drain. Extensions and audio both read it.
@@ -89,6 +89,21 @@ public final class Simulation {
     public var autopilot = AutopilotExecution()
     /// Optional forced solar storm intensity (0...1) for solar-CME events and showcase views.
     public var forcedSolarStorm: Double = 0
+    /// Interactive modular orbital station assembly (1.12.0 Phase A).
+    public var stationAssembly = OrbitalStationAssembly(station: .meridianDock)
+    /// Zero-G EVA suit state and live 6-DOF input (1.12.0 Phase A).
+    public var eva = EVASuitState()
+    public var evaInput = EVAInput()
+    /// Active MLX/CPU orbital rendezvous trajectory solution (1.12.0 Phase A).
+    public var rendezvousSolution: RendezvousSolution?
+    /// Modular surface outpost state on Luna, Mars, Titan, or Europa (1.12.0 Phase B).
+    public var surfaceOutpost = SurfaceOutpostState(world: .mars)
+    /// Active MLX/CPU terrain-aware rover pathfinding solution (1.12.0 Phase B).
+    public var terrainPathSolution: TerrainPathSolution?
+    /// Deterministic Photo / Cinema Mode post-process settings (1.12.0 Phase C).
+    public var cinemaMode = CinemaModeState()
+    /// Scripted 4K-ready Autopilot Showcase Tour state (1.12.0 Phase C).
+    public var autopilotTour = AutopilotShowcaseTourState()
 
     private var nodeRemaining: Vec3?
     private var warnedHot = false
@@ -640,6 +655,7 @@ public final class Simulation {
         }
         stepProbes(since: start)
         stepSystems(since: start)
+        if eva.isActive { EVAPhysics.step(&eva, input: evaInput, dt: min(dt, 0.25)) }
         updateReadings()
         extensions.step(seconds: dt, simulation: self) { self.apply($0) }
     }

@@ -44,6 +44,17 @@ public final class Renderer {
     private let arenas: [MTLBuffer]
     private var arenaIndex = 0, arenaOffset = 0
     private let inFlight = DispatchSemaphore(value: 5)
+    public struct LiveRenderMetrics: Sendable {
+        public var gpuName: String
+        public var drawCalls: Int
+        public var instanceCount: Int
+        public var particleCount: Int
+        public var frameTimeMs: Double
+        public init(gpuName: String = "Apple Silicon GPU", drawCalls: Int = 0, instanceCount: Int = 0, particleCount: Int = 0, frameTimeMs: Double = 0) {
+            self.gpuName = gpuName; self.drawCalls = drawCalls; self.instanceCount = instanceCount; self.particleCount = particleCount; self.frameTimeMs = frameTimeMs
+        }
+    }
+    public private(set) var lastMetrics = LiveRenderMetrics()
     private static let hdr = MTLPixelFormat.rgba16Float, depthFormat = MTLPixelFormat.depth32Float
     static let bloomLevels = 6
 
@@ -292,15 +303,29 @@ public final class Renderer {
         guard let b = device.makeBuffer(bytes: mesh, length: mesh.count * MemoryLayout<HullVertex>.stride) else { throw RendererError.render("no buffer memory") }
         return (b, mesh.count)
     }
-    private func mesh(_ m: StructureDraw.Mesh) throws -> (MTLBuffer, Int) {
+    private func mesh(_ m: StructureDraw.Mesh, dynamicMeshes: [Int: [HullVertex]] = [:]) throws -> (MTLBuffer, Int) {
         if let b = meshes[m] { return b }
         let b: (MTLBuffer, Int)
-        switch m { case .station(let id): b = try buffer(StationMesh.build(id)); case .probe: b = try buffer(StationMesh.probe()); case .rover: b = try buffer(StationMesh.rover()); case .beacon: b = try buffer(StationMesh.beacon()); case .freighter: b = try buffer(StationMesh.freighter()) }
+        switch m {
+        case .station(let id): b = try buffer(StationMesh.build(id))
+        case .modularStation(let sig):
+            let verts = dynamicMeshes[sig] ?? StationMesh.build(.meridianDock)
+            b = try buffer(verts)
+        case .evaSuit: b = try buffer(StationMesh.evaAstronaut())
+        case .outpostHab: b = try buffer(StationMesh.outpostHabitat())
+        case .outpostSolar: b = try buffer(StationMesh.outpostSolarArray())
+        case .outpostRTG: b = try buffer(StationMesh.outpostRTGArray())
+        case .outpostComms: b = try buffer(StationMesh.outpostCommsRelay())
+        case .probe: b = try buffer(StationMesh.probe())
+        case .rover: b = try buffer(StationMesh.rover())
+        case .beacon: b = try buffer(StationMesh.beacon())
+        case .freighter: b = try buffer(StationMesh.freighter())
+        }
         meshes[m] = b
         return b
     }
     /// Shadows that the nearest station throws on itself.
-    private func drawStructureShadow(_ s: StructureDraw, commands: MTLCommandBuffer) throws {
+    private func drawStructureShadow(_ s: StructureDraw, dynamicMeshes: [Int: [HullVertex]], commands: MTLCommandBuffer) throws {
         if structureShadow == nil {
             let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Renderer.depthFormat, width: 2048, height: 2048, mipmapped: false)
             t.usage = [.renderTarget, .shaderRead]; t.storageMode = .private
@@ -309,7 +334,7 @@ public final class Renderer {
             d.vertexFunction = library.makeFunction(name: "structureShadowVertex"); d.depthAttachmentPixelFormat = Renderer.depthFormat
             structureShadowPipeline = try device.makeRenderPipelineState(descriptor: d)
         }
-        let d = MTLRenderPassDescriptor(), m = try mesh(s.mesh)
+        let d = MTLRenderPassDescriptor(), m = try mesh(s.mesh, dynamicMeshes: dynamicMeshes)
         var u = s.uniforms
         d.depthAttachment.texture = structureShadow; d.depthAttachment.clearDepth = 1; d.depthAttachment.loadAction = .clear; d.depthAttachment.storeAction = .store
         guard let e = PassClock.render(passClock, .shadows, d, commands), let p = structureShadowPipeline else { throw RendererError.render("no encoder") }
@@ -379,7 +404,7 @@ public final class Renderer {
             e.endEncoding()
         }
 
-        if let s = scene.structures.first(where: { $0.uniforms.info.z > 0.5 }) { try drawStructureShadow(s, commands: commands) }
+        if let s = scene.structures.first(where: { $0.uniforms.info.z > 0.5 }) { try drawStructureShadow(s, dynamicMeshes: scene.dynamicMeshes, commands: commands) }
         if scene.showsNoseRing, noseRing == nil { noseRing = try buffer(StationMesh.noseRing()) }
 
         let d = MTLRenderPassDescriptor(), c = d.colorAttachments[0]!
@@ -503,7 +528,7 @@ public final class Renderer {
             e.setRenderPipelineState(try pipeline("structureVertex", "structureFragment", samples: samples, blend: false)); e.setDepthStencilState(writeDepth)
             e.setFragmentTexture(structureShadow ?? shadowMap, index: 4)
             for s in scene.structures {
-                let m = try mesh(s.mesh)
+                let m = try mesh(s.mesh, dynamicMeshes: scene.dynamicMeshes)
                 var u = s.uniforms
                 e.setVertexBuffer(m.0, offset: 0, index: 1)
                 e.setVertexBytes(&u, length: MemoryLayout<StructureUniforms>.stride, index: 2); e.setFragmentBytes(&u, length: MemoryLayout<StructureUniforms>.stride, index: 2)
@@ -575,6 +600,24 @@ public final class Renderer {
             e.setVertexBytes(&last, length: MemoryLayout<PostUniforms>.stride, index: 1); e.setVertexTexture(t.resolved, index: 0)
             e.setFragmentBytes(&last, length: MemoryLayout<PostUniforms>.stride, index: 2)
         }
+        var instanceCount = scene.spheres.count + scene.airs.count + scene.rings.count + scene.suns.count
+        instanceCount += scene.sprites.count + scene.segments.count + scene.rocks.count
+        instanceCount += scene.plumes.count + scene.comets.count + scene.auroras.count + scene.structures.count
+        let particleCount = scene.grains.count * 256 + scene.sprites.count + scene.rocks.count
+        var drawCalls = 12 + scene.structures.count
+        if scene.showsSky { drawCalls += 2 }
+        if scene.showsShip { drawCalls += 1 }
+        if !scene.spheres.isEmpty { drawCalls += 1 }
+        if !scene.rings.isEmpty { drawCalls += 1 }
+        if !scene.sprites.isEmpty { drawCalls += 1 }
+        if !scene.segments.isEmpty { drawCalls += 1 }
+        if !scene.comets.isEmpty { drawCalls += 1 }
+        if !scene.plumes.isEmpty { drawCalls += 1 }
+        if !scene.auroras.isEmpty { drawCalls += 1 }
+        if scene.terrain != nil { drawCalls += 2 }
+        let gpuMs = passClock?.times.frame ?? 0
+        let wallMs = (Double(DispatchTime.now().uptimeNanoseconds) / 1e9 - now) * 1000.0
+        lastMetrics = LiveRenderMetrics(gpuName: device.name, drawCalls: drawCalls, instanceCount: instanceCount, particleCount: particleCount, frameTimeMs: gpuMs > 0.05 ? gpuMs : max(wallMs, 0.1))
     }
 
     // MARK: Pictures and timing

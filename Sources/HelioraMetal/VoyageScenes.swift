@@ -124,7 +124,15 @@ extension SceneBuilder {
             let isNear = p.length < 90
             if isNear {
                 let light = Eclipse.sunlight(at: at, in: eph)
-                scene.structures.append(SceneBuilder.structure(.station(st.id), at: p, attitude: st.attitude(at: sim.time), sun: (-at).normalizedOrZero, share: light.view.share, planet: -local.position, radius: Catalog.body(st.body).radius, tint: BodyAppearance.of(st.body).tint, turn: clock * st.spinRate, clock: clock, shadow: p.length < 4))
+                let meshKind: StructureDraw.Mesh
+                if st.id == sim.stationAssembly.station {
+                    let sig = sim.stationAssembly.meshSignature
+                    scene.dynamicMeshes[sig] = StationMesh.buildModular(sim.stationAssembly)
+                    meshKind = .modularStation(sig)
+                } else {
+                    meshKind = .station(st.id)
+                }
+                scene.structures.append(SceneBuilder.structure(meshKind, at: p, attitude: st.attitude(at: sim.time), sun: (-at).normalizedOrZero, share: light.view.share, planet: -local.position, radius: Catalog.body(st.body).radius, tint: BodyAppearance.of(st.body).tint, turn: clock * st.spinRate, clock: clock, shadow: p.length < 4))
             }
             guard chosen || home == st.body else { continue }
             if isMap || (chosen && home == st.body && !sim.isDocked && range > 40) {

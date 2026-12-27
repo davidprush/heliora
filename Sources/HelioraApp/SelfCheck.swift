@@ -6,7 +6,13 @@ import HelioraUI
 /// Opens the live window for a few seconds a page and reports what it drew. No sound, no saved files, CPU solver only.
 enum SelfCheck {
     private static var silentJSON = false
-    private static func log(_ line: String) { if !silentJSON { print(line) } }
+    static func log(_ line: String) {
+        if silentJSON {
+            if let data = (line + "\n").data(using: .utf8) { FileHandle.standardError.write(data) }
+        } else {
+            print(line)
+        }
+    }
 
     static func run(json: Bool = false) throws {
         silentJSON = json
@@ -40,30 +46,13 @@ enum SelfCheck {
         try immersion(model, window)
         try livingSolar(model, window)
         try deepSpaceMastery(model, window)
+        try orbitalFrontier112(model, window)
         model.shutDown()
         window.close()
         let elapsed = Date().timeIntervalSince(startedAt)
         if json {
-            let payload: [String: Any] = [
-                "status": "passed",
-                "version": "1.11.0",
-                "build": 13,
-                "tabs": AppTab.allCases.map(\.title),
-                "subsystems": [
-                    "cometC2549Heliora": true,
-                    "beltSurveyWaypoints": BeltSurveyWaypoint.all.count,
-                    "cameraPresets": CameraPreset.allCases.count,
-                    "spectralScanner": true,
-                    "aerobrakeCorridor": true,
-                    "multiBodyRoverWorlds": RoverWorld.allCases.map(\.rawValue),
-                    "proceduralAudioSilentHeadless": true,
-                    "showcasePresets": ShowcasePreset.allCases.count,
-                    "staging200Parked": true
-                ],
-                "elapsedSeconds": (elapsed * 100).rounded() / 100
-            ]
-            let data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
-            if let text = String(data: data, encoding: .utf8) { print(text) }
+            let text = try SelfCheckJSONReport.encodeJSON(tabs: AppTab.allCases.map(\.title), elapsedSeconds: elapsed)
+            print(text)
         } else {
             log("Self check passed")
         }
@@ -362,5 +351,29 @@ enum SelfCheck {
         guard !model.simulation.systems.rules.hasSystems else { throw RendererError.render("Staging200 must stay parked") }
         model.takeoverFromShowcase()
         log("Deep Space Mastery 1.11.0 checks passed")
+    }
+
+    /// Verifies Heliora 1.12.0 subsystems: modular station builder, Zero-G EVA, MLX rendezvous, 4-world surface outposts (incl. Europa), MLX terrain pathfinder, Autopilot Showcase Tour, Photo/Cinema Mode, Telemetry Lab, and Staging200 parked.
+    private static func orbitalFrontier112(_ model: AppModel, _ window: NSWindow) throws {
+        model.stageModularStationShowcase()
+        guard model.simulation.stationAssembly.modules.count >= 5 else { throw RendererError.render("modular station baseline failed") }
+        model.deployEVA(at: .meridianDock)
+        guard model.simulation.eva.isActive, model.flightCamera.preset == .eva else { throw RendererError.render("Zero-G EVA activation failed") }
+        model.stowEVA()
+        model.solveOrbitalRendezvous(station: .meridianDock)
+        guard let rdv = model.rendezvousSolution, rdv.waypoints.count >= 8 else { throw RendererError.render("MLX rendezvous solver failed") }
+        model.stageSurfaceOutpostShowcase(.europa)
+        guard model.simulation.surfaceOutpost.world == .europa, model.simulation.surfaceOutpost.modules.count >= 3 else { throw RendererError.render("Europa surface outpost failed") }
+        guard let tp = model.terrainPathSolution, tp.waypoints.count >= 2 else { throw RendererError.render("MLX terrain pathfinder failed") }
+        model.startAutopilotTour(at: .cometFlyby)
+        guard model.simulation.autopilotTour.isActive else { throw RendererError.render("Autopilot Showcase Tour failed") }
+        model.stopAutopilotTour()
+        model.enterCinemaMode(preset: .heroWide, cleanHUD: false, letterbox: true)
+        guard model.simulation.cinemaMode.isActive else { throw RendererError.render("Photo/Cinema Mode failed") }
+        let snap = model.captureTelemetryLabSnapshot()
+        guard snap.residentMemoryMB > 1.0, snap.drawCalls > 0 else { throw RendererError.render("Telemetry Lab metrics invalid") }
+        model.exitCinemaMode()
+        guard !model.simulation.systems.rules.hasSystems else { throw RendererError.render("Staging200 must stay parked") }
+        log("Orbital Frontier 1.12.0 checks passed")
     }
 }

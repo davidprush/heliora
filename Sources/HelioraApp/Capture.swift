@@ -42,7 +42,7 @@ struct Capture {
         try perturbationPages()
         try observatoryPages()
         try cinemaPages()
-        try immersionPages(); try showpiecePages(); try livingSolarPages(); try deepSpaceMasteryPages()
+        try immersionPages(); try showpiecePages(); try livingSolarPages(); try deepSpaceMasteryPages(); try orbitalFrontierPhaseAPages(); try surfaceOutpostPhaseBPages(); try orbitalFrontierFinalPages()
         guard extras else { return }
         try page("07-solar-atlas") { m in m.tab = .atlas; m.selected = .saturn }
         try page("08-ship-engineering") { m in m.tab = .engineering; Capture.stageFlight(m) }
@@ -589,6 +589,79 @@ struct Capture {
         try both("07-luna-rover") { m in
             m.deployRoverOutpost(.luna)
             m.activeShowcasePreset = nil
+        }
+    }
+
+    private func orbitalFrontierPhaseAPages() throws {
+        func both(_ name: String, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] where wanted("v112-\(name)-\(dark ? "dark" : "light")") {
+                try page("v112-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    set(m)
+                    m.sync()
+                }
+            }
+        }
+        try both("01-station-assembly") { m in
+            m.stageModularStationShowcase()
+        }
+        try both("02-zero-g-eva") { m in
+            m.deployEVA(at: .meridianDock)
+            m.simulation.eva.rcsBurst = SIMD3(0.75, 0.30, 0.25)
+        }
+        try both("03-mlx-rendezvous") { m in
+            m.stageRendezvousShowcase()
+        }
+    }
+
+    private func surfaceOutpostPhaseBPages() throws {
+        func both(_ name: String, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] where wanted("v112-\(name)-\(dark ? "dark" : "light")") {
+                try page("v112-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    set(m)
+                    m.sync()
+                }
+            }
+        }
+        try both("04-europa-outpost") { m in
+            m.stageSurfaceOutpostShowcase(.europa)
+        }
+        try both("05-mars-outpost") { m in
+            m.stageSurfaceOutpostShowcase(.mars)
+        }
+        try both("06-titan-outpost") { m in
+            m.stageSurfaceOutpostShowcase(.titan)
+        }
+    }
+
+    private func orbitalFrontierFinalPages() throws {
+        func both(_ name: String, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] where wanted("v112-final-\(name)-\(dark ? "dark" : "light")") {
+                try page("v112-final-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    set(m)
+                    m.sync()
+                }
+            }
+        }
+        try both("01-showcase-tour-comet") { m in
+            m.startAutopilotTour(at: .cometFlyby)
+        }
+        try both("02-cinema-mode-saturn") { m in
+            m.stageCinemaSaturnShowcase()
+        }
+        try both("02b-cinema-mode-saturn") { m in
+            m.stageCinemaSaturnShowcase()
+        }
+        try both("03-telemetry-lab-station") { m in
+            m.stageTelemetryLabShowcase()
+        }
+        try both("04-europa-outpost-rover") { m in
+            m.stageSurfaceOutpostShowcase(.europa)
+        }
+        try both("05-zero-g-eva-rendezvous") { m in
+            m.stageEVARendezvousShowcase()
         }
     }
 }

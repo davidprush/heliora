@@ -3,10 +3,10 @@ import HelioraCore
 import simd
 
 public enum CameraPreset: String, CaseIterable, Codable, Sendable, Identifiable {
-    case chase, orbit, cockpit, docking, surface, flyby, planet, target, map
+    case chase, orbit, cockpit, docking, eva, surface, flyby, planet, target, map
     public var id: String { rawValue }
     public var title: String {
-        switch self { case .chase: "Chase"; case .orbit: "Orbit"; case .cockpit: "Cockpit"; case .docking: "Docking"; case .surface: "Rover"; case .flyby: "Flyby"; case .planet: "Planet"; case .target: "Target"; case .map: "Map" }
+        switch self { case .chase: "Chase"; case .orbit: "Orbit"; case .cockpit: "Cockpit"; case .docking: "Docking"; case .eva: "EVA"; case .surface: "Rover"; case .flyby: "Flyby"; case .planet: "Planet"; case .target: "Target"; case .map: "Map" }
     }
 }
 
@@ -28,6 +28,7 @@ public struct CameraRig: Hashable, Sendable {
         case .orbit: CameraRig(preset: .orbit, yaw: 0.9, pitch: 0.35, distance: 140)
         case .cockpit: CameraRig(preset: .cockpit, pitch: 0.15, distance: 0, fieldOfView: 62)
         case .docking: CameraRig(preset: .docking, yaw: 0, pitch: 0, distance: 18, fieldOfView: 44)
+        case .eva: CameraRig(preset: .eva, yaw: 0.4, pitch: 0.15, distance: 8.5, fieldOfView: 52)
         case .flyby: CameraRig(preset: .flyby, yaw: 0.52, pitch: 0.16, distance: 148, fieldOfView: 52)
         case .planet: CameraRig(preset: .planet, yaw: 0.42, pitch: 0.30, distance: 120)
         case .target: CameraRig(preset: .target, yaw: 0.35, pitch: 0.22, distance: 110)

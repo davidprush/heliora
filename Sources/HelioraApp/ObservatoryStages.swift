@@ -76,9 +76,9 @@ enum ObservatoryStages {
     static func check(_ m: AppModel, draw: (String) throws -> Void) throws {
         func fail(_ why: String) -> RendererError { .render(why) }
         guard let stars = SkyData.stars, stars.stars.count > 9_000, SkyData.constellations.count == 88 else { throw fail("the star catalogue did not load") }
-        print("Star catalogue: \(stars.stars.count) stars, \(SkyData.constellations.count) constellations, \(DeepSkyObject.all.count) deep-sky objects")
+        SelfCheck.log("Star catalogue: \(stars.stars.count) stars, \(SkyData.constellations.count) constellations, \(DeepSkyObject.all.count) deep-sky objects")
         for e in try errors(try Renderer()) {
-            print(String(format: "%@: catalogue %.4f°, drawn %.4f° from J2000", e.id, e.catalogue, e.drawn))
+            SelfCheck.log(String(format: "%@: catalogue %.4f°, drawn %.4f° from J2000", e.id, e.catalogue, e.drawn))
             guard e.catalogue <= 0.05, e.drawn <= 0.05 else { throw fail("\(e.id) is out of place") }
         }
         m.returnToFlight(); m.tab = .flight
@@ -100,7 +100,7 @@ enum ObservatoryStages {
         let bare = around(.none)
         for (name, only, hasLines) in [("Constellations", SkyOverlays(constellations: true), true), ("Equatorial grid", SkyOverlays(equatorial: true), true), ("Ecliptic grid", SkyOverlays(ecliptic: true), true), ("Names", SkyOverlays(names: true), false)] {
             let s = around(only)
-            print("\(name), all the way round: \(s.lines - bare.lines) more lines, \(s.names - bare.names) more names")
+            SelfCheck.log("\(name), all the way round: \(s.lines - bare.lines) more lines, \(s.names - bare.names) more names")
             guard s.names > bare.names, hasLines == (s.lines > bare.lines), m.settings.sky == only else { throw fail("\(name) did not appear") }
             try draw(name)
         }
@@ -108,7 +108,7 @@ enum ObservatoryStages {
         for id in ["M31", "M42", "M45", "LMC", "NGC 5139", "M1"] {
             m.turnTelescope(to: id)
             guard let v = m.deepSkyView, v.object.id == id, v.isDrawn else { throw fail("the telescope did not show \(id)") }
-            print("Telescope, \(v.object.name): RA \(SkyFrame.text(ra: v.object.ra)), Dec \(SkyFrame.text(dec: v.object.dec)), \(v.object.constellation), magnitude \(v.object.magnitude), \(v.object.sizeText), \(v.object.distanceText)")
+            SelfCheck.log("Telescope, \(v.object.name): RA \(SkyFrame.text(ra: v.object.ra)), Dec \(SkyFrame.text(dec: v.object.dec)), \(v.object.constellation), magnitude \(v.object.magnitude), \(v.object.sizeText), \(v.object.distanceText)")
             try draw("Telescope, \(id)")
         }
         m.turnTelescope(to: nil)
@@ -120,6 +120,6 @@ enum ObservatoryStages {
         }
         guard m.simulation.saved == flown else { throw fail("the flight changed in the observatory") }
         m.sky = chosen
-        print("Flight unchanged after the observatory")
+        SelfCheck.log("Flight unchanged after the observatory")
     }
 }

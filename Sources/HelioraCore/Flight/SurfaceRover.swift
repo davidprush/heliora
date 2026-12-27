@@ -96,8 +96,10 @@ extension Simulation {
         guard surface.isLanded, rover.isDeployed, dt > 0 else { return }
         let clampedThrottle = throttle.clamped(-1, 1)
         let clampedSteer = steer.clamped(-1, 1)
-        let maxSpeed = 14.0 // m/s (~50 km/h)
-        let accel = 6.5
+        let world = RoverWorld.allCases.first { $0.body == ship.reference }
+        let traction = world?.tractionFactor ?? 0.85
+        let maxSpeed = 14.0 * (0.72 + 0.28 * traction)
+        let accel = 6.5 * traction
         let targetSpeed = clampedThrottle * maxSpeed
         let dv = (targetSpeed - rover.speed).clamped(-accel * dt, accel * dt)
         rover.speed += dv
@@ -162,21 +164,22 @@ extension Simulation {
 }
 
 
-/// Three curated surface worlds with distinct gravity, terrain, atmosphere, and rover science outposts.
+/// Four curated surface worlds with distinct gravity, terrain, atmosphere, and rover science outposts.
 public enum RoverWorld: String, CaseIterable, Codable, Sendable, Identifiable {
-    case luna, mars, titan
+    case luna, mars, titan, europa
     public var id: String { rawValue }
     public var body: BodyID {
-        switch self { case .luna: .moon; case .mars: .mars; case .titan: .titan }
+        switch self { case .luna: .moon; case .mars: .mars; case .titan: .titan; case .europa: .europa }
     }
     public var title: String {
-        switch self { case .luna: "Luna"; case .mars: "Mars"; case .titan: "Titan" }
+        switch self { case .luna: "Luna"; case .mars: "Mars"; case .titan: "Titan"; case .europa: "Europa" }
     }
     public var outpostName: String {
         switch self {
         case .luna: "Mare Tranquillitatis"
         case .mars: "Jezero Ridge"
         case .titan: "Kraken Mare Shore"
+        case .europa: "Conamara Chaos"
         }
     }
     public var coordinates: (latitude: Double, longitude: Double) {
@@ -184,6 +187,7 @@ public enum RoverWorld: String, CaseIterable, Codable, Sendable, Identifiable {
         case .luna: (0.68, 23.47)
         case .mars: (18.38, 77.58)
         case .titan: (68.0, -50.0)
+        case .europa: (9.70, 87.30)
         }
     }
     public var geologyNote: String {
@@ -191,7 +195,20 @@ public enum RoverWorld: String, CaseIterable, Codable, Sendable, Identifiable {
         case .luna: "High-Ti mare basalt regolith beneath Earthrise."
         case .mars: "Layered Jezero delta mudstone & hematite ridge."
         case .titan: "Cryo-water bedrock & reflective CH₄–C₂H₆ hydrocarbon shore."
+        case .europa: "Fractured water-ice ridges, rust lineae & active cryo-vents beneath Jupiter."
         }
+    }
+    public var gravityMPS2: Double {
+        switch self { case .luna: 1.62; case .mars: 3.72; case .titan: 1.35; case .europa: 1.31 }
+    }
+    public var maxSafeSlopeDeg: Double {
+        switch self { case .luna: 24.0; case .mars: 28.0; case .titan: 20.0; case .europa: 18.0 }
+    }
+    public var tractionFactor: Double {
+        switch self { case .luna: 0.78; case .mars: 0.88; case .titan: 0.72; case .europa: 0.62 }
+    }
+    public var prefersRTG: Bool {
+        self == .titan || self == .europa
     }
 }
 
@@ -232,6 +249,7 @@ extension Simulation {
         case .moon: strata = "Ilmenite-rich mare basalt + agglutinate glass (FeO 19%)"
         case .mars: strata = "Hydrated smectite clay & ferric oxide delta sediment"
         case .titan: strata = "Tholin-coated water-ice clathrate saturated with liquid CH₄"
+        case .europa: strata = "Fractured water-ice crust with hydrated MgSO₄ salts & brine veins"
         default: strata = "Compacted surface regolith & volatile frost grains"
         }
         let depth = 42.0 + Double(rover.coreSamples.count % 4) * 14.0
