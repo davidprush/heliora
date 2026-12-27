@@ -2,10 +2,12 @@
 
 A native Solar System flight simulator for Apple Silicon Macs, set in the year 2549 and written in Swift, SwiftUI and Metal.
 
-![A Sun-synchronous orbit turning with the Earth's bulge](docs/screenshots/v150/v150-02-sun-synchronous-pole-dark.png)
+![The Great Rift in the Milky Way, from the ship](docs/screenshots/v160/v160-03-heart-of-the-milky-way-dark.png)
 
 - **Take the tour.** One click starts an eleven-minute guided flight from Sol to Pluto, with captions and live figures.
-- **Open a scene.** Ten presets show an eclipse, Saturn's ring shadow, a Mars transfer window, a Sun-synchronous orbit, a solar sail and more.
+- **Look up.** 15,341 real stars at their places, brightness and colour, the Milky Way with its dark rift, and all 88 constellations.
+- **Turn the telescope to deep space.** 43 galaxies, nebulae and star clusters, from Andromeda to the Orion Nebula, each with its position, size, brightness and distance.
+- **Open a scene.** Thirteen presets show an eclipse, Saturn's ring shadow, a Mars transfer window, a solar sail, Andromeda by telescope and more.
 - **See the science.** Overlays draw orbits, shadow cones, Lagrange points, scale and small forces over the view, in light or dark.
 - **Fly ISV Meridian.** Six degrees of freedom, real gravity, a fusion torch with a 1,497 km/s budget, and radiators that glow as they load up.
 - **Land.** Stand on the Moon, Mars, Earth or any world with solid ground. Heights for those three come from NASA and NOAA surveys, and 74 landmarks are a click away.
@@ -29,6 +31,16 @@ A native Solar System flight simulator for Apple Silicon Macs, set in the year 2
 - **Sound made live.** Hear the torch through the hull, or switch to realistic vacuum.
 - **Keyboard, mouse or controller.** Xbox, PlayStation and MFi controllers connect while you fly.
 - **Private.** No accounts, no network access and no analytics.
+
+| Orion with its constellations | Andromeda by telescope |
+| --- | --- |
+| ![Orion with constellation figures](docs/screenshots/v160/v160-02-orion-constellations-dark.png) | ![The Andromeda Galaxy](docs/screenshots/v160/v160-04-andromeda-m31-dark.png) |
+| **The Orion Nebula** | **The ecliptic from Earth orbit** |
+| ![The Orion Nebula](docs/screenshots/v160/v160-05-orion-nebula-m42-dark.png) | ![Ecliptic and constellations over the Earth](docs/screenshots/v160/v160-10-ecliptic-summer-dark.png) |
+| **A galaxy on the Flight Deck telescope** | **Equatorial grid, light mode** |
+| ![The telescope on Andromeda](docs/screenshots/v160/v160-13-flight-deck-telescope-m31-dark.png) | ![Equatorial grid over Orion](docs/screenshots/v160/v160-12-equatorial-grid-light.png) |
+
+From 1.5.0:
 
 | Molniya orbit | Solar sail and its twin |
 | --- | --- |
@@ -82,7 +94,7 @@ From Sim Phase 1:
 | **Catalog** | **Events** |
 | ![Catalog with live distances](docs/screenshots/sim1-08-solar-atlas-catalog.png) | ![Predicted events in light mode](docs/screenshots/sim1-11-solar-atlas-events-light.png) |
 
-Every picture is in [docs/screenshots](docs/screenshots). Those in [v150](docs/screenshots/v150) show this version.
+Every picture is in [docs/screenshots](docs/screenshots). Those in [v160](docs/screenshots/v160) show this version.
 
 ## Install
 
@@ -109,7 +121,7 @@ Requires macOS 15 or later on Apple Silicon.
 | Pause | `P` | Menu |
 | Start or stop the showcase | `⇧⌘S` | |
 | Tour: pause, step, leave | `P`, `←` `→`, `Esc` | |
-| Presets | `⌥⌘1` to `⌥⌘9`, `⌥⌘0` | |
+| Presets | `⌥⌘1` to `⌥⌘9`, `⌥⌘0`; all are in the Explore menu | |
 
 New to it? Press `Tab` until the target is the one you want, then `T`. The autopilot does the rest.
 
@@ -124,6 +136,8 @@ To shape a burn, choose **Burn Handles**, or **Map** among the Flight Deck camer
 To dock, open the **Docking** page on the Flight Deck, pick a station, press **Start beside the port**, then **Dock on autopilot**. By hand, come in under 0.40 m/s, within 35 cm of the axis and 4° of straight.
 
 The **Science** page on the Flight Deck turns each overlay on or off. Turn on **Forces** there for the **J2 bulge** and **Sunlight** switches. Two sliders set how much area sunlight meets for each kilogram, and how well the surface reflects. Ship and probes have their own values, and Heliora remembers them.
+
+For the sky, use the four switches under **Sky** on the same page: **Figures**, **Names**, **RA / Dec** and **Ecliptic**. They also work in presets and in the Solar Orrery. To see a galaxy or nebula, open **Catalog**, choose **Deep sky** and click one. The telescope turns to it, and the ship keeps its target.
 
 To see an eclipse, open Solar Atlas, choose **Events** and press **Watch**.
 
@@ -160,11 +174,13 @@ swift test -j 4
 scripts/build_dmg.sh
 ```
 
-The script writes `dist/Heliora-1.5.0.dmg` with its checksums.
+`python3 scripts/make_sky.py` rebuilds the star file from Wikidata. The finished file is in the repository, so a build does not need it.
+
+The script writes `dist/Heliora-1.6.0.dmg` with its checksums.
 
 | Command | Result |
 | --- | --- |
-| `HelioraApp --capture-screenshots <folder>` | The numbered, `m1-`, `sim1-`, `sim2-`, `v130-`, `v140-` and `v150-` screenshots, 2560×1600. Add `--only v150-` for one set |
+| `HelioraApp --capture-screenshots <folder>` | The numbered, `m1-`, `sim1-`, `sim2-`, `v130-`, `v140-`, `v150-` and `v160-` screenshots, 2560×1600. Add `--only v160-` for one set |
 | `HelioraApp --capture-screenshots <folder> --showcase-stop 6` | One stop of the tour. `--leg`, `--share` and `--light` choose the moment and the look |
 | `HelioraApp --render-scenes <folder> --showcase-times 30,120` | The tour's view at those seconds, without panels |
 | `HelioraApp --benchmark-metal` | Frame times off screen at 2560×1600. Add `--only Showcase` for part of it |
@@ -191,8 +207,14 @@ Planets follow the Jet Propulsion Laboratory's approximate elements, which are v
 
 Some things are simplified or invented:
 
+- Stars stand at their J2000 places, and those places do not change with the date. Their own motion up to 2549 is left out: most bright stars would move by less than a tenth of a degree, and Alpha Centauri by about half a degree.
+- The star list comes from Wikidata. It holds about 98% of the stars to magnitude 7. About forty between magnitudes 4.7 and 6 are missing, most of them doubles, and some variable stars shine at their brightest.
+- The band, bulge, rift and dark clouds of the Milky Way sit at their galactic places. The finer structure is made up.
+- Deep-sky objects have their real place, size, tilt, brightness and distance. The pictures are drawn by shaders to look like each object and are not photographs. In the telescope they are brighter and more colourful than an eye would see.
+- Constellation lines are traditional figures drawn for Heliora. Astronomers have agreed on the borders and names, but not on the lines.
+- A bright world in view hides faint stars, as it does for a real eye or camera.
 - Moons follow average orbits. Where they stand on a given day in 2549 is illustrative.
-- The ship feels its main body and the pull of every other body as points of mass. The pull of flattened planets and sunlight pressure are not modelled yet.
+- The ship feels its main body, with the J2 bulge when it has one, and the pull of every other body as a point of mass.
 - Ceres, Vesta and the comets follow fixed orbits from today's elements. Real comets are nudged by planets and by their own jets, so their places and the event dates in 2549 are illustrative.
 - Heights of Earth, Mars and the Moon are measured, with a point every few kilometres. Finer ground, and all ground on other worlds, is made up to fit each world. Details are in [docs/LANDMARKS.md](docs/LANDMARKS.md).
 - Drag and entry heating follow standard engineering formulas. In Free Flight the ship is never damaged.
@@ -218,8 +240,8 @@ MLX positions the asteroid belt and the beacons on the GPU. Heliora checks it ag
 
 ## Next
 
-[The roadmap](docs/ROADMAP-2.0.0.md) puts the simulator first. Its three phases, the astrodynamics tools and the small forces are built. Combat, the Dyson foundry and two-player flight are parked as a long-term option.
+[The roadmap](docs/ROADMAP-2.0.0.md) puts the simulator first. Its three phases, the astrodynamics tools, the small forces and the real sky are built. Combat, the Dyson foundry and two-player flight are parked as a long-term option.
 
 ## License
 
-[MIT](LICENSE). Third-party code and map credits are in [NOTICE](NOTICE). The full license texts are in [LICENSES](LICENSES) and inside the app.
+[MIT](LICENSE). Third-party code, map and star data credits are in [NOTICE](NOTICE). The full license texts are in [LICENSES](LICENSES) and inside the app.

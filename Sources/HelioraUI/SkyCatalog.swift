@@ -2,11 +2,11 @@ import HelioraCore
 import HelioraMetal
 import SwiftUI
 
-/// What the crew can point at: a body or a Lagrange point.
+/// What the crew can point at: a body, a Lagrange point or a deep-sky object.
 enum SkyObject: Hashable, Identifiable {
-    case body(BodyID), point(LagrangeID)
+    case body(BodyID), point(LagrangeID), deep(String)
     var id: Self { self }
-    var name: String { switch self { case .body(let b): b.name; case .point(let p): p.name } }
+    var name: String { switch self { case .body(let b): b.name; case .point(let p): p.name; case .deep(let d): DeepSkyObject.find(d)?.name ?? d } }
 }
 
 /// Shadow of one body on another right now, for the shadow card and the event page.
@@ -48,6 +48,12 @@ enum SkyGroups {
         }
     }
     static let count = 5
+
+    /// The deep-sky objects, for the second page of the drawer. The most famous come first in each group.
+    static let deep: [(title: String, members: [DeepSkyObject])] = {
+        func of(_ s: Set<DeepSkyObject.Shape>) -> [DeepSkyObject] { DeepSkyObject.all.filter { s.contains($0.shape) } }
+        return [("Galaxies", of([.spiral, .edge, .elliptical, .cloud])), ("Nebulae", of([.nebula, .orion, .planetary, .remnant])), ("Star clusters", of([.open, .pleiades, .globular]))]
+    }()
 }
 
 /// The Flight Deck's drawer: everything in the sky with its live distance and phase angle.
@@ -57,10 +63,14 @@ struct CatalogDrawer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                HUDChip("Solar System", on: !model.listsDeepSky) { model.listsDeepSky = false }
+                HUDChip("Deep sky", on: model.listsDeepSky) { model.listsDeepSky = true }
+            }.padding(.bottom, 2)
             HStack(spacing: 0) {
                 Caption("Catalog").frame(maxWidth: .infinity, alignment: .leading)
-                Caption("Range").frame(width: 60, alignment: .trailing)
-                Caption("Phase").frame(width: 60, alignment: .trailing)
+                Caption(model.listsDeepSky ? "Mag" : "Range").frame(width: 60, alignment: .trailing)
+                Caption(model.listsDeepSky ? "Size" : "Phase").frame(width: 60, alignment: .trailing)
             }.padding(.horizontal, 5)
             // Pictures are taken without a window, where a scroll view has nothing to draw into.
             GeometryReader { g in
@@ -77,7 +87,29 @@ struct CatalogDrawer: View {
         .fillFrame().hudCard(padding: 9)
     }
 
-    private var list: some View {
+    @ViewBuilder private var list: some View { if model.listsDeepSky { deepList } else { worlds } }
+
+    private var deepList: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            ForEach(SkyGroups.deep, id: \.title) { g in
+                Text(g.title).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.gold.opacity(0.9)).padding(.horizontal, 5).padding(.top, g.title == "Galaxies" ? 0 : 5).padding(.bottom, 1)
+                ForEach(g.members) { o in
+                    let on = model.pickedDeep == o.id
+                    Button { model.pick(.deep(o.id)) } label: {
+                        HStack(spacing: 0) {
+                            Text(o.title.isEmpty ? "\(o.id), \(o.constellation)" : o.title).fontWeight(on ? .semibold : .regular).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(String(format: "%.1f", o.magnitude)).monospacedDigit().foregroundStyle(.white.opacity(0.72)).frame(width: 30, alignment: .trailing)
+                            Text(o.major >= 120 ? String(format: "%.1f°", o.major / 60) : String(format: o.major < 10 ? "%.1f′" : "%.0f′", o.major)).monospacedDigit().foregroundStyle(.white.opacity(0.72)).frame(width: 45, alignment: .trailing)
+                        }
+                        .font(.system(size: 11)).padding(.horizontal, 5).padding(.vertical, 2.1)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(on ? Theme.accent.opacity(0.42) : .clear)).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    private var worlds: some View {
         VStack(alignment: .leading, spacing: 1) {
             ForEach(0..<SkyGroups.count, id: \.self) { k in
                 Text(SkyGroups.title(k)).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.gold.opacity(0.9)).padding(.horizontal, 5).padding(.top, k == 0 ? 0 : 5).padding(.bottom, 1)
@@ -111,6 +143,7 @@ struct CatalogDrawer: View {
         switch o {
         case .body(let id): let c = BodyAppearance.of(id).tint; return Color(red: Double(c.x), green: Double(c.y), blue: Double(c.z))
         case .point: return Color(red: 0.72, green: 0.66, blue: 1.0)
+        case .deep: return Color(red: 0.62, green: 0.80, blue: 1.0)
         }
     }
 }
@@ -134,7 +167,50 @@ struct TelescopeCard: View {
     @ObservedObject var model: AppModel
     let t: Telemetry
 
-    var body: some View {
+    var body: some View { if let o = model.deepObject { deep(o) } else { world } }
+
+    private func hidden(_ b: BodyID) -> some View {
+        ZStack {
+            Color.black.opacity(0.72)
+            VStack(spacing: 4) { Image(systemName: "eye.slash").font(.system(size: 16)); Text("Behind \(b.name)").font(.system(size: 12, weight: .semibold)); Text("The view clears as you orbit").font(.system(size: 10.5)).foregroundStyle(.secondary) }.foregroundStyle(.white)
+        }
+    }
+
+    /// A galaxy, nebula or cluster. North is up.
+    private func deep(_ o: DeepSkyObject) -> some View {
+        let scope = model.telescope(for: o)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Caption("Telescope · \(o.id)").minimumScaleFactor(0.75)
+                Spacer(minLength: 0)
+                Text(Readout.warp(scope.magnification)).font(.system(size: 11, weight: .bold)).monospacedDigit().padding(.horizontal, 7).padding(.vertical, 2.5).background(Capsule().fill(Theme.accent.opacity(0.55)))
+            }
+            SceneView(model: model, kind: .telescope).frame(height: 146)
+                .overlay { Reticle(isResolved: true) }
+                .overlay { if let b = model.blocker(of: o) { hidden(b) } }
+                .clipShape(RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.16)))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(o.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.gold).lineLimit(1).minimumScaleFactor(0.7)
+                Text(o.type).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 5) {
+                GridRow { cell("Right ascension", SkyFrame.text(ra: o.ra)); cell("Declination", SkyFrame.text(dec: o.dec)) }
+                GridRow { cell("Constellation", o.constellation); cell("Magnitude", String(format: "%.1f", o.magnitude)) }
+                GridRow { cell("Angular size", o.sizeText); cell("Distance", o.distanceText) }
+            }
+            HStack(spacing: 5) {
+                HUDChip("−", on: false) { model.zoomTelescope(0.5) }.accessibilityLabel("Less magnification")
+                HUDChip("Auto fit", on: model.telescopePower == nil) { model.telescopePower = nil }
+                HUDChip("+", on: false) { model.zoomTelescope(2) }.accessibilityLabel("More magnification")
+                Spacer(minLength: 0)
+                Text(field(scope.fieldArcseconds / 60)).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .hudCard(padding: 10)
+    }
+    private func field(_ minutes: Double) -> String { minutes >= 90 ? String(format: "field %.1f°", minutes / 60) : String(format: minutes < 10 ? "field %.1f′" : "field %.0f′", minutes) }
+
+    @ViewBuilder private var world: some View {
         let seen = t.sees(.body(t.target)), scope = model.telescope(for: t.target), resolved = Telescope.resolves(seen.angularDiameter)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
@@ -145,12 +221,7 @@ struct TelescopeCard: View {
             SceneView(model: model, kind: .telescope).frame(height: 146)
                 .overlay { Reticle(isResolved: resolved) }
                 .overlay {
-                    if let b = t.blocker {
-                        ZStack {
-                            Color.black.opacity(0.72)
-                            VStack(spacing: 4) { Image(systemName: "eye.slash").font(.system(size: 16)); Text("Behind \(b.name)").font(.system(size: 12, weight: .semibold)); Text("The view clears as you orbit").font(.system(size: 10.5)).foregroundStyle(.secondary) }.foregroundStyle(.white)
-                        }
-                    }
+                    if let b = t.blocker { hidden(b) }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.16)))
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 5) {

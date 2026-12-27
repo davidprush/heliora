@@ -79,6 +79,7 @@ public struct Telemetry {
         switch o {
         case .body(let id): bodies[id] ?? Observation(of: .zero, from: .zero)
         case .point(let id): points[id] ?? Observation(of: .zero, from: .zero)
+        case .deep(let id): Observation(of: (DeepSkyObject.find(id)?.direction ?? .zero) * Astro.lightYear * (DeepSkyObject.find(id)?.lightYears ?? 1), from: .zero)
         }
     }
     var chosen: ContactLine? { contacts.first { $0.id == selected } }
@@ -135,6 +136,10 @@ public final class AppModel: ObservableObject {
     @Published public var selected = BodyID.earth { didSet { if selected != oldValue { pickedPoint = nil } } }
     /// Set while a Lagrange point is chosen instead of a body.
     @Published public var pickedPoint: LagrangeID? { didSet { scenes.chosenPoint = pickedPoint } }
+    /// Set while the telescope looks at a deep-sky object instead of the target.
+    @Published public var pickedDeep: String?
+    /// The catalogue lists the deep sky instead of the Solar System.
+    @Published public var listsDeepSky = false
     @Published public var atlasMode = AtlasMode.planets
     /// The Flight Deck's left side shows the catalog, or the large navball and full telemetry.
     @Published public var showsCatalog = true
@@ -145,6 +150,7 @@ public final class AppModel: ObservableObject {
     /// The crew's flight, the showcase or a preset.
     @Published public internal(set) var deck = DeckScene.flight
     @Published var presetScience = ScienceOverlays()
+    @Published var presetSky = SkyOverlays()
     /// Black in front of the 3D view during a change of scene, 0 to 1.
     @Published var curtain = 0.0
     @Published var surfaceWorld: BodyID?
@@ -300,7 +306,7 @@ public final class AppModel: ObservableObject {
     var options: RenderOptions {
         var o = settings.graphics.options(showOrbits: settings.showOrbits, showTrajectory: settings.showTrajectory, showMarkers: settings.showMarkers)
         o.showSwarm = simulation.systems.rules.hasSystems
-        o.overlays = sceneOverlays()
+        o.overlays = sceneOverlays(); o.sky = sky
         return o
     }
 
@@ -360,6 +366,11 @@ public final class AppModel: ObservableObject {
     func telescopeScene(_ size: SIMD2<Float>) -> RenderScene? {
         var o = options
         o.atmosphereSteps = max(o.atmosphereSteps, 14); o.bloom *= 0.7
+        if let d = deepObject {
+            let scene = scenes.telescope(deepSky: d, power: telescope(for: d), size: size, options: o, clock: isStill ? stillClock : clock)
+            publish(scene.labels, to: telescopeLabels)
+            return scene
+        }
         let scene = scenes.telescope(simulation, target: simulation.target, power: telescope(for: simulation.target), size: size, options: o, clock: isStill ? stillClock : clock)
         publish(scene.labels, to: telescopeLabels)
         return scene
@@ -367,7 +378,16 @@ public final class AppModel: ObservableObject {
     func telescope(for id: BodyID) -> Telescope {
         telescopePower.map(Telescope.init) ?? .fitting(arcseconds: SceneBuilder.telescopeWidth(id, from: simulation.shipState.position, in: simulation.ephemeris))
     }
-    func zoomTelescope(_ by: Double) { telescopePower = Telescope(magnification: telescope(for: simulation.target).magnification * by).magnification }
+    /// The deep-sky object in the telescope.
+    var deepObject: DeepSkyObject? { pickedDeep.flatMap(DeepSkyObject.find) }
+    func telescope(for o: DeepSkyObject) -> Telescope { telescopePower.map(Telescope.init) ?? .fitting(arcseconds: o.major * 60, share: 0.72) }
+    /// Turns the telescope to a deep-sky object, or back to the target.
+    public func turnTelescope(to id: String?) { pick(id.map(SkyObject.deep) ?? .body(simulation.target)) }
+    /// The deep-sky object in the telescope, and whether the picture holds it.
+    public var deepSkyView: (object: DeepSkyObject, isDrawn: Bool)? { deepObject.map { ($0, telescopeScene([452, 290])?.holds($0) ?? false) } }
+    /// The body that hides a deep-sky object from the ship.
+    func blocker(of o: DeepSkyObject) -> BodyID? { let s = simulation.shipState.position; return Observation.blocker(of: s + o.direction * 1e13, from: s, in: simulation.ephemeris) }
+    func zoomTelescope(_ by: Double) { telescopePower = Telescope(magnification: (deepObject.map { telescope(for: $0) } ?? telescope(for: simulation.target)).magnification * by).magnification }
 
     func countFrame() { framesDrawn += 1 }
     func publish(_ labels: [SceneLabel], to store: LabelStore) {
@@ -379,12 +399,13 @@ public final class AppModel: ObservableObject {
     // MARK: Sky
 
     func isPicked(_ o: SkyObject, target: BodyID) -> Bool {
-        switch o { case .body(let id): pickedPoint == nil && target == id; case .point(let id): pickedPoint == id }
+        switch o { case .body(let id): pickedPoint == nil && pickedDeep == nil && target == id; case .point(let id): pickedPoint == id; case .deep(let id): pickedDeep == id }
     }
     func pick(_ o: SkyObject) {
         switch o {
         case .body(let id): pickedPoint = nil; setTarget(id)
-        case .point(let id): pickedPoint = id; sound.play(.click)
+        case .point(let id): pickedPoint = id; pickedDeep = nil; sound.play(.click)
+        case .deep(let id): pickedDeep = id; pickedPoint = nil; telescopePower = nil; listsDeepSky = true; sound.play(.click)
         }
     }
     /// Finds the next events again when the clock has passed one or has moved back.
@@ -593,7 +614,7 @@ public final class AppModel: ObservableObject {
         let steps = Simulation.warpSteps, i = steps.lastIndex { $0 <= active.requestedWarp } ?? 0
         order(.warp(steps[min(max(0, i + by), steps.count - 1)]))
     }
-    func setTarget(_ id: BodyID) { order(.target(id)); selected = id; pickedPoint = nil; telescopePower = nil }
+    func setTarget(_ id: BodyID) { order(.target(id)); selected = id; pickedPoint = nil; pickedDeep = nil; telescopePower = nil }
     private func cycleTarget(_ by: Int) {
         let all = BodyID.allCases, i = all.firstIndex(of: simulation.target)!
         setTarget(all[(i + by + all.count) % all.count])

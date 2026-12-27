@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.6.0 Real Astronomical Sky & Observatory (build 8)
+
+The sky behind the planets is now the real one. Every star, constellation and galaxy stands where astronomers find it, and the ship's telescope can look at the far ones.
+
+### Added
+
+- 15,341 real stars to magnitude 7, each with its own place, brightness and colour. They replace the invented star field.
+- The Milky Way at its true place, with the bulge in Sagittarius, the Great Rift, and star clouds and dark clouds along the band.
+- All 88 constellations, with traditional figures and names.
+- An equatorial grid with right ascension and declination, and an ecliptic grid with longitude and latitude. Lines get finer as the telescope zooms in.
+- Four Sky switches on the Science page, in presets and in the Explore menu: Figures, Names, RA / Dec and Ecliptic. Heliora remembers them.
+- 43 deep-sky objects, among them Andromeda, the Orion Nebula, the Pleiades and both Magellanic Clouds. Choose one in the catalog and the telescope shows it with its position, constellation, size, brightness and distance.
+- Three observatory presets: Orion & Milky Way, Andromeda by telescope, and Ecliptic & constellations. Leaving one returns your flight and your sky switches unchanged.
+- A bright world or the Sun in view now hides faint stars, as it does for an eye.
+
+### Changed
+
+- The telescope shows its field in degrees or arcminutes when it looks at the deep sky.
+- Saves, settings and recordings from earlier versions still open. Recordings from 1.3.0, 1.4.0 and 1.5.0 replay to the same state.
+
 ## 1.5.0 Precision Perturbations (build 7)
 
 Planets are not perfect balls, and sunlight pushes. This version adds both, so orbits now turn and drift the way real ones do.

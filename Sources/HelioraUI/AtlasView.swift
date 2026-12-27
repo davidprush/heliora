@@ -107,15 +107,15 @@ private struct CatalogPage: View {
     private func head(_ s: String, _ w: CGFloat) -> some View { Text(s).frame(width: w, alignment: .trailing) }
 
     private func row(_ o: SkyObject, _ t: Telemetry) -> some View {
-        let seen = t.sees(o), on: Bool = switch o { case .body(let id): model.pickedPoint == nil && model.selected == id; case .point(let id): model.pickedPoint == id }
+        let seen = t.sees(o), on: Bool = switch o { case .body(let id): model.pickedPoint == nil && model.selected == id; case .point(let id): model.pickedPoint == id; case .deep: false }
         return Button {
-            switch o { case .body(let id): model.pickedPoint = nil; model.selected = id; case .point(let id): model.pickedPoint = id }
+            switch o { case .body(let id): model.pickedPoint = nil; model.selected = id; case .point(let id): model.pickedPoint = id; case .deep: break }
         } label: {
             HStack(spacing: 0) {
                 Group {
                     switch o {
                     case .body(let id): Portrait(id: id, size: 26, model: model)
-                    case .point: Image(systemName: "diamond.fill").font(.system(size: 9)).foregroundStyle(Color(red: 0.55, green: 0.47, blue: 0.95))
+                    case .point, .deep: Image(systemName: "diamond.fill").font(.system(size: 9)).foregroundStyle(Color(red: 0.55, green: 0.47, blue: 0.95))
                     }
                 }.frame(width: 30)
                 Text(o.name).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.8).padding(.leading, 6).frame(maxWidth: .infinity, alignment: .leading)

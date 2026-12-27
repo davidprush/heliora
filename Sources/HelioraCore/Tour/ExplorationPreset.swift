@@ -19,7 +19,7 @@ public struct ScienceOverlays: Codable, Hashable, Sendable {
 
 /// A famous arrangement of the Solar System, ready to look at with one press.
 public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
-    case eclipse, saturnRings, galilean, marsWindow, lagrange, himalaya, kraken, sunSynchronous, molniya, solarSail
+    case eclipse, saturnRings, galilean, marsWindow, lagrange, himalaya, kraken, sunSynchronous, molniya, solarSail, orion, andromeda, zodiac
     public var id: String { rawValue }
 
     /// An orbit is really flown, with the bulge of the planet and sunlight as the preset sets them.
@@ -38,6 +38,9 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .sunSynchronous: "Sun-synchronous orbit"
         case .molniya: "Molniya orbit"
         case .solarSail: "Solar sail drift"
+        case .orion: "Orion & Milky Way"
+        case .andromeda: "Andromeda by telescope"
+        case .zodiac: "Ecliptic & constellations"
         }
     }
     /// SF Symbol.
@@ -53,6 +56,9 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .sunSynchronous: "sun.max.circle.fill"
         case .molniya: "oval.portrait.fill"
         case .solarSail: "sailboat.fill"
+        case .orion: "sparkles"
+        case .andromeda: "hurricane"
+        case .zodiac: "star.circle.fill"
         }
     }
     public var note: String {
@@ -67,14 +73,21 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .sunSynchronous: "The Earth's bulge turns this orbit once a year, so it keeps its angle to the Sun and passes overhead at the same solar time each day."
         case .molniya: "At 63.4° the bulge cannot turn the ellipse. The high point stays over the far north, where the craft lingers for most of each 12-hour turn."
         case .solarSail: "The probe is a thin sail. Sunlight pushes it off the path of its twin that feels no light. In the Earth's shadow the push stops."
+        case .orion: "Deep space, far above the planets. Every star is a real one, at its place, brightness and colour. Rigel burns blue, Betelgeuse glows red."
+        case .andromeda: "Through the ship's telescope the galaxy next door spans six Moon widths. Its light left 2.5 million years ago. Four more sights wait beside it."
+        case .zodiac: "From Earth orbit the Sun, the Moon and the planets keep to one line, the ecliptic. The constellations along it are the zodiac."
         }
     }
     public var stage: Stage { switch self { case .marsWindow, .lagrange: .orrery; case .himalaya, .kraken: .surface; case .sunSynchronous, .molniya, .solarSail: .orbit; default: .observer } }
+    /// The three presets that look at the stars and not at a world.
+    public var isObservatory: Bool { switch self { case .orion, .andromeda, .zodiac: true; default: false } }
+    /// What is drawn over their sky.
+    public var sky: SkyOverlays { switch self { case .orion: SkyOverlays(names: true); case .zodiac: SkyOverlays(constellations: true, ecliptic: true, names: true); default: .none } }
     /// The body whose numbers the overlays show.
     public var subject: BodyID {
-        switch self { case .eclipse, .lagrange, .himalaya, .sunSynchronous, .molniya, .solarSail: .earth; case .saturnRings: .saturn; case .galilean: .jupiter; case .marsWindow: .mars; case .kraken: .titan }
+        switch self { case .eclipse, .lagrange, .himalaya, .sunSynchronous, .molniya, .solarSail, .orion, .andromeda, .zodiac: .earth; case .saturnRings: .saturn; case .galilean: .jupiter; case .marsWindow: .mars; case .kraken: .titan }
     }
-    public var target: BodyID { switch self { case .eclipse: .moon; case .galilean: .io; case .lagrange, .marsWindow: subject; case .saturnRings: .saturn; case .himalaya: .moon; case .kraken: .saturn; case .sunSynchronous, .molniya, .solarSail: .moon } }
+    public var target: BodyID { switch self { case .eclipse: .moon; case .galilean: .io; case .lagrange, .marsWindow: subject; case .saturnRings: .saturn; case .himalaya: .moon; case .kraken: .saturn; case .sunSynchronous, .molniya, .solarSail, .orion, .andromeda, .zodiac: .moon } }
     public var overlays: ScienceOverlays {
         switch self {
         case .eclipse, .saturnRings: ScienceOverlays(shadow: true, scale: true)
@@ -84,9 +97,10 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .himalaya, .kraken: ScienceOverlays(scale: true)
         case .sunSynchronous, .molniya: ScienceOverlays(scale: true, forces: true)
         case .solarSail: ScienceOverlays(shadow: true, forces: true)
+        case .orion, .andromeda, .zodiac: .none
         }
     }
-    public var warp: Double { switch self { case .eclipse, .saturnRings: 60; case .galilean: 600; case .marsWindow, .lagrange: 10_000; case .himalaya, .kraken: 1; case .sunSynchronous: 600; case .molniya, .solarSail: 1000 } }
+    public var warp: Double { switch self { case .eclipse, .saturnRings: 60; case .galilean: 600; case .marsWindow, .lagrange: 10_000; case .himalaya, .kraken: 1; case .sunSynchronous: 600; case .molniya, .solarSail: 1000; case .orion, .andromeda: 1; case .zodiac: 60 } }
 
     public var landmark: Landmark? { switch self { case .himalaya: Landmark.named("Mount Everest", on: .earth); case .kraken: Landmark.named("Kraken Mare", on: .titan); default: nil } }
 
@@ -100,7 +114,11 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .saturnRings: return RingLight.time(sunHeight: 17, after: start)
         case .galilean: return SkyEvents.eclipse(on: .jupiter, by: .io, after: start)?.time ?? start
         case .marsWindow: return ExplorationPreset.marsPlan?.departure ?? start
-        case .lagrange, .sunSynchronous, .molniya, .solarSail: return start
+        case .lagrange, .sunSynchronous, .molniya, .solarSail, .orion, .andromeda: return start
+        case .zodiac:
+            // The next March equinox: the Sun then stands well to the west of Taurus and Gemini.
+            for day in 0..<370 { let t = start + Double(day) * Astro.day, p = EphemerisSnapshot(time: t)[.earth].position; if abs(remainder(atan2(-p.y, -p.x), 2 * .pi)) < 0.6.radians { return t } }
+            return start
         case .himalaya, .kraken: return SunClock.time(subject, landmark!.direction, sun: self == .kraken ? 20 : 26, evening: false)
         }
     }
@@ -124,6 +142,10 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
     /// The cheapest ballistic trip from the Earth to Mars in the first window.
     public static let marsPlan = TransferPlanner.bestBallistic(from: .earth, to: .mars, after: .campaignStart)
 
+    /// The objects of the telescope preset, in the order of its seats.
+    public static let sights = ["M31", "M42", "M45", "M51", "NGC 5139"].compactMap(DeepSkyObject.find)
+    private func deepSpace(_ aim: ViewShot.Aim, field: Double) -> ViewShot { ViewShot(.sol, .sunward(phase: self == .orion ? 176 : 90, tilt: self == .orion ? 14 : 0), distance: 45 * Astro.au, aim: aim, field: field) }
+
     /// Good seats, best first. Empty for the orrery and the surface.
     public var views: [View] {
         switch self {
@@ -136,6 +158,13 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .galilean:
             [View(name: "Io's shadow", shot: ViewShot(.jupiter, .sunward(phase: 18, tilt: 5), radii: 6.0)), View(name: "Moon system", shot: ViewShot(.jupiter, .sunward(phase: 24, tilt: 34), radii: 40)),
              View(name: "Backlit rings", shot: ViewShot(.jupiter, .sunward(phase: 172, tilt: 3.2), radii: 9.7, field: 24))]
+        case .orion:
+            // Far out and to one side, so the Sun stays out of every picture.
+            [View(name: "Orion", shot: deepSpace(.sky(ra: 88, dec: 1), field: 58)), View(name: "Orion Nebula", shot: deepSpace(.sky(ra: 83.82, dec: -5.45), field: 2.6)), View(name: "Heart of the Milky Way", shot: deepSpace(.sky(ra: 268, dec: -24), field: 74))]
+        case .andromeda: ExplorationPreset.sights.map { o in View(name: o.id == "NGC 5139" ? "ω Cen" : o.id, shot: deepSpace(.sky(ra: o.ra, dec: o.dec), field: o.major / 60 * (o.shape == .globular ? 1.5 : 1.25))) }
+        case .zodiac:
+            [View(name: "Winter zodiac", shot: ViewShot(.earth, .under(.zodiac(longitude: 72, latitude: 4), angle: 54), radii: 1.62, aim: .zodiac(longitude: 72, latitude: 4), field: 62)), View(name: "Summer zodiac", shot: ViewShot(.earth, .under(.zodiac(longitude: 262, latitude: 2), angle: 56), radii: 1.62, aim: .zodiac(longitude: 262, latitude: 2), field: 62)),
+             View(name: "Wide view", shot: ViewShot(.earth, .under(.zodiac(longitude: 95, latitude: 10), angle: 70), radii: 1.62, aim: .zodiac(longitude: 95, latitude: 10), field: 92))]
         default: []
         }
     }

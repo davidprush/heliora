@@ -56,6 +56,7 @@ enum Headless {
         for (name, scene) in skyScenes(builder, size: size, options: options) { try save(name, scene(0)) }
         for (name, model) in exploreScenes() where only == nil || name.contains(only!) { try save(name, model().deckScene(size)) }
         for (name, make) in VoyageStages.scenes(builder, size: size, options: options, only: only) { let scene = make(); try save(name, scene(0)) }
+        for (name, make) in ObservatoryStages.scenes(builder, size: size, options: options) where only == nil || name.contains(only!) { let scene = make(); try save(name.replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: ",", with: ""), scene(0)) }
         let scope = Simulation()
         for id in [BodyID.saturn, .jupiter, .moon, .pluto] {
             let power = Telescope.fitting(arcseconds: SceneBuilder.telescopeWidth(id, from: scope.shipState.position, in: scope.ephemeris))
@@ -169,6 +170,12 @@ enum Headless {
         for (name, make) in VoyageStages.timed(builder, size: size, options: options) {
             if let only = value(after: "--only"), !name.contains(only), only != "1.4.0" { continue }
             try run(name, make(), warmup: 60)
+        }
+        // The real sky.
+        for (name, make) in ObservatoryStages.scenes(builder, size: size, options: options) {
+            if let only = value(after: "--only"), !name.contains(only) { continue }
+            let scene = make()
+            try run(name) { i in scene(Double(i) / 60) }
         }
         if value(after: "--only") == nil { try run("Jupiter's rings, backlit") { i in builder.closeUp(.jupiter, at: SimulationTime.campaignStart, phase: 172, tilt: 3.2, fill: 0.62, size: size, options: options, clock: Double(i) / 60) } }
         // Sim Phase 3: the tour in real time at its heavier stops, the whole tour in fast motion, every preset, and all overlays at once.

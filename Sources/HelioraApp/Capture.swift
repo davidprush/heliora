@@ -40,6 +40,7 @@ struct Capture {
         try explorePages()
         try voyagePages()
         try perturbationPages()
+        try observatoryPages()
         guard extras else { return }
         try page("07-solar-atlas") { m in m.tab = .atlas; m.selected = .saturn }
         try page("08-ship-engineering") { m in m.tab = .engineering; Capture.stageFlight(m) }
@@ -48,6 +49,37 @@ struct Capture {
         try page("11-solar-orrery-light", dark: false) { m in m.tab = .orrery; m.selected = .earth }
         try page("12-ship-engineering-light", dark: false) { m in m.tab = .engineering }
         try page("13-flight-start") { m in m.tab = .flight }
+    }
+
+    /// The 1.6.0 pages, each in both themes.
+    private func observatoryPages() throws {
+        func both(_ name: String, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] { try page("v160-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in m.settings.appearance = dark ? .dark : .light; set(m); m.sync() } }
+        }
+        func preset(_ name: String, _ p: ExplorationPreset, _ seat: Int, _ set: @escaping (AppModel) -> Void = { _ in }) throws { try both(name) { m in m.explore(p); m.chooseView(seat); set(m) } }
+        try preset("01-orion-milky-way", .orion, 0)
+        try preset("02-orion-constellations", .orion, 0) { m in m.sky = SkyOverlays(constellations: true, names: true) }
+        try preset("03-heart-of-the-milky-way", .orion, 2)
+        try preset("04-andromeda-m31", .andromeda, 0)
+        try preset("05-orion-nebula-m42", .andromeda, 1)
+        try preset("06-pleiades-m45", .andromeda, 2)
+        try preset("07-whirlpool-m51", .andromeda, 3)
+        try preset("08-omega-centauri", .andromeda, 4)
+        try preset("09-ecliptic-winter", .zodiac, 0)
+        try preset("10-ecliptic-summer", .zodiac, 1)
+        try preset("11-ecliptic-wide", .zodiac, 2)
+        try preset("12-equatorial-grid", .orion, 0) { m in m.sky = SkyOverlays(constellations: true, equatorial: true, names: true) }
+        // The Flight Deck far from any world, with the telescope on a deep-sky object.
+        func deck(_ name: String, _ object: String, _ sky: SkyOverlays) throws {
+            try both(name) { m in m.tab = .flight; Capture.stageDeepSpace(m); m.sky = sky; m.showsScience = !sky.isEmpty; m.turnTelescope(to: object) }
+        }
+        try deck("13-flight-deck-telescope-m31", "M31", .none)
+        try deck("14-flight-deck-telescope-m42", "M42", .none)
+        try deck("15-flight-deck-telescope-lmc", "LMC", .none)
+        try deck("16-flight-deck-telescope-m13", "M13", .none)
+        try deck("17-flight-deck-telescope-m1", "M1", .none)
+        try deck("18-flight-deck-sky-switches", "M8", .all)
+        try both("19-orrery-constellations") { m in m.tab = .orrery; m.sky = SkyOverlays(constellations: true, ecliptic: true) }
     }
 
     /// The 1.5.0 pages, each in both themes. Every orbit shown was flown there step by step.
@@ -347,6 +379,24 @@ struct Capture {
     }
 
     /// The ship under thrust 23,000 km above the evening side of the Americas.
+    /// The ship far above the planets, with the summer Milky Way beyond it and the Sun behind the camera.
+    static func stageDeepSpace(_ m: AppModel) {
+        let sim = m.simulation, look = SkyFrame.direction(ra: 276, dec: -12), north = SkyFrame.celestialPole
+        let right = look.cross(north).normalizedOrZero, up = right.cross(look)
+        let sun = (-look * 0.75 + up * 0.45 - right * 0.48).normalizedOrZero, nose = (right * 0.78 + up * 0.24 + look * 0.58).normalizedOrZero
+        var ship = sim.ship
+        ship.reference = .sol
+        ship.local = StateVector(position: -sun * 1.4 * Astro.au, velocity: nose * 24)
+        ship.attitude = .looking(along: nose, up: up * 0.9 - look * 0.45)
+        ship.throttle = 0.3
+        sim.restore(SavedFlight(time: sim.time, ship: ship, target: .saturn))
+        sim.setThrottle(0.3)
+        sim.step(realSeconds: 1 / 60)
+        let centre = sim.shipState.position
+        m.stillPose = CameraPose(position: centre - look * 0.112 + up * 0.012, forward: look, up: up, fieldOfView: 52, near: 0.002)
+        m.sync()
+    }
+
     static func stageFlight(_ m: AppModel) {
         let sim = m.simulation, earth = Catalog.body(.earth), lat = 12.0.radians, lon = (-82.0).radians
         let ground = Vec3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat))

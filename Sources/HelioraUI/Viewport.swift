@@ -83,7 +83,7 @@ struct SceneView: View {
     private func nearest(_ p: SIMD2<Double>, _ labels: [SceneLabel]) -> SkyObject? {
         var best: (SkyObject, Double)?
         for l in labels {
-            guard let id = l.body.map(SkyObject.body) ?? l.lagrange.map(SkyObject.point) else { continue }
+            guard let id = l.body.map(SkyObject.body) ?? l.lagrange.map(SkyObject.point) ?? l.deepSky.map(SkyObject.deep) else { continue }
             let d = simd_distance(l.point, p) - abs(l.offset)
             if d < 0.03, d < best?.1 ?? .infinity { best = (id, d) }
         }
@@ -115,12 +115,12 @@ struct LabelCanvas: View {
             var taken: [CGRect] = []
             // Important labels are placed first; a label that would cover one is left out.
             for l in labels.sorted(by: { rank($0) < rank($1) }) where l.point.x > -0.02 && l.point.x < 1.02 && l.point.y > -0.02 && l.point.y < 1.02 {
-                let text = context.resolve(Text(l.text).font(.system(size: l.style == .moon ? 10 : 11.5, weight: l.style == .moon ? .regular : .medium)).foregroundStyle(color(l)))
+                let text = context.resolve(Text(l.text).font(font(l.style)).foregroundStyle(color(l)))
                 let box = text.measure(in: size), below = l.offset >= 0
                 let y = (l.point.y + l.offset) * size.height + (below ? 3 : -box.height)
                 var rect = CGRect(x: l.point.x * size.width - box.width / 2, y: y, width: box.width, height: box.height), tries = 0
                 func blocked() -> Bool { taken.contains { $0.insetBy(dx: l.id.hasPrefix("ring-") ? -9 : -3, dy: l.id.hasPrefix("ring-") ? -3 : -1).intersects(rect) } }
-                while blocked(), tries < 4, l.style != .moon { rect.origin.y += below ? 7 : -7; tries += 1 }
+                while blocked(), tries < 4, ![.moon, .grid, .ecliptic, .star].contains(l.style) { rect.origin.y += below ? 7 : -7; tries += 1 }
                 guard !blocked() else { continue }
                 taken.append(rect)
                 // Names on the bright rings get a dark plate.
@@ -134,7 +134,16 @@ struct LabelCanvas: View {
         }
         .accessibilityHidden(true)
     }
-    private func rank(_ l: SceneLabel) -> Int { switch l.style { case .target, .node, .hostile, .landmark: 0; case .station, .probe: 2; case .sun, .planet: 1; case .ship, .contact: 2; case .apsis: 3; case .swarm, .lagrange: 4; case .moon: 5 } }
+    private func font(_ s: SceneLabel.Style) -> Font {
+        switch s {
+        case .moon: .system(size: 10)
+        case .grid, .ecliptic: .system(size: 10, weight: .medium).monospacedDigit()
+        case .star: .system(size: 10.5, weight: .medium)
+        case .constellation: .system(size: 12, weight: .semibold).width(.expanded)
+        default: .system(size: 11.5, weight: .medium)
+        }
+    }
+    private func rank(_ l: SceneLabel) -> Int { switch l.style { case .constellation: 6; case .deepSky: 7; case .star: 8; case .grid, .ecliptic: 9; case .target, .node, .hostile, .landmark: 0; case .station, .probe: 2; case .sun, .planet: 1; case .ship, .contact: 2; case .apsis: 3; case .swarm, .lagrange: 4; case .moon: 5 } }
     private func color(_ l: SceneLabel) -> Color {
         switch l.style {
         case .target, .node, .swarm: Theme.gold
@@ -147,6 +156,11 @@ struct LabelCanvas: View {
         case .probe: Color(red: 0.90, green: 0.78, blue: 1.0)
         case .lagrange: Color(red: 0.80, green: 0.76, blue: 1.0)
         case .contact: Color(red: 0.60, green: 0.92, blue: 0.80)
+        case .constellation: Color(red: 0.60, green: 0.76, blue: 1.0).opacity(0.90)
+        case .star: Color(red: 1.0, green: 0.95, blue: 0.86).opacity(0.85)
+        case .deepSky: Color(red: 0.96, green: 0.70, blue: 0.94)
+        case .grid: Color(red: 0.42, green: 0.86, blue: 0.86).opacity(0.90)
+        case .ecliptic: Color(red: 0.98, green: 0.78, blue: 0.40).opacity(0.90)
         case .hostile: Color(red: 1.0, green: 0.55, blue: 0.48)
         }
     }

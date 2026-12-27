@@ -86,10 +86,10 @@ final class ScienceTests: XCTestCase {
     // MARK: Presets
 
     func testEveryPresetIsReady() throws {
-        XCTAssertEqual(ExplorationPreset.allCases.count, 10)
+        XCTAssertEqual(ExplorationPreset.allCases.count, 13)
         for p in ExplorationPreset.allCases {
             let sky = EphemerisSnapshot(time: p.date)
-            XCTAssertTrue((2549...2590).contains(p.date.calendar.year), p.title); XCTAssertFalse(p.note.isEmpty); XCTAssertFalse(p.overlays.isEmpty)
+            XCTAssertTrue((2549...2590).contains(p.date.calendar.year), p.title); XCTAssertFalse(p.note.isEmpty); XCTAssertEqual(p.overlays.isEmpty, p.isObservatory, p.title)
             XCTAssertEqual(p.views.isEmpty, p.stage != .observer, p.title); XCTAssertEqual(p.landmark == nil, p.stage != .surface)
             for v in p.views {
                 let view = v.shot.viewpoint(in: sky)

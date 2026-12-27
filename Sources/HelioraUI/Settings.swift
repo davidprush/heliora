@@ -54,11 +54,13 @@ public struct AppSettings: Codable, Hashable {
     /// Science overlays in Free Flight and in the showcase, and whether the showcase starts again at its end.
     public var science = ScienceOverlays()
     public var loopsTour = true
+    /// Constellations, grids and names on the sky.
+    public var sky = SkyOverlays()
     /// The small forces on the crew's own flight: the bulge of the planets is on from the start, sunlight is a choice.
     public var forces = Perturbations.standard
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case appearance, audio, controls, graphics, showOrbits, showTrajectory, showMarkers, hasMovedToFreeFlight, science, loopsTour, forces }
+    private enum CodingKeys: String, CodingKey { case appearance, audio, controls, graphics, showOrbits, showTrajectory, showMarkers, hasMovedToFreeFlight, science, loopsTour, forces, sky }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         appearance = try c.decode(AppearanceChoice.self, forKey: .appearance); audio = try c.decode(AudioSettings.self, forKey: .audio)
@@ -66,6 +68,7 @@ public struct AppSettings: Codable, Hashable {
         showOrbits = try c.decode(Bool.self, forKey: .showOrbits); showTrajectory = try c.decode(Bool.self, forKey: .showTrajectory); showMarkers = try c.decode(Bool.self, forKey: .showMarkers)
         hasMovedToFreeFlight = try c.decodeIfPresent(Bool.self, forKey: .hasMovedToFreeFlight) ?? false
         science = try c.decodeIfPresent(ScienceOverlays.self, forKey: .science) ?? ScienceOverlays(); loopsTour = try c.decodeIfPresent(Bool.self, forKey: .loopsTour) ?? true
+        sky = try c.decodeIfPresent(SkyOverlays.self, forKey: .sky) ?? SkyOverlays()
         let f = try c.decodeIfPresent(Perturbations.self, forKey: .forces) ?? .standard; forces = f.isValid ? f : .standard
     }
 

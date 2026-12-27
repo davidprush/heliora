@@ -125,11 +125,32 @@ MAPS AND SCIENTIFIC DATA
   Names of landmarks    Public domain
     Gazetteer of Planetary Nomenclature, USGS Astrogeology Science Center for
     the International Astronomical Union
+  Stars                 CC0-1.0       cc0-1.0.txt
+    Resources/Sky/stars.bin, 15,341 stars to magnitude 7. Positions, V and B-V
+    magnitudes, spectral types and catalogue numbers from Wikidata, a project of
+    the Wikimedia Foundation, whose data is in the public domain under CC0 1.0.
+    https://www.wikidata.org/wiki/Wikidata:Licensing. Read on Dec 26, 2026
+    through the public QLever service of the University of Freiburg. Changed for
+    Heliora by scripts/make_sky.py: entries were filtered and merged, and
+    missing magnitudes were worked out from other bands. HR and HIP numbers are
+    identifiers recorded by Wikidata. No star catalogue file is included
+  Deep-sky objects      CC0-1.0       cc0-1.0.txt
+    Positions of 43 galaxies, nebulae and clusters from Wikidata, as above.
+    Sizes, angles, brightness and distances are rounded published values. The
+    pictures are drawn by Heliora's own shaders. No photograph is included
+  Constellations
+    Names and abbreviations as adopted by the International Astronomical Union.
+    Star names as approved by its Working Group on Star Names. The figures in
+    Resources/Sky/figures.txt follow tradition and were drawn for Heliora
+  Milky Way
+    Modelled for Heliora with the galactic coordinate system of the
+    International Astronomical Union. No survey image is included
   Planet positions
     Approximate orbital elements by E. M. Standish and J. G. Williams, NASA Jet
     Propulsion Laboratory. Moon positions in 2549 are illustrative
 
-NASA, NOAA, the USGS and Natural Earth do not endorse Heliora.
+NASA, NOAA, the USGS, Natural Earth, the International Astronomical Union and the
+Wikimedia Foundation do not endorse Heliora.
 
 
 HELIORA

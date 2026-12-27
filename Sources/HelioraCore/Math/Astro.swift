@@ -2,6 +2,7 @@ import Foundation
 
 public enum Astro {
     public static let au = 149_597_870.7
+    public static let lightYear = 9.460_730_472_580_8e12
     public static let sunMu = 1.327_124_400_18e11
     public static let day = 86_400.0
     public static let julianCentury = 36_525.0

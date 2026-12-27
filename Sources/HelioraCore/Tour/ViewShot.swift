@@ -32,12 +32,34 @@ public struct ViewShot: Sendable, Hashable {
         case ground(latitude: Double, longitude: Double)
         /// Behind the body as seen from another one, raised by an angle, and turned about the line between them.
         case beyond(BodyID, angle: Double, turn: Double)
+        /// Where the body stands below a place in the sky, by an angle.
+        case under(Aim, angle: Double)
     }
     public enum Aim: Sendable, Hashable {
         case anchor
         case body(BodyID)
         /// Part of the way down a comet's ion tail.
         case tail(Double)
+        /// A place among the stars in degrees, with celestial north or the pole of the ecliptic at the top.
+        case sky(ra: Double, dec: Double)
+        case zodiac(longitude: Double, latitude: Double)
+
+        /// Direction and top of the picture for a place among the stars.
+        var star: (direction: Vec3, up: Vec3)? {
+            switch self { case .sky(let ra, let dec): (SkyFrame.direction(ra: ra, dec: dec), SkyFrame.celestialPole); case .zodiac(let l, let b): (SkyFrame.direction(longitude: l, latitude: b), Vec3(0, 0, 1)); default: nil }
+        }
+        /// Turned by degrees along and across the grid of its system.
+        func turned(_ along: Double, _ across: Double) -> Aim {
+            func round(_ x: Double) -> Double { let r = x.truncatingRemainder(dividingBy: 360); return r < 0 ? r + 360 : r }
+            switch self { case .sky(let a, let b): return .sky(ra: round(a + along), dec: (b + across).clamped(-88, 88)); case .zodiac(let a, let b): return .zodiac(longitude: round(a + along), latitude: (b + across).clamped(-88, 88)); default: return self }
+        }
+        func mixed(_ o: Aim, _ t: Double) -> Aim {
+            switch (self, o) {
+            case (.sky(let a, let b), .sky(let c, let d)), (.zodiac(let a, let b), .zodiac(let c, let d)): turned(remainder(c - a, 360) * t, (d - b) * t)
+            case (.tail(let p), .tail(let q)): .tail(p + (q - p) * t)
+            default: o
+            }
+        }
     }
     public var anchor: BodyID
     public var place: Place
@@ -72,15 +94,20 @@ public struct ViewShot: Sendable, Hashable {
             let d = (sky[id].position - here).normalizedOrZero, flat = pole - d * pole.dot(d), rise = flat.length > 1e-6 ? flat.normalizedOrZero : d.anyPerpendicular, side = d.cross(rise)
             let lift = rise * cos(turn.radians) + side * sin(turn.radians)
             return ((lift * sin(angle.radians) - d * cos(angle.radians)) * distance, lift)
+        case .under(let aim, let angle):
+            guard let s = aim.star else { return (pole * distance, pole) }
+            let top = (s.up - s.direction * s.up.dot(s.direction)).normalizedOrZero
+            return ((top * sin(angle.radians) - s.direction * cos(angle.radians)) * distance, s.up)
         }
     }
 
     public func viewpoint(in sky: EphemerisSnapshot) -> Viewpoint {
-        let here = sky[anchor].position, (offset, up) = offset(in: sky)
+        let here = sky[anchor].position, (offset, top0) = offset(in: sky), up = aim.star?.up ?? top0
         let to: Vec3 = switch aim {
         case .anchor: -offset
         case .body(let id): sky[id].position - here - offset
         case .tail(let share): CometTails(anchor, in: sky).ion * share - offset
+        case .sky, .zodiac: aim.star!.direction
         }
         let forward = to.normalizedOrZero, right = forward.cross(up).normalizedOrZero, top = right.cross(forward), k = tan(fieldOfView.radians / 2)
         return Viewpoint(position: here + offset, forward: (forward - right * shift.x * k - top * shift.y * k).normalizedOrZero, up: up, fieldOfView: fieldOfView)
@@ -94,9 +121,16 @@ public struct ViewShot: Sendable, Hashable {
         case (.sunward(let p, let q), .sunward(let p2, let q2)): s.place = .sunward(phase: m(p, p2), tilt: m(q, q2))
         case (.ground(let p, let q), .ground(let p2, let q2)): s.place = .ground(latitude: m(p, p2), longitude: m(q, q2))
         case (.beyond(let id, let p, let q), .beyond(_, let p2, let q2)): s.place = .beyond(id, angle: m(p, p2), turn: m(q, q2))
+        case (.under(let a, let p), .under(let c, let q)): s.place = .under(a.mixed(c, t), angle: m(p, q))
         default: return t < 0.5 ? self : b
         }
-        if case .tail(let p) = aim, case .tail(let q) = b.aim { s.aim = .tail(m(p, q)) }
+        if aim.star != nil || b.aim.star != nil {
+            // Slides over the sky, with the field in even steps of scale.
+            guard aim.star != nil, b.aim.star != nil else { return t < 0.5 ? self : b }
+            s.aim = aim.mixed(b.aim, t); s.distance = Ease.mixScale(distance, b.distance, t); s.fieldOfView = Ease.mixScale(fieldOfView, b.fieldOfView, t)
+            return s
+        }
+        if case .tail = aim, case .tail = b.aim { s.aim = aim.mixed(b.aim, t) }
         s.distance = Ease.mixScale(distance, b.distance, t)
         s.shift = shift + (b.shift - shift) * t
         s.fieldOfView = m(fieldOfView, b.fieldOfView)
@@ -105,12 +139,19 @@ public struct ViewShot: Sendable, Hashable {
 
     /// Turns the camera around the body, in radians, for a viewer with a mouse.
     public mutating func drag(yaw: Double, pitch: Double) {
+        // An observer of the stars turns the view and stays in place. A narrow field turns slowly.
+        if aim.star != nil { let k = min(1, fieldOfView / 46); aim = aim.turned(-yaw.degrees * k, pitch.degrees * k); return }
         switch place {
+        case .under: break
         case .sunward(let p, let t): place = .sunward(phase: p + yaw.degrees, tilt: (t + pitch.degrees).clamped(-85, 85))
         case .ground(let la, let lo): place = .ground(latitude: (la + pitch.degrees).clamped(-85, 85), longitude: lo + yaw.degrees)
         case .beyond(let id, let a, let t): place = .beyond(id, angle: (a + pitch.degrees).clamped(2, 178), turn: t + yaw.degrees)
         }
     }
     /// Moves nearer or farther. The camera stays outside the body and inside the Solar System.
-    public mutating func zoom(_ factor: Double) { distance = (distance * factor).clamped(Catalog.body(anchor).radius * 1.22, 60 * Astro.au) }
+    public mutating func zoom(_ factor: Double) {
+        // Among the stars only the field can change.
+        if aim.star != nil { fieldOfView = (fieldOfView * factor).clamped(0.3, 100); return }
+        distance = (distance * factor).clamped(Catalog.body(anchor).radius * 1.22, 60 * Astro.au)
+    }
 }

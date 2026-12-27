@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // Explore menu: ticks beside the overlays in use, and the exit only while there is something to leave.
         for i in menu.items {
             if i.action == #selector(overlay(_:)) { i.state = AppDelegate.isOn(i.tag, model.science) ? .on : .off }
+            if i.action == #selector(skyOverlay(_:)) { i.state = [model.sky.constellations, model.sky.equatorial, model.sky.ecliptic, model.sky.names][i.tag] ? .on : .off }
             if i.action == #selector(showcase(_:)) { i.title = model.isTouring ? "Stop Showcase" : "Start Showcase" }
             if i.action == #selector(freeFlight(_:)) { i.isHidden = model.deck == .flight }
         }
@@ -55,6 +56,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func freeFlight(_ sender: Any?) { model.returnToFlight() }
     @objc func overlay(_ sender: NSMenuItem) {
         switch sender.tag { case 0: model.science.orbit.toggle(); case 1: model.science.shadow.toggle(); case 2: model.science.points.toggle(); case 3: model.science.scale.toggle(); case 4: model.science = .all; default: model.science = .none }
+    }
+    @objc func skyOverlay(_ sender: NSMenuItem) {
+        switch sender.tag { case 0: model.sky.constellations.toggle(); case 1: model.sky.equatorial.toggle(); case 2: model.sky.ecliptic.toggle(); default: model.sky.names.toggle() }
     }
     private static func isOn(_ tag: Int, _ s: ScienceOverlays) -> Bool { switch tag { case 0: s.orbit; case 1: s.shadow; case 2: s.points; case 3: s.scale; case 4: s == .all; default: s.isEmpty } }
     @objc func launchDrone(_ sender: Any?) { model.launchDrone() }
@@ -96,8 +100,9 @@ enum MainMenu {
         flight.delegate = d
         d.menuNeedsUpdate(flight)
         let explore = menu("Explore", [item("Start Showcase", #selector(AppDelegate.showcase(_:)), "s", [.command, .shift], target: d), item("Return to Free Flight", #selector(AppDelegate.freeFlight(_:)), target: d), .separator()]
-            + ExplorationPreset.allCases.enumerated().map { item($1.title, #selector(AppDelegate.preset(_:)), "\(($0 + 1) % 10)", [.command, .option], target: d, tag: $0) } + [.separator()]
-            + ["Orbital Elements", "Eclipses and Shadows", "Lagrange Points", "Distance and Scale", "All Science", "Minimal"].enumerated().map { item($1, #selector(AppDelegate.overlay(_:)), target: d, tag: $0) })
+            + ExplorationPreset.allCases.enumerated().map { item($1.title, #selector(AppDelegate.preset(_:)), $0 < 10 ? "\(($0 + 1) % 10)" : "", [.command, .option], target: d, tag: $0) } + [.separator()]
+            + ["Orbital Elements", "Eclipses and Shadows", "Lagrange Points", "Distance and Scale", "All Science", "Minimal"].enumerated().map { item($1, #selector(AppDelegate.overlay(_:)), target: d, tag: $0) } + [.separator()]
+            + ["Constellations", "Equatorial Grid", "Ecliptic Grid", "Star and Deep-Sky Names"].enumerated().map { item($1, #selector(AppDelegate.skyOverlay(_:)), target: d, tag: $0) })
         explore.delegate = d
         _ = menu("View", AppTab.allCases.enumerated().map { item($1.title, #selector(AppDelegate.openTab(_:)), "\($0 + 1)", target: d, tag: $0) }
             + [.separator(), item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])

@@ -1,6 +1,6 @@
 # Heliora roadmap
 
-Status, Dec 26, 2026: all three phases of the **Simulation Enhancement Track are built**, and so are the astrodynamics tools of 1.4.0 and the precision perturbations of 1.5.0, which await their desk test. The 2.0.0 game (combat, co-op and the Dyson campaign) is **parked** after Milestone 1 as a low-priority, long-term option.
+Status, Dec 26, 2026: all three phases of the **Simulation Enhancement Track are built**, and so are the astrodynamics tools of 1.4.0, the precision perturbations of 1.5.0 and the real sky of 1.6.0, which await their desk test. The 2.0.0 game (combat, co-op and the Dyson campaign) is **parked** after Milestone 1 as a low-priority, long-term option.
 
 ## 0. Direction: the simulator comes first
 
@@ -9,7 +9,7 @@ On Dec 25, 2026, David P. Rush approved the Simulation Enhancement Plan. Heliora
 On Dec 26, 2026, the direction was confirmed: Heliora is a space simulator first. Combat and co-op stay parked, unregistered and out of sight in Free Flight.
 
 ### The three phases
-Each phase ends in its own checked DMG and a desk test. Ground, skies and rings moved ahead on Dec 25, 2026, and tours moved ahead on Dec 26, 2026. Astrodynamics tools followed in 1.4.0, and precision perturbations in 1.5.0.
+Each phase ends in its own checked DMG and a desk test. Ground, skies and rings moved ahead on Dec 25, 2026, and tours moved ahead on Dec 26, 2026. Astrodynamics tools followed in 1.4.0, precision perturbations in 1.5.0, and the real sky in 1.6.0.
 
 | Phase | Content | Done when |
 | --- | --- | --- |
@@ -18,6 +18,7 @@ Each phase ends in its own checked DMG and a desk test. Ground, skies and rings 
 | **Sim 3. Tours, showcase and science overlays** (1.3.0, completed, awaiting its desk test) | Showcase Mode: nine stops in about eleven minutes, with captions, live figures, pause, stepping, loop and exit. Seven presets: Earth–Moon eclipse, Saturn ring shadow, Galilean resonance, Mars transfer window, Earth–Sun Lagrange points, Himalayan skim and Kraken Mare. Overlays for orbital elements, shadows, Lagrange points and scale | The tour runs unattended and can loop, every preset loads, leaving either returns the crew's flight unchanged, and every tour stop and preset holds 60 frames a second at 2560×1600 on an M1 |
 | **Astrodynamics** (1.4.0, built, awaiting its desk test) | 3D burn handles with a map camera, porkchop plots, six gravity-assist routes, Hohmann against torch, full orbital elements and ground track, docking with three fictional stations, flyby probes | A porkchop choice flies the matching Lambert transfer, a gravity assist can be planned and flown, a docking succeeds, and recordings still replay identically |
 | **Precision perturbations** (1.5.0, completed, awaiting its desk test) | The J2 pull of flattened bodies along their real poles, optional sunlight pressure with shadow cut-off, both for the ship, probes and planned paths. Presets for a Sun-synchronous orbit, a Molniya orbit and a solar sail. The Forces overlay, with switches and surface values that are remembered | Flown drift matches theory for the Sun-synchronous and Molniya orbits, a probe drifts visibly in sunlight, recordings replay identically, and every view holds 60 frames a second at 2560×1600 on an M1 |
+| **Real sky and observatory** (1.6.0, completed, awaiting its desk test) | 15,341 real stars to magnitude 7, the Milky Way at its galactic place, 88 constellations, equatorial and ecliptic grids, 43 deep-sky objects for the ship's telescope, and three observatory presets. Sky switches that are remembered | Ten reference objects stand within 0.05° of their J2000 places, every switch and preset works and returns the flight unchanged, recordings replay identically, and every view holds 60 frames a second at 2560×1600 on an M1 |
 
 ### Defaults, locked Dec 25, 2026
 

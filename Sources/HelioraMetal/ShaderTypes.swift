@@ -22,6 +22,8 @@ struct FrameUniforms {
     var shipSun = SIMD4<Float>(1, 0.965, 0.91, 0), shipSky = SIMD4<Float>.zero
     /// Eye adaptation: strength, least, most, and the share of the way taken in this frame.
     var adapt = SIMD4<Float>(0, 1, 1, 1)
+    /// Direction and angular radius of the brightest lit body, then the strength of its glare, the size of the stars and the light that a telescope adds.
+    var glare = SIMD4<Float>.zero, sky = SIMD4<Float>(0, 1, 0, 0)
 }
 
 struct SphereInstance {
@@ -39,6 +41,8 @@ struct SphereInstance {
 }
 
 struct SpriteInstance { var position: SIMD4<Float>; var color: SIMD4<Float> }
+struct StarData { var direction: SIMD4<Float>, color: SIMD4<Float> }
+struct DeepSkyData { var direction: SIMD4<Float>, longAxis: SIMD4<Float>, shortAxis: SIMD4<Float>, look: SIMD4<Float>, more: SIMD4<Float> }
 struct SegmentInstance { var a: SIMD4<Float>, b: SIMD4<Float>, color: SIMD4<Float>, style: SIMD4<Float> }
 struct RockInstance { var position: SIMD4<Float>, spin: SIMD4<Float> }
 struct PlumeInstance { var origin: SIMD4<Float>, axis: SIMD4<Float>, color: SIMD4<Float>, shape: SIMD4<Float> }

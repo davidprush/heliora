@@ -29,6 +29,7 @@ enum SelfCheck {
         try scenes(model, window)
         try voyages(model, window)
         try forces(model, window)
+        try observatory(model, window)
         model.shutDown()
         window.close()
         print("Self check passed")
@@ -170,6 +171,22 @@ enum SelfCheck {
         guard model.settings.forces == before else { throw RendererError.render("a preset changed the crew's own forces") }
         try verify(model.simulation, "The flight with J2 and sunlight")
         model.science = .none
+    }
+
+    /// Everything new in 1.6.0: true places on the sky, the switches, the telescope and the observatory, with the ship's flight recorded all the while.
+    private static func observatory(_ model: AppModel, _ window: NSWindow) throws {
+        let sim = model.simulation
+        sim.issue(.newFlight(.freeFlight)); sim.issue(.pause(true)); sim.startRecording()
+        try ObservatoryStages.check(model) { name in
+            let frames = model.framesDrawn
+            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+            if model.framesDrawn == frames, let view = find(window.contentView) { for _ in 0..<8 { autoreleasepool { view.draw() } } }
+            guard model.framesDrawn > frames else { throw RendererError.render("nothing was drawn in \(name)") }
+        }
+        sim.issue(.pause(false)); sim.issue(.throttle(0.4))
+        for _ in 0..<300 { sim.step(realSeconds: 1.0 / 60) }
+        sim.issue(.throttle(0))
+        try verify(sim, "The flight under the real sky")
     }
 
     /// Plays a recording again and compares where it ends.

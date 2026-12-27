@@ -17,6 +17,8 @@ struct Frame {
     float4 flow;                    // direction of the ship through the air; w: entry heat, or -1 inside the rings
     float4 shipSun, shipSky;        // colour of sunlight at the ship and light from the sky around it; w: 1 in air
     float4 adapt;                   // eye adaptation: strength, least, most, share of the way in this frame
+    float4 glare;                   // direction to the brightest lit body; w: its angular radius
+    float4 sky;                     // strength of its glare, size of the stars, light that a telescope adds from 0 to 1
 };
 
 struct Sphere {
@@ -135,27 +137,7 @@ vertex ScreenOut screenVertex(uint id [[vertex_id]]) {
     return { float4(p * 2 - 1, 0, 1), float2(p.x, 1 - p.y) };
 }
 
-/// Paints the sky once, as the six faces of a cube.
-kernel void skyFaces(uint3 id [[thread_position_in_grid]], texturecube<float, access::write> out [[texture(0)]], texture3d<float> noiseMap [[texture(1)]]) {
-    float2 a = (float2(id.xy) + 0.5) / float(out.get_width()) * 2 - 1;
-    float3 faces[6] = { float3(1, -a.y, -a.x), float3(-1, -a.y, a.x), float3(a.x, 1, a.y), float3(a.x, -1, -a.y), float3(a.x, -a.y, 1), float3(-a.x, -a.y, -1) }, d = normalize(faces[id.z]);
-    // The galactic plane, tilted 60 degrees to the ecliptic.
-    float3 pole = normalize(float3(-0.09, -0.86, 0.50)), core = normalize(float3(-0.05, -0.99, -0.10));
-    float lat = dot(d, pole), toward = saturate(dot(d, core) * 0.5 + 0.5);
-    float n = 0, dust = 0, a1 = 0.5, a2 = 0.5, f = 1;
-    for (int i = 0; i < 4; i++) { n += noise(noiseMap, d * 5 * f + float(i) * 3.71, 0.0).w * a1; dust += noise(noiseMap, (d * 9 + 3) * f + float(i) * 3.71, 0.0).w * a2; a1 *= 0.55; a2 *= 0.6; f *= 2.03; }
-    float band = exp(-lat * lat * mix(38.0, 15.0, toward)) * (0.55 + 0.9 * n) * (0.28 + 0.95 * toward * toward);
-    band *= 1 - 0.75 * smoothstep(0.0, 0.32, dust + 0.16 - abs(lat) * 2.2);
-    float3 color = float3(0.0012, 0.0018, 0.0036) + max(band, 0.0) * mix(float3(0.016, 0.022, 0.040), float3(0.052, 0.040, 0.032), toward * toward);
-    out.write(float4(color * 64, 1), id.xy, id.z);
-}
-
-fragment float4 skyFragment(ScreenOut in [[stage_in]], constant Frame &frame [[buffer(0)]], texturecube<float> sky [[texture(18)]]) {
-    float2 s = float2(in.uv.x * 2 - 1, 1 - in.uv.y * 2);
-    return float4(sky.sample(clampSampler, frame.forward.xyz + s.x * frame.right.w * frame.right.xyz + s.y * frame.up.w * frame.up.xyz).rgb * (frame.options.y / 64), 1);
-}
-
-// MARK: - Point sprites: stars, belt, beacons and markers
+// MARK: - Point sprites: belt, beacons and markers
 
 struct Sprite { float4 position; float4 color; };   // w: size in pixels (negative: direction at infinity); w: shape
 struct SpriteOut { float4 position [[position]]; float2 uv; float3 color; float shape [[flat]]; float size [[flat]]; };

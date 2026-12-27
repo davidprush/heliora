@@ -22,13 +22,15 @@ public struct RenderOptions: Hashable, Sendable {
     /// Strength of the planets' orbit lines in space.
     public var orbitGlow = 1.0
     public var overlays = SceneOverlays()
+    /// Constellations, grids and names on the sky.
+    public var sky = SkyOverlays()
     /// Stations with their orbits and names.
     public var showStations = true
     public init() {}
 }
 
 public struct SceneLabel: Identifiable, Sendable {
-    public enum Style: Sendable { case planet, moon, sun, ship, target, node, apsis, swarm, contact, hostile, lagrange, landmark, station, probe }
+    public enum Style: Sendable { case planet, moon, sun, ship, target, node, apsis, swarm, contact, hostile, lagrange, landmark, station, probe, constellation, star, deepSky, grid, ecliptic }
     public var id: String
     public var text: String
     /// 0...1 from the top left.
@@ -40,6 +42,8 @@ public struct SceneLabel: Identifiable, Sendable {
     /// Set for sensor contacts.
     public var contact: UUID?
     public var lagrange: LagrangeID?
+    /// Set for deep-sky objects.
+    public var deepSky: String?
 }
 
 /// Everything the renderer needs for one frame.
@@ -51,6 +55,7 @@ public struct RenderScene {
     var suns: [SphereInstance] = []
     var sprites: [SpriteInstance] = []
     var segments: [SegmentInstance] = []
+    var deepSky: [DeepSkyData] = []
     var rocks: [RockInstance] = []
     var rockSun = SIMD4<Float>.zero
     var plumes: [PlumeInstance] = []
@@ -86,9 +91,8 @@ public final class SceneBuilder {
     private let belt = AsteroidBelt()
     private let swarm = SurveyBeacons()
     private var beltTime: Double?, swarmTime: Double?, beltPositions: [SIMD3<Float>] = [], swarmPositions: [SIMD3<Float>] = []
-    private let stars: [SpriteInstance]
-    /// Stars at the size and brightness of the last picture, and orbit lines that hardly change from frame to frame.
-    private var scaledStars: (scale: Float, boost: Float, sprites: [SpriteInstance]) = (0, 0, [])
+    /// Lines on the sky and orbit lines, which hardly change from frame to frame.
+    var skyLines: [SkyLineKey: [SegmentInstance]] = [:]
     private var paths: [PathKey: (time: Double, points: [Vec3])] = [:]
     private struct PathKey: Hashable { var id: BodyID; var isOrrery: Bool }
     /// The Lagrange point that the crew has picked.
@@ -103,23 +107,6 @@ public final class SceneBuilder {
 
     public init(compute: any ComputeBackend = CPUComputeBackend()) {
         self.compute = compute
-        stars = SceneBuilder.makeStars()
-    }
-
-    private static func makeStars() -> [SpriteInstance] {
-        var random = SeededRandom(seed: 77)
-        // The same galactic pole as the background band, where faint stars crowd together.
-        let pole = Vec3(-0.09, -0.86, 0.50).normalizedOrZero
-        return (0..<9000).map { i in
-            var d = Vec3.zero
-            repeat {
-                let z = random.range(-1, 1), a = random.range(0, 2 * .pi), r = sqrt(1 - z * z)
-                d = Vec3(r * cos(a), r * sin(a), z)
-            } while i > 3800 && random.unit() > exp(-pow(d.dot(pole) * 2.6, 2))
-            let magnitude = pow(random.unit(), 7), warmth = random.unit()
-            let tint: SIMD3<Float> = warmth < 0.25 ? [1, 0.80, 0.62] : warmth < 0.62 ? [1, 0.96, 0.92] : [0.72, 0.83, 1]
-            return SpriteInstance(position: SIMD4(d.float, -Float(1.5 + 3.4 * magnitude)), color: SIMD4(tint * Float(0.10 + 2.6 * magnitude + 0.16 * random.unit()), 0))
-        }
     }
 
     /// Moves the belt and the beacons on, if the picture shows them.
@@ -139,7 +126,7 @@ public final class SceneBuilder {
         return points
     }
 
-    private func begin(_ pose: CameraPose, size: SIMD2<Float>, options: RenderOptions, clock: Double, starBoost: Float = 1) -> RenderScene {
+    func begin(_ pose: CameraPose, size: SIMD2<Float>, options: RenderOptions, clock: Double) -> RenderScene {
         var scene = RenderScene()
         scene.pose = pose
         scene.options = options
@@ -147,13 +134,7 @@ public final class SceneBuilder {
         scene.frame.sun.w = Float(clock)
         scene.frame.options = SIMD4(Float(options.atmosphereSteps), Float(options.starBrightness), Float(options.exposure), 0)
         scene.frame.shipState.w = Float(options.bloom)
-        // Stars keep their apparent size when the picture is larger.
-        let scale = max(1, size.y / 900)
-        if scaledStars.scale != scale || scaledStars.boost != starBoost {
-            scaledStars = (scale, starBoost, stars.map { var s = $0; s.position.w *= scale; s.color *= SIMD4(starBoost, starBoost, starBoost, 1); return s })
-        }
-        scene.sprites.reserveCapacity(scaledStars.sprites.count + 3000)
-        scene.sprites.append(contentsOf: scaledStars.sprites)
+        addDeepSky(to: &scene, size: size)
         return scene
     }
 
@@ -325,6 +306,8 @@ public final class SceneBuilder {
         addOverlays(eph, camera: camera, aspect: aspect, scale: scale, to: &scene)
         if options.overlays.forces, isMap, reference != .sol { addForces(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
         if options.showBeacons, options.showMarkers { addBeacons(sim, camera: camera, aspect: aspect, scale: scale, to: &scene) }
+        addGlare(to: &scene, aspect: aspect)
+        addSkyOverlays(to: &scene, aspect: aspect, scale: scale)
         sort(&scene)
         return scene
     }
@@ -374,7 +357,6 @@ public final class SceneBuilder {
         let height = Double(air.frame.sun.x * air.frame.up.x + air.frame.sun.y * air.frame.up.y + air.frame.sun.z * air.frame.up.z), polar = abs(q.inverse.act(arm).normalizedOrZero.z)
         if height > -0.07 || polar < 0.6 { scene.auroras.removeAll { SIMD3($0.center.x, $0.center.y, $0.center.z) == center.float } }
         scene.frame.options.y *= fade
-        for i in 0..<min(stars.count, scene.sprites.count) { scene.sprites[i].color *= SIMD4(fade, fade, fade, 1) }
     }
 
     /// Light on the ship from the sky, the glow of entry and the ice of the rings.
@@ -573,7 +555,7 @@ public final class SceneBuilder {
         let eph = sim.ephemeris, center = SceneBuilder.orreryCenter(Catalog.body(focus), eph), aspect = Double(size.x / size.y), scale = max(1, size.y / 900)
         let out = Vec3(cos(rig.pitch) * cos(rig.yaw), cos(rig.pitch) * sin(rig.yaw), sin(rig.pitch))
         let pose = CameraPose(position: center + out * rig.distance, forward: -out, up: [0, 0, 1], fieldOfView: rig.fieldOfView, near: 0.02), camera = pose.position
-        var scene = begin(pose, size: size, options: options, clock: clock, starBoost: 1.7)
+        var scene = begin(pose, size: size, options: options, clock: clock)
 
         // A soft light from the viewer keeps planets readable when the Sun is behind them.
         scene.frame.options.w = 0.30
@@ -639,6 +621,7 @@ public final class SceneBuilder {
             let a = sim.shipState.position, b = t.goal().position
             polyline((0...100).map { SceneBuilder.orreryPoint(a + (b - a) * Double($0) / 100) - camera }, alpha: { _ in 0.95 }, color: [0.35, 1.0, 1.0], width: 2.2, dash: 26, scale: scale, to: &scene)
         }
+        addSkyOverlays(to: &scene, aspect: aspect, scale: scale)
         sort(&scene)
         return scene
     }
@@ -766,6 +749,7 @@ public final class SceneBuilder {
             add(other, center: eph[other.id].position - here - pose.position, radius: other.radius, sun: -eph[other.id].position, time: time, clock: clock, to: &scene, size: size, brightness: 1, sky: eph)
         }
         if body.kind == .comet { addComet(id, center: -pose.position, scale: 1, eph, to: &scene, size: size) }
+        addGlare(to: &scene, aspect: Double(size.x / size.y))
         sort(&scene)
         return scene
     }

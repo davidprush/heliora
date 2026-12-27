@@ -137,7 +137,7 @@ struct PresetHUD: View {
             HStack(spacing: 6) {
                 ForEach(preset.seats.indices, id: \.self) { i in SceneChip(preset.seats[i], on: model.run.view == i) { model.chooseView(i) } }
                 Spacer(minLength: 6)
-                SceneChip("Fly from here", icon: "paperplane.fill") { model.flyFromHere() }
+                if !preset.isObservatory { SceneChip("Fly from here", icon: "paperplane.fill") { model.flyFromHere() } }
                 SceneChip("Free Flight", icon: "xmark", on: true, help: "Return to Free Flight") { model.returnToFlight() }
             }
         }.frame(maxWidth: 560).sceneCard()

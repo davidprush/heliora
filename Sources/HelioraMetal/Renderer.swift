@@ -48,6 +48,8 @@ public final class Renderer {
     private var hullShade: HullShade?
     /// The Milky Way and the dark around it as a cube map. It never changes, so it is painted once.
     private let skyMap: MTLTexture
+    /// The stars of the catalogue. They never change, so they stay on the graphics chip.
+    private let starStore: MTLBuffer, starCount: Int
     private struct Targets { let width, height, samples: Int; let color: MTLTexture?, depth: MTLTexture, resolved: MTLTexture; let downs: [MTLTexture]; let eye: MTLBuffer }
 
     public init(device wanted: MTLDevice? = nil) throws {
@@ -77,6 +79,9 @@ public final class Renderer {
         guard let m = library.makeFunction(name: "meterExposure") else { throw RendererError.shader("meterExposure is missing") }
         meter = try device.makeComputePipelineState(function: m)
 
+        let points = SkyData.points
+        guard !points.isEmpty, let kept = device.makeBuffer(bytes: points, length: points.count * MemoryLayout<StarData>.stride) else { throw RendererError.missingResource("Sky/stars.bin") }
+        starStore = kept; starCount = points.count
         skyMap = try Textures.sky(device: device, library: library, queue: queue, noise: noise)
 
         let mesh = MeridianMesh.build(), rock = MeridianMesh.rock(seed: 2.4)
@@ -392,6 +397,10 @@ public final class Renderer {
             e.setRenderPipelineState(p.sky)
             e.setDepthStencilState(readDepth)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            if !scene.deepSky.isEmpty { instances(scene.deepSky, try pipeline("deepSkyVertex", "deepSkyFragment", samples: samples), readDepth) }
+            e.setRenderPipelineState(try pipeline("starVertex", "starFragment", samples: samples)); e.setDepthStencilState(readDepth)
+            e.setVertexBuffer(starStore, offset: 0, index: 1)
+            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: starCount)
         }
         let hasAir = scene.air != nil, spriteStore = store(scene.sprites)
         func sprites(_ range: Range<Int>) {

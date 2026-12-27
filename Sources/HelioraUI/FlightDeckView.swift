@@ -8,6 +8,7 @@ struct FlightDeckView: View {
     var body: some View {
         ZStack {
             SceneView(model: model, kind: .flight)
+            if model.deck == .preset(.andromeda) { Eyepiece() }
             Color.black.opacity(model.curtain).allowsHitTesting(false)
             GeometryReader { g in
                 switch model.deck {
@@ -17,6 +18,21 @@ struct FlightDeckView: View {
                 }
             }
         }
+    }
+}
+
+/// The round field of a telescope: cross hairs and a rim over the full view.
+private struct Eyepiece: View {
+    var body: some View {
+        Canvas { c, size in
+            let m = CGPoint(x: size.width / 2, y: size.height / 2), r = min(size.width, size.height) * 0.485, line = Color(red: 0.55, green: 0.85, blue: 1)
+            var outside = Path(CGRect(origin: .zero, size: size)); outside.addEllipse(in: CGRect(x: m.x - r, y: m.y - r, width: 2 * r, height: 2 * r))
+            c.fill(outside, with: .color(.black.opacity(0.55)), style: FillStyle(eoFill: true))
+            c.stroke(Path(ellipseIn: CGRect(x: m.x - r, y: m.y - r, width: 2 * r, height: 2 * r)), with: .color(line.opacity(0.35)), lineWidth: 1)
+            var p = Path()
+            for k in 0..<72 { let a = Double(k) * .pi / 36, s = k % 18 == 0 ? 0.90 : k % 6 == 0 ? 0.965 : 0.982; p.move(to: CGPoint(x: m.x + cos(a) * r, y: m.y + sin(a) * r)); p.addLine(to: CGPoint(x: m.x + cos(a) * r * s, y: m.y + sin(a) * r * s)) }
+            c.stroke(p, with: .color(line.opacity(0.35)), lineWidth: 1)
+        }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 

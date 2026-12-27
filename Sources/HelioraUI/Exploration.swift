@@ -75,6 +75,12 @@ extension AppModel {
         set { if deck.preset == nil { settings.science = newValue } else { presetScience = newValue }; refresh() }
     }
 
+    /// Constellations, grids and names on the sky, kept in the same way.
+    public var sky: SkyOverlays {
+        get { deck.preset == nil ? settings.sky : presetSky }
+        set { if deck.preset == nil { settings.sky = newValue } else { presetSky = newValue }; refresh() }
+    }
+
     // MARK: Showcase
 
     /// Starts the tour with a glide from the crew's own camera, or ends it.
@@ -119,7 +125,7 @@ extension AppModel {
         guard deck != .preset(p) || tab != .flight, !run.isCutting else { return }
         sound.play(.click)
         cut { [self] in
-            tab = .flight; deck = .preset(p); presetScience = p.overlays; notice = nil
+            tab = .flight; deck = .preset(p); presetScience = p.overlays; presetSky = p.sky; notice = nil
             stage.restore(SavedFlight(time: p.date, ship: simulation.ship, target: p.target))
             stage.issue(.pause(false)); stage.hold = .stabilize
             run.shot = p.views.first?.shot; run.from = nil; run.blend = 1; run.view = 0
@@ -167,7 +173,7 @@ extension AppModel {
     }
     /// Leaves the tour or the preset and carries on flying from the place in the picture, at its date.
     public func flyFromHere() {
-        guard deck != .flight, !run.isCutting else { return }
+        guard deck != .flight, deck.preset?.isObservatory != true, !run.isCutting else { return }
         let time = stage.time, preset = deck.preset, id = preset?.subject ?? run.director.current.subject, orbit = stage.ship.local, wanted = stage.perturbations
         cut { [self] in
             deck = .flight; keepAwake()
@@ -271,6 +277,9 @@ extension AppModel {
                 let glow = run.director.orbitGlow
                 o.showOrbits = glow > 0.001; o.orbitGlow = 3 * glow
                 if run.director.current.showsPoints, !run.director.isTravelling { o.overlays.points = true }
+            } else if deck.preset?.isObservatory == true {
+                // Only the sky, and the names of the worlds in it.
+                o.showOrbits = false; o.showStations = false; o.showBelt = false; o.showMarkers = deck.preset == .zodiac
             } else { o.showOrbits = true; o.orbitGlow = 0.8 }
             return scenes.flight(stage, rig: .flight(.chase), pose: stagePose, size: size, options: o, clock: time)
         }
@@ -373,10 +382,22 @@ extension AppModel {
         if isTouring { explore.tour = tourCard(sky, eye: eye) }
     }
 
+    private func facts(of o: DeepSkyObject) -> [TourCard.Fact] {
+        [("Object", o.fullName), ("Type", o.type), ("Right ascension", SkyFrame.text(ra: o.ra)), ("Declination", SkyFrame.text(dec: o.dec)), ("Constellation", o.constellation), ("Magnitude", String(format: "%.1f", o.magnitude)), ("Width", o.sizeText), ("Distance", o.distanceText)].map { TourCard.Fact(name: $0.0, value: $0.1) }
+    }
     private func presetFacts(_ p: ExplorationPreset, _ sky: EphemerisSnapshot) -> [TourCard.Fact] {
         func fact(_ n: String, _ v: String) -> TourCard.Fact { .init(name: n, value: v) }
         func day(_ t: SimulationTime) -> String { String(t.label.prefix { $0 != "·" }).trimmingCharacters(in: .whitespaces) }
         switch p {
+        case .orion:
+            let stars = SkyData.stars, seat = run.view
+            if seat == 1, let o = DeepSkyObject.find("M42") { return facts(of: o) }
+            func star(_ n: String) -> TourCard.Fact? { stars?.star(named: n).map { fact(n, String(format: "mag %.2f", $0.magnitude).replacingOccurrences(of: "-", with: "−") + " · " + Readout.grouped(($0.temperature / 100).rounded() * 100) + " K") } }
+            return [fact("Stars in the sky", Readout.grouped(Double(stars?.stars.count ?? 0)) + " to magnitude 7")] + (seat == 0 ? ["Rigel", "Betelgeuse", "Sirius"] : ["Antares", "Shaula", "Nunki"]).compactMap(star)
+        case .andromeda: return ExplorationPreset.sights.indices.contains(run.view) ? facts(of: ExplorationPreset.sights[run.view]) : []
+        case .zodiac:
+            func at(_ id: BodyID) -> String { let e = SkyFrame.ecliptic(sky[id].position - sky[.earth].position); return String(format: "λ %.1f°  β %+.1f°", e.longitude, abs(e.latitude) < 0.05 ? 0 : e.latitude).replacingOccurrences(of: "-", with: "−") }
+            return [fact("Tilt of the equator", String(format: "%.4f°", SkyFrame.obliquity)), fact("Sol", at(.sol)), fact("Moon", at(.moon)), fact("Jupiter", at(.jupiter)), fact("Constellations", "\(SkyData.constellations.count)")]
         case .eclipse:
             let far = (sky[.moon].position - sky[.earth].position).length, near = far - Catalog.body(.earth).radius
             return [fact("Moon's range", Readout.distance(far)), fact("Moon's width at noon", Readout.arc(Observation.angularDiameter(radius: Catalog.body(.moon).radius, range: near))), fact("Sol's width", Readout.arc(Observation.angularDiameter(radius: Catalog.body(.sol).radius, range: sky[.earth].position.length)))]

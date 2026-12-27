@@ -33,6 +33,7 @@ struct SciencePanel: View {
         let now = store.science, on = model.science
         return VStack(alignment: .leading, spacing: 8) {
             switches(on).sceneCard()
+            sky(model.sky).sceneCard()
             if on.forces { ForcesCard(model: model, now: now, onProbes: $onProbes, controls: controls).sceneCard() }
             if on.orbit { orbit(now).sceneCard() }
             if on.shadow { shadow(now).sceneCard() }
@@ -56,12 +57,28 @@ struct SciencePanel: View {
             }
         }
     }
-    private func toggle(_ name: String, _ icon: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+    /// Switches for the starry sky.
+    private func sky(_ on: SkyOverlays) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 5) {
+                Caption("Sky"); Spacer(minLength: 0)
+                SceneChip("All", on: on == .all, help: "Everything on the sky") { model.sky = .all }
+                SceneChip("None", on: on.isEmpty, help: "Only the stars") { model.sky = .none }
+            }
+            LazyVGrid(columns: [GridItem(spacing: 5), GridItem()], spacing: 5) {
+                toggle("Figures", "point.3.connected.trianglepath.dotted", on.constellations, help: "Constellations with their names") { model.sky.constellations.toggle() }
+                toggle("Names", "character.cursor.ibeam", on.names, help: "Bright stars and deep-sky objects") { model.sky.names.toggle() }
+                toggle("RA / Dec", "globe", on.equatorial, help: "Equatorial grid") { model.sky.equatorial.toggle() }
+                toggle("Ecliptic", "sun.max.fill", on.ecliptic, help: "Ecliptic grid") { model.sky.ecliptic.toggle() }
+            }
+        }
+    }
+    private func toggle(_ name: String, _ icon: String, _ on: Bool, help: String = "", _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) { Image(systemName: icon).frame(width: 14); Text(name); Spacer(minLength: 0) }
                 .font(.system(size: 11.5, weight: .semibold)).padding(.horizontal, 8).padding(.vertical, 5).foregroundStyle(on ? .white : .primary)
                 .background(RoundedRectangle(cornerRadius: 7).fill(on ? Theme.accent : Color.primary.opacity(0.07))).contentShape(RoundedRectangle(cornerRadius: 7))
-        }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+        }.buttonStyle(.plain).help(help).accessibilityAddTraits(on ? .isSelected : [])
     }
 
     @ViewBuilder private func orbit(_ now: ScienceNow) -> some View {
