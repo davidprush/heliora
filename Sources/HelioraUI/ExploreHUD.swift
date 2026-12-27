@@ -94,7 +94,11 @@ struct PresetHUD: View {
                 }
                 controls(now).frame(maxWidth: .infinity)
             }
-            SciencePanel(model: model, store: store).frame(width: 262)
+            VStack(spacing: 8) {
+                if model.showsMachine { MachinePanel(store: model.machine) { model.toggleMachine() }.sceneCard() }
+                if preset == .transferSweep { SweepCard(desk: model.sweep).sceneCard() }
+                if !preset.isShowpiece { SciencePanel(model: model, store: store) }
+            }.frame(width: 262)
         }
         .fillFrame()
     }
@@ -130,14 +134,17 @@ struct PresetHUD: View {
                 Spacer(minLength: 6)
                 if preset.stage == .orbit { SceneChip("+30 days", icon: "forward.fill", on: model.run.lapse > 0, help: "Run ahead by 30 days") { model.lapse(days: 30) } }
                 SceneChip("", icon: now.isPaused ? "play.fill" : "pause.fill", on: now.isPaused, help: now.isPaused ? "Resume" : "Pause") { model.togglePause() }
-                SceneChip("", icon: "minus", help: "Slower") { model.changeWarp(-1) }
-                Text(Readout.warp(now.warp)).font(.system(size: 12.5, weight: .bold)).monospacedDigit().frame(width: 66)
-                SceneChip("", icon: "plus", help: "Faster") { model.changeWarp(1) }
+                if !preset.isShowpiece {
+                    SceneChip("", icon: "minus", help: "Slower") { model.changeWarp(-1) }
+                    Text(Readout.warp(now.warp)).font(.system(size: 12.5, weight: .bold)).monospacedDigit().frame(width: 66)
+                    SceneChip("", icon: "plus", help: "Faster") { model.changeWarp(1) }
+                }
+                SceneChip("", icon: "cpu", on: model.showsMachine, help: "Metal and MLX readings") { model.toggleMachine() }
             }
             HStack(spacing: 6) {
                 ForEach(preset.seats.indices, id: \.self) { i in SceneChip(preset.seats[i], on: model.run.view == i) { model.chooseView(i) } }
                 Spacer(minLength: 6)
-                if !preset.isObservatory { SceneChip("Fly from here", icon: "paperplane.fill") { model.flyFromHere() } }
+                if !preset.isObservatory { SceneChip(preset == .transferSweep ? "Planner" : "Fly from here", icon: "paperplane.fill", help: preset == .transferSweep ? "Open this sweep in the planner" : "Take the ship from here") { model.flyFromHere() } }
                 SceneChip("Free Flight", icon: "xmark", on: true, help: "Return to Free Flight") { model.returnToFlight() }
             }
         }.frame(maxWidth: 560).sceneCard()

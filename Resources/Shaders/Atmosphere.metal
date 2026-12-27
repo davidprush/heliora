@@ -34,6 +34,7 @@ static float toShell(float r, float mu, float radius) {
 }
 
 constexpr sampler tableSampler(filter::linear, address::clamp_to_edge);
+constexpr sampler nearestSampler(filter::nearest, address::clamp_to_edge);
 
 /// Light that comes from space down to a height, by the slope of the way out.
 static float3 lightFromSpace(constant AirFrame &a, texture2d<float> table, float r, float mu) {
@@ -84,10 +85,10 @@ static float3 airStretch(constant AirFrame &a, texture2d<float> table, texture2d
 static float2 skyPlace(constant AirFrame &a, float3 d) {
     float r = a.shape.x + a.up.w, dip = acos(clamp(sqrt(max(r * r - a.shape.x * a.shape.x, 0.0)) / r, -1.0, 1.0)), horizon = M_PI_F - dip, angle = acos(clamp(d.z, -1.0, 1.0)); float v;
     if (angle < horizon) v = 0.5 * (1 - sqrt(max(1 - angle / horizon, 0.0))); else v = 0.5 + 0.5 * sqrt(saturate((angle - horizon) / dip));
-    float level_ = length(d.xy), u = sqrt(saturate(0.5 - 0.5 * (level_ < 1e-5 ? 1 : d.x / level_))); return float2(u * 255.0 / 256 + 0.5 / 256, v * 159.0 / 160 + 0.5 / 160);
+    float level_ = length(d.xy), u = sqrt(saturate(0.5 - 0.5 * (level_ < 1e-5 ? 1 : d.x / level_))); return float2(u * 191.0 / 192 + 0.5 / 192, v * 107.0 / 108 + 0.5 / 108);
 }
 kernel void airSkyView(uint2 id [[thread_position_in_grid]], constant AirFrame &a [[buffer(0)]], texture2d<float, access::write> out [[texture(0)]], texture2d<float> table [[texture(1)]], texture2d<float> many [[texture(2)]]) {
-    float2 uv = float2(id) / float2(255, 159); float r = a.shape.x + a.up.w, dip = acos(clamp(sqrt(max(r * r - a.shape.x * a.shape.x, 0.0)) / r, -1.0, 1.0)), horizon = M_PI_F - dip, x = uv.y < 0.5 ? 1 - uv.y * 2 : uv.y * 2 - 1;
+    float2 uv = float2(id) / float2(191, 107); float r = a.shape.x + a.up.w, dip = acos(clamp(sqrt(max(r * r - a.shape.x * a.shape.x, 0.0)) / r, -1.0, 1.0)), horizon = M_PI_F - dip, x = uv.y < 0.5 ? 1 - uv.y * 2 : uv.y * 2 - 1;
     float angle = uv.y < 0.5 ? horizon * (1 - x * x) - 1e-4 : horizon + dip * x * x + 1e-4, cosine = 1 - 2 * uv.x * uv.x, s = sin(angle); float3 d = float3(s * cosine, s * sqrt(max(1 - cosine * cosine, 0.0)), cos(angle));
     float top = a.shape.y, start = 0; if (r > top) { start = toShell(r, d.z, top); if (start < 0) { out.write(float4(0, 0, 0, 1), id); return; } }
     float ground = toShell(r, d.z, a.shape.x), end; if (ground > 0) end = ground; else { float b = r * d.z; end = -b + sqrt(max(b * b - r * r + top * top, 0.0)); }
@@ -152,36 +153,41 @@ kernel void cloudWeather(uint2 id [[thread_position_in_grid]], constant AirFrame
 
 /// How thick a cloud is at a point, in shares of full density.
 static float coverAt(constant AirFrame &a, texture2d<float> weather, float3 p) { return saturate(weather.sample(tableSampler, weatherPlace(a, p), level(0)).r); }
-static float cloudAt(constant AirFrame &a, texture3d<float> puffs, float cover, float3 pattern, float h, bool fine) {
+static float cloudAt(constant AirFrame &a, texture3d<float> puffs, float cover, float3 pattern, float h, float fine) {
     float x = (h - a.deck.x) / (a.deck.y - a.deck.x); if (x <= 0 || x >= 1) return 0;
     if (cover < 0.02) return 0;
     // Puffs have flat bases and round heads. Heads grow taller where the cover is thick.
     float tall = a.deck.w > 1.5 ? 0.75 + 0.25 * cover : 0.30 + 0.70 * cover, shape = smoothstep(0.0, a.deck.w > 1.5 ? 0.25 : 0.07, x) * (1 - smoothstep(tall * 0.45, tall, x)); float3 q = pattern / (a.puff.x * 4); float4 n = puffs.sample(wrapSampler, q, level(0));
     float body = n.r * 0.80 + n.g * 0.20, d = saturate((body * shape - (1 - cover) * 0.92) / max(cover, 0.05)); if (d <= 0) return 0;
-    if (fine) { float4 e = puffs.sample(wrapSampler, q * 5.3 + 0.37, level(0)); float edge = mix(e.g, 1 - e.g, saturate(x * 4)) * 0.34 + (1 - e.b) * 0.10; d = saturate((d - edge * (1 - d)) / (1 - edge * 0.6)); }
+    if (fine > 0) { float4 e = puffs.sample(wrapSampler, q * 5.3 + 0.37, level(0)); float edge = mix(e.g, 1 - e.g, saturate(x * 4)) * 0.34 + (1 - e.b) * 0.10; d = saturate((d - edge * (1 - d)) / (1 - edge * 0.6));
+        // Close by, wisps come loose from the edges.
+        if (fine > 1 && d > 0) { float w = 1 - puffs.sample(wrapSampler, q * 19.7 + 0.71, level(0)).g; d = saturate(d - w * (fine - 1) * 0.42 * (1 - d)); } }
     return d * sqrt(d) * mix(0.55, 1.0, x);
 }
 
 static float gap_(float n) { return n > 6 ? 2.0 : n > 2 ? 1.4 : 1.0; }
-/// Marches through the cloud layer at half size. The second picture holds how far away the clouds are.
-kernel void cloudMarch(uint2 id [[thread_position_in_grid]], constant AirFrame &a [[buffer(0)]], constant Frame &frame [[buffer(1)]], texture2d<float, access::write> out [[texture(0)]], texture2d<float, access::write> far [[texture(1)]],
+struct CloudStep { float4x4 back; uint4 place; float4 size; };        // from this view to the last picture; place of the pixel among four, number of the step, whether the last picture may be used; size of the picture, share of a new pixel, clamp
+
+/// Marches through the cloud layer for one of every four pixels of the half-size picture. The second picture holds how far away the clouds are.
+kernel void cloudMarch(uint2 id [[thread_position_in_grid]], constant AirFrame &a [[buffer(0)]], constant Frame &frame [[buffer(1)]], constant CloudStep &step [[buffer(2)]], texture2d<float, access::write> out [[texture(0)]], texture2d<float, access::write> far [[texture(1)]],
                        texture2d<float> table [[texture(2)]], texture2d<float> weather [[texture(3)]], texture3d<float> puffs [[texture(4)]], texture3d<float> haze [[texture(5)]], texture3d<float> noiseMap [[texture(6)]]) {
-    float2 uv = (float2(id) + 0.5) / float2(out.get_width(), out.get_height()), s = uv * 2 - 1; float3 w = normalize(frame.forward.xyz + frame.right.xyz * s.x * frame.right.w - frame.up.xyz * s.y * frame.up.w), d = float3(dot(w, a.east.xyz), dot(w, a.side.xyz), dot(w, a.up.xyz));
+    float2 uv = (float2(id * 2 + step.place.xy) + 0.5) / step.size.xy, s = uv * 2 - 1; float3 w = normalize(frame.forward.xyz + frame.right.xyz * s.x * frame.right.w - frame.up.xyz * s.y * frame.up.w), d = float3(dot(w, a.east.xyz), dot(w, a.side.xyz), dot(w, a.up.xyz));
     float r = a.shape.x + a.up.w, low = a.shape.x + a.deck.x, high = a.shape.x + a.deck.y, h = a.up.w, ground = d.z < 0 ? toShell(r, d.z, a.shape.x) : -1, t0 = 0, t1 = -1; bool inside = false;
     if (h < a.deck.x) { if (ground < 0) { t0 = toShell(r, d.z, low); t1 = toShell(r, d.z, high); } }
     else if (h > a.deck.y) { t0 = d.z < 0 ? toShell(r, d.z, high) : -1; if (t0 >= 0) { t1 = toShell(r, d.z, low); if (t1 < 0) { float b = r * d.z; t1 = -b + sqrt(max(b * b - r * r + high * high, 0.0)); } } else t0 = 0; }
     else { inside = true; t1 = d.z < 0 ? toShell(r, d.z, low) : -1; if (t1 < 0) t1 = toShell(r, d.z, high); if (ground > 0 && a.deck.x < 0) t1 = ground; }
     float limit = a.puff.z * 0.96, thick = a.deck.y - a.deck.x; t1 = min(t1, min(limit, t0 + thick * 18));
     float3 L = float3(dot(a.sun.xyz, a.east.xyz), 0, dot(a.sun.xyz, a.up.xyz)), body = float3(a.bodyX.w, a.bodyY.w, a.bodyZ.w), dBody = float3(dot(w, a.bodyX.xyz), dot(w, a.bodyY.xyz), dot(w, a.bodyZ.xyz)), sBody = float3(dot(a.sun.xyz, a.bodyX.xyz), dot(a.sun.xyz, a.bodyY.xyz), dot(a.sun.xyz, a.bodyZ.xyz));
-    float c = dot(d, L), through = 1, reach = 0, weight = 0; float3 sum = 0, from = float3(0, 0, r); float jitter = fract(52.9829189 * fract(0.06711056 * id.x + 0.00583715 * id.y));
+    float c = dot(d, L), through = 1, reach = 0, weight = 0; float3 sum = 0, from = float3(0, 0, r); float jitter = fract(52.9829189 * fract(0.06711056 * id.x + 0.00583715 * id.y) + 0.61803399 * float(step.place.z >> 2));
     float ph[3]; for (int k = 0; k < 3; k++) { float f = pow(0.55, float(k)), g1 = 0.80 * f, g2 = -0.25 * f; ph[k] = mix((1 - g1 * g1) / pow(1 + g1 * g1 - 2 * g1 * c, 1.5), (1 - g2 * g2) / pow(1 + g2 * g2 - 2 * g2 * c, 1.5), 0.42) * 0.25 * pow(0.62, float(k)); }
+    ph[0] += 0.05 * (1 - 0.94 * 0.94) / pow(1 + 0.94 * 0.94 - 2 * 0.94 * c, 1.5);        // the silver lining around the Sun
     if (t1 > t0 && t0 < limit && a.deck.z > 0) {
-        const int steps = 72; float full = a.deck.z, size = a.puff.x / 3.2, way = t0, gap = 0, slim = inside ? 1e6 : thick / ((h > 25 ? 4.0 : 11.0) * max(abs(dot(from + d * t0, d) / length(from + d * t0)), 0.09));
+        const int steps = 84; float full = a.deck.z, size = a.puff.x / 3.2, way = t0, gap = 0, slim = inside ? 1e6 : thick / ((h > 25 ? 4.0 : 11.0) * max(abs(dot(from + d * t0, d) / length(from + d * t0)), 0.09));
         for (int i = 0; i < steps; i++) {
             // Steps grow with distance, and long ones pass over clear air.
-            float dt = min(clamp(way * 0.018, 0.12 * size, 3.0 * size) * gap_(gap), slim), t = way + dt * jitter; way += dt; if (t > t1) break; float3 p = from + d * t; float height = length(p) - a.shape.x, cover = coverAt(a, weather, p), dense = cloudAt(a, puffs, cover, body + dBody * t, height, t < 30 * size); if (dense <= 0.001) { gap += 1; continue; } gap = 0;
-            // Three steps towards the Sun, each longer than the one before.
-            float shade = 0, at = 0, next = thick * 0.06; for (int k = 0; k < (h > 25 ? 2 : 3); k++) { float m = at + next * 0.5; float3 g = p + L * m; shade += cloudAt(a, puffs, cover, body + dBody * t + sBody * m, length(g) - a.shape.x, false) * next; at += next; next *= 2.6; }
+            float dt = min(clamp(way * 0.018, 0.055 * size, 3.0 * size) * gap_(gap), slim), t = way + dt * jitter; way += dt; if (t > t1) break; float3 p = from + d * t; float height = length(p) - a.shape.x, cover = coverAt(a, weather, p), dense = cloudAt(a, puffs, cover, body + dBody * t, height, t < 30 * size ? 1 + saturate(1.25 - t / (6 * size)) : 0); if (dense <= 0.001) { gap += 1; continue; } gap = 0;
+            // Steps towards the Sun, each longer than the one before, so clouds stand in their own shade and in that of their neighbours.
+            float shade = 0, at = 0, next = thick * (h > 25 ? 0.05 : 0.035); for (int k = 0; k < (h > 25 ? 3 : 4); k++) { float m = at + next * 0.5; float3 g = p + L * m; shade += cloudAt(a, puffs, cover, body + dBody * t + sBody * m, length(g) - a.shape.x, 0) * next; at += next; next *= 2.6; }
             float up = length(p), depth = shade * full; float3 sun = sunFromSpace(a, table, up, dot(p, L) / up) * a.sun.w * a.side.w / M_PI_F; float glow = 0; for (int k = 0; k < 3; k++) glow += ph[k] * exp(-depth * pow(0.38, float(k)));
             float powder = 1 - 0.55 * exp(-dense * full * 0.5 - depth * 1.4); float x = saturate((height - a.deck.x) / thick); float3 light = sun * glow * powder * 4.6 + a.sky.rgb * (0.38 + 0.62 * x);
             float step_ = exp(-dense * full * dt), part = through * (1 - step_); sum += a.cloud.rgb * light * part; reach += t * part; weight += part; through *= step_; if (through < 0.05) { through = 0; break; }
@@ -201,9 +207,32 @@ kernel void cloudMarch(uint2 id [[thread_position_in_grid]], constant AirFrame &
     float fade = smoothstep(limit, limit * 0.72, mean); out.write(float4(sum, alpha) * fade, id); far.write(float4(mean), id);
 }
 
+/// Joins the new pixels with the picture of the last frame, which is moved to where its clouds are now.
+kernel void cloudResolve(uint2 id [[thread_position_in_grid]], constant Frame &frame [[buffer(1)]], constant CloudStep &step [[buffer(2)]], texture2d<float, access::write> out [[texture(0)]], texture2d<float, access::write> outFar [[texture(1)]],
+                         texture2d<float> fresh [[texture(2)]], texture2d<float> freshFar [[texture(3)]], texture2d<float> last [[texture(4)]], texture2d<float> lastFar [[texture(5)]]) {
+    int2 most = int2(fresh.get_width(), fresh.get_height()) - 1, c = min(int2(id / 2), most); bool own = all((id & 1) == step.place.xy);
+    // The spread of the new pixels around this one tells which old colours can still be right.
+    float4 mean = 0, square = 0, least = 1e9, top = -1e9; float near = 1e9; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { int2 q = clamp(c + int2(x, y), int2(0), most); float4 v = fresh.read(uint2(q)); mean += v; square += v * v; least = min(least, v); top = max(top, v); near = min(near, freshFar.read(uint2(q)).r); }
+    mean /= 9; float4 spread = sqrt(max(square / 9 - mean * mean, 0.0)); float4 now; float far;
+    if (own) { now = fresh.read(uint2(c)); far = freshFar.read(uint2(c)).r; }
+    else { float2 at = (float2(id) - float2(step.place.xy)) * 0.5 + 0.5; now = fresh.sample(tableSampler, at / float2(fresh.get_width(), fresh.get_height()), level(0)); far = freshFar.read(uint2(clamp(int2(at), int2(0), most))).r; }
+    float4 color = now; float2 s = (float2(id) + 0.5) / step.size.xy * 2 - 1; float3 w = normalize(frame.forward.xyz + frame.right.xyz * s.x * frame.right.w - frame.up.xyz * s.y * frame.up.w);
+    if (step.place.w > 0) {
+        float4 p = step.back * float4(w * (now.a > 0.02 ? far : near), 1); float2 uv = p.xy / p.w * float2(0.5, -0.5) + 0.5;
+        if (p.w > 0 && all(uv > 0) && all(uv < 1)) {
+            float4 old = last.sample(tableSampler, uv, level(0));
+            if (step.size.w > 0) old = clamp(old, max(least - 0.02, mean - spread * 1.6), min(top + 0.02, mean + spread * 1.6));
+            color = mix(old, now, own ? step.size.z : step.size.w * 0.06); float before = lastFar.sample(nearestSampler, uv, level(0)).r; if (!own && step.size.w <= 0) far = before;
+            // A pixel that shows an older cloud also keeps its distance, or the ground would hide it.
+            if (now.a <= 0.02 && color.a > 0.002) far = min(far, min(before, near));
+        }
+    }
+    out.write(color, id); outFar.write(float4(far), id);
+}
+
 struct CloudOut { float4 color [[color(0)]]; float depth [[depth(any)]]; };
 fragment CloudOut cloudFragment(ScreenOut in [[stage_in]], constant Frame &frame [[buffer(0)]], constant AirFrame &a [[buffer(1)]], texture2d<float> clouds [[texture(15)]], texture2d<float> far [[texture(16)]]) {
-    float2 px = 1.0 / float2(clouds.get_width(), clouds.get_height()), taps[4] = { float2(-0.6, -0.9), float2(0.9, -0.6), float2(0.6, 0.9), float2(-0.9, 0.6) }; float4 c = clouds.sample(tableSampler, in.uv, level(0)) * 2; for (int i = 0; i < 4; i++) c += clouds.sample(tableSampler, in.uv + taps[i] * px, level(0)); c /= 6;
+    float2 px = 0.72 / float2(clouds.get_width(), clouds.get_height()), taps[4] = { float2(-0.6, -0.9), float2(0.9, -0.6), float2(0.6, 0.9), float2(-0.9, 0.6) }; float4 c = clouds.sample(tableSampler, in.uv, level(0)) * 2; for (int i = 0; i < 4; i++) c += clouds.sample(tableSampler, in.uv + taps[i] * px, level(0)); c /= 6;
     if (c.a < 0.0004) discard_fragment();
     float4 around = far.gather(tableSampler, in.uv); float nearest_ = min(min(around.x, around.y), min(around.z, around.w));
     float2 q = in.uv * 2 - 1; float3 w = normalize(frame.forward.xyz + frame.right.xyz * q.x * frame.right.w - frame.up.xyz * q.y * frame.up.w); CloudOut o; o.color = c * a.east.w; o.depth = saturate(frame.forward.w / max(nearest_ * dot(w, frame.forward.xyz), frame.forward.w)); return o;

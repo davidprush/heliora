@@ -23,7 +23,7 @@ enum Headless {
 
     /// Plain Metal scenes, without the interface around them.
     static func renderScenes(to folder: URL, only: String?) throws {
-        let renderer = try Renderer(), builder = SceneBuilder(), size = SIMD2<Float>(2560, 1600)
+        let renderer = try Renderer(), builder = ShowcaseStages.builder(), size = SIMD2<Float>(2560, 1600)
         var options = RenderOptions()
         options.atmosphereSteps = 16
         func save(_ name: String, _ scene: @autoclosure () -> RenderScene) throws {
@@ -52,9 +52,10 @@ enum Headless {
             let sim = SurfaceScenes.simulation(s)
             try save("surface-" + s.name, builder.flight(sim, rig: s.rig, size: size, options: options, clock: 40))
         }
-        for (name, sim, rig) in SurfaceScenes.flights where only == nil || name.contains(only!) { let s = sim(); try save(name, builder.flight(s, rig: rig, size: size, options: options, clock: 40)) }
+        for (name, sim, rig) in SurfaceScenes.flights + ShowcaseStages.cockpits where only == nil || name.contains(only!) { let s = sim(); try save(name, builder.flight(s, rig: rig, size: size, options: options, clock: 40)) }
         for (name, scene) in skyScenes(builder, size: size, options: options) { try save(name, scene(0)) }
         for (name, model) in exploreScenes() where only == nil || name.contains(only!) { try save(name, model().deckScene(size)) }
+        for (name, model) in ShowcaseStages.pictures() where only == nil || name.contains(only!) { try save(name, model().deckScene(size)) }
         for (name, make) in VoyageStages.scenes(builder, size: size, options: options, only: only) { let scene = make(); try save(name, scene(0)) }
         for (name, make) in CinemaStages.scenes(builder, size: size, options: options, only: only) { let scene = make(); try save("cinema-" + name, scene(0)) }
         for (name, make) in ObservatoryStages.scenes(builder, size: size, options: options) where only == nil || name.contains(only!) { let scene = make(); try save(name.replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: ",", with: ""), scene(0)) }
@@ -107,7 +108,7 @@ enum Headless {
 
     /// The app icon, 1024 pixels: the ship climbing past the Earth's limb.
     static func renderIcon(to url: URL) throws {
-        let renderer = try Renderer(), builder = SceneBuilder(), size = SIMD2<Float>(1648, 1648)
+        let renderer = try Renderer(), builder = ShowcaseStages.builder(), size = SIMD2<Float>(1648, 1648)
         var o = RenderOptions()
         o.atmosphereSteps = 24; o.bloom = 0.5
         let planet = try renderer.image(builder.portrait(.earth, size: size, options: o, clock: 40, longitude: -92, latitude: 8, sun: [-0.80, 0.52, -0.12], fill: 1.22, shift: [0.30, -0.62], sky: true), width: 1648, height: 1648)
@@ -144,12 +145,19 @@ enum Headless {
     static func benchmark(frames: Int) throws {
         // The app draws on a thread of this quality, so the measurement does too.
         pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
-        let renderer = try Renderer(), builder = SceneBuilder(), size = SIMD2<Float>(2560, 1600)
+        let renderer = try Renderer(), builder = ShowcaseStages.builder(), size = SIMD2<Float>(2560, 1600)
+        // Particle steps overlap the drawing, as they do in the app, and none is left out.
+        builder.particles.runsAhead = true
         var options = GraphicsSettings().options(showOrbits: true, showTrajectory: true, showMarkers: true)
         options.samples = 4
-        print("Heliora Metal benchmark · \(renderer.device.name) · 2560x1600 · \(frames) frames a scene · 4x MSAA · CPU solver")
+        print("Heliora Metal benchmark · \(renderer.device.name) · 2560x1600 · \(frames) frames a scene · 4x MSAA · particles and sweeps on \(builder.particles.engine.name)")
+        renderer.passClock?.isOn = !CommandLine.arguments.contains("--no-pass-times")
         let sim = Simulation()
-        func run(_ name: String, _ scene: @escaping (Int) -> RenderScene, warmup: Int = 30) throws { print(try renderer.benchmark(name: name, width: 2560, height: 1600, frames: frames, warmup: warmup, scene: scene).line) }
+        func run(_ name: String, _ scene: @escaping (Int) -> RenderScene, warmup: Int = 30) throws {
+            renderer.passClock?.reset()
+            let line = try renderer.benchmark(name: name, width: 2560, height: 1600, frames: frames, warmup: warmup, scene: scene).line, t = renderer.passClock?.times.passes ?? [:]
+            print(line + " | " + FramePass.allCases.compactMap { p in t[p].map { String(format: "%@ %.2f", p.rawValue, $0) } }.joined(separator: ", "))
+        }
         func core(_ name: String, _ scene: @escaping (Int) -> RenderScene) throws { if value(after: "--only").map(name.contains) ?? true { try run(name, scene) } }
         try core("Flight, low Earth orbit") { i in sim.step(realSeconds: 1 / 60); var rig = CameraRig.flight(.chase); rig.yaw += Double(i) * 0.004; return builder.flight(sim, rig: rig, size: size, options: options, clock: Double(i) / 60) }
         try core("Solar Orrery") { i in var rig = CameraRig.orrery; rig.yaw += Double(i) * 0.002; return builder.orrery(sim, rig: rig, focus: .sol, size: size, options: options, clock: Double(i) / 60) }
@@ -190,14 +198,20 @@ enum Headless {
             if let only = value(after: "--only"), !name.contains(only) { return }
             let m = AppModel(still: true)
             m.settings.graphics.samples = 4
+            // The app draws the plot beside the scene on another thread, so it is not part of a frame.
+            m.sweep.drawsPlot = false; m.overlapCompute()
             prepare(m)
             try run(name) { i in m.playDeck(step); return m.deckScene(size, clock: Double(i) / 60) }
+            if let c = m.computeLine { print("  " + c) }
         }
         let tour = ShowcaseTour.standard
         try deck("Showcase, whole tour in fast motion", step: tour.duration / Double(frames + 30)) { $0.holdShowcase(stop: 0, share: 0) }
         try deck("Showcase, Earthrise") { $0.holdShowcase(stop: 1, leg: 1, share: 0.1) }
         for (stop, leg, share) in [(1, 0, 0.1), (2, 0, 0.1), (4, 0, 0.98), (5, 0, 0.1), (6, 0, 0.1), (8, 1, 0.2)] { try deck("Showcase, \(tour.stops[stop].title.lowercased().replacingOccurrences(of: "earth", with: "Earth"))") { $0.holdShowcase(stop: stop, leg: leg, share: share) } }
         for p in ExplorationPreset.allCases { try deck("Preset, \(p.title)") { $0.explore(p) } }
+        // The showpieces from their other seats, and the flight deck in every kind of place.
+        for p in ExplorationPreset.showpieces { for seat in 1...2 { try deck("Preset, \(p.title), seat \(seat + 1)") { $0.explore(p); $0.chooseView(seat) } } }
+        for (name, sim, rig) in ShowcaseStages.cockpits { let s = sim(); try core(name) { i in s.step(realSeconds: 1 / 60); return builder.flight(s, rig: rig, size: size, options: options, clock: Double(i) / 60) } }
         // The orbit presets on their other seats, with every overlay, and while a month runs past.
         for p in [ExplorationPreset.sunSynchronous, .molniya, .solarSail] {
             for seat in 1...2 { try deck("Preset, \(p.title), seat \(seat + 1)") { $0.explore(p); $0.chooseView(seat) } }

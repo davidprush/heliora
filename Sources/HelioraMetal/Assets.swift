@@ -35,7 +35,7 @@ public enum Resources {
     }
 
     /// The shader files form one library. Later files use what earlier ones define.
-    public static let shaderFiles = ["TerrainField", "Materials", "Heliora", "Ship", "Exhaust", "Atmosphere", "Rings", "Terrain", "Stations", "Sky", "Finish"]
+    public static let shaderFiles = ["TerrainField", "Materials", "Heliora", "Ship", "Exhaust", "Atmosphere", "Rings", "Grains", "Terrain", "Stations", "Cockpit", "Sky", "Finish"]
 
     /// The compiled library from the app, or one compiled now from the bundled source.
     public static func library(device: MTLDevice) throws -> MTLLibrary {

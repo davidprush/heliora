@@ -703,8 +703,8 @@ fragment SurfaceOut cometFragment(SphereOut in [[stage_in]], constant Frame &fra
         float root = coma * (ions ? 0.42 : 0.62), widen = len * (ions ? 0.035 : 0.105);
         // Where does the ray pass the tail? Each stretch of the curve is a tube that fits it closely, so the steps below fall inside the glow.
         float3 from = h; float bow = length(B) * 0.25;
-        for (int i = 1; i <= 10; i++) {
-            float s0 = float(i - 1) / 10.0, s = float(i) / 10.0; s0 *= s0; s *= s; float3 to = h + A * s + B * s * s, u = to - from; float L = length(u); u /= L;
+        for (int i = 1; i <= 7; i++) {
+            float s0 = float(i - 1) / 7.0, s = float(i) / 7.0; s0 *= s0; s *= s; float3 to = h + A * s + B * s * s, u = to - from; float L = length(u); u /= L;
             float reach = 2.5 * (root + widen * s) + bow * (s - s0) * (s - s0), c = dot(d, u), mu = -dot(from, u); float3 m = -from - u * mu, a = d - u * c; float aa = max(dot(a, a), 1e-9), mid = -dot(a, m) / aa, room = reach * reach - length_squared(m + a * mid);
             if (room > 0) {
                 float half_ = sqrt(room / aa), k = c < 0 ? min(c, -1e-6) : max(c, 1e-6), t0 = (-reach - mu) / k, t1 = (L + reach - mu) / k;
@@ -713,7 +713,7 @@ fragment SurfaceOut cometFragment(SphereOut in [[stage_in]], constant Frame &fra
             from = to;
         }
         lo = max(lo, 0.0); if (hi <= lo) discard_fragment();
-        const int steps = 10; float dt = (hi - lo) / steps, jitter = hash12(in.position.xy), sum = 0, inner = 0, weight = 0;
+        const int steps = 8; float dt = (hi - lo) / steps, jitter = hash12(in.position.xy), sum = 0, inner = 0, weight = 0;
         float3 e = normalize(cross(A, abs(A.z) < 0.9 * len ? float3(0, 0, 1) : float3(1, 0, 0))), k = cross(A / len, e); float skew = dot(A, B) / len2, tight = ions ? 2.308 : 1.875, fade = ions ? 1.1 : 1.7;
         for (int i = 0; i < steps; i++) {
             float t = lo + (i + 0.25 + 0.5 * jitter) * dt; float3 p = d * t - h; float s = dot(p, A) / len2; s = 2 * s / (1 + sqrt(max(1 + 4 * skew * s, 0.0))); if (s <= -0.01) continue;

@@ -9,7 +9,8 @@ struct OrreryView: View {
             ZStack {
                 SceneView(model: model, kind: .orrery)
                 OrreryHUD(model: model, store: model.telemetry).padding(12)
-            }
+                if model.showsMachine { MachinePanel(store: model.machine) { model.toggleMachine() }.frame(width: 238).hudCard().fillFrame(.trailing).padding(12) }
+            }.labelSpace()
             BodyPanel(model: model, store: model.telemetry).frame(width: 318).padding(12)
         }
     }
@@ -33,7 +34,7 @@ private struct OrreryHUD: View {
                     ActionButton("Sun view") { model.focus = .sol; model.orreryCamera = .orrery }
                     ActionButton("Inner planets") { model.focus = .sol; model.orreryCamera.distance = 58 }
                     ActionButton("Focus \(model.selected.name)") { model.focus = model.selected; model.orreryCamera.distance = 14 }
-                }.fixedSize().background(RoundedRectangle(cornerRadius: 9).fill(.black.opacity(0.62)).padding(-3)).environment(\.colorScheme, .dark)
+                }.fixedSize().background(RoundedRectangle(cornerRadius: 9).fill(.black.opacity(0.62)).padding(-3)).coversLabels().environment(\.colorScheme, .dark)
             }
             Spacer()
             HStack(alignment: .bottom) {

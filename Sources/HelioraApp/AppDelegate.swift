@@ -66,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func refuel(_ sender: Any?) { model.refuel() }
     @objc func pause(_ sender: Any?) { model.perform(.pause) }
     @objc func nextTarget(_ sender: Any?) { model.perform(.nextTarget) }
+    @objc func machine(_ sender: Any?) { model.toggleMachine() }
     @objc func camera(_ sender: Any?) { model.perform(.cycleCamera) }
 }
 
@@ -105,7 +106,7 @@ enum MainMenu {
             + ["Constellations", "Equatorial Grid", "Ecliptic Grid", "Star and Deep-Sky Names"].enumerated().map { item($1, #selector(AppDelegate.skyOverlay(_:)), target: d, tag: $0) })
         explore.delegate = d
         _ = menu("View", AppTab.allCases.enumerated().map { item($1.title, #selector(AppDelegate.openTab(_:)), "\($0 + 1)", target: d, tag: $0) }
-            + [.separator(), item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
+            + [.separator(), item("Metal and MLX Readings", #selector(AppDelegate.machine(_:)), "g", [.command, .shift], target: d), .separator(), item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
         NSApp.windowsMenu = menu("Window", [item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Zoom", #selector(NSWindow.performZoom(_:))), item("Close", #selector(NSWindow.performClose(_:)), "w")])
         return bar
     }

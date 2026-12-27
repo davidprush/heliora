@@ -27,7 +27,7 @@ let package = Package(
         .target(name: "HelioraAudio", dependencies: ["HelioraCore"], swiftSettings: optimised),
         .target(name: "HelioraInput", dependencies: ["HelioraCore"]),
         .target(name: "HelioraUI", dependencies: ["HelioraCore", "HelioraMLX", "HelioraMetal", "HelioraAudio", "HelioraInput"]),
-        .executableTarget(name: "HelioraApp", dependencies: ["HelioraCore", "HelioraMetal", "HelioraUI"]),
+        .executableTarget(name: "HelioraApp", dependencies: ["HelioraCore", "HelioraMetal", "HelioraUI", "HelioraMLX"]),
         .testTarget(name: "HelioraTests", dependencies: ["HelioraCore", "HelioraMLX", "HelioraMetal", "HelioraAudio", "HelioraInput", "HelioraUI"], exclude: ["Fixtures"])
     ],
     swiftLanguageModes: [.v5]

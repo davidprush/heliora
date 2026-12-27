@@ -31,6 +31,7 @@ enum SelfCheck {
         try forces(model, window)
         try observatory(model, window)
         try cinema(model, window)
+        try showpieces(model, window)
         model.shutDown()
         window.close()
         print("Self check passed")
@@ -208,6 +209,32 @@ enum SelfCheck {
         sim.issue(.throttle(0)); sim.issue(.steer(FlightInput()))
         for _ in 0..<120 { sim.step(realSeconds: 1.0 / 60) }
         try verify(sim, "The flight on torch and thrusters")
+    }
+
+    /// The four scenes of 1.8.0 drawn live from every seat, the live sweep, the readings, and a flight from the 3D flight deck.
+    private static func showpieces(_ model: AppModel, _ window: NSWindow) throws {
+        func draw(_ name: String) throws {
+            let frames = model.framesDrawn
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            if model.framesDrawn == frames, let view = find(window.contentView) { for _ in 0..<8 { autoreleasepool { view.draw() } }; RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+            guard model.framesDrawn > frames else { throw RendererError.render("nothing was drawn in \(name)") }
+        }
+        let sim = model.simulation, before = sim.snapshot
+        model.tab = .flight
+        for p in ExplorationPreset.showpieces {
+            model.explore(p)
+            for seat in p.seats.indices { model.chooseView(seat); try draw("\(p.title), seat \(seat + 1)") }
+            guard model.showsMachine else { throw RendererError.render("the readings are missing in \(p.title)") }
+        }
+        guard model.sweep.runs > 0, let trip = model.sweep.plan, trip.duration > 0 else { throw RendererError.render("the live sweep found no trip") }
+        print("Showcase scenes: \(ExplorationPreset.showpieces.count) drawn from \(ExplorationPreset.showpieces.reduce(0) { $0 + $1.seats.count }) seats, \(model.sweep.runs) sweeps on \(model.sweep.engine)")
+        model.returnToFlight()
+        guard sim.snapshot.ship == before.ship else { throw RendererError.render("the flight changed behind the showcase scenes") }
+        sim.issue(.newFlight(.freeFlight)); model.chooseCamera(.cockpit); try draw("The 3D flight deck")
+        sim.startRecording(); sim.issue(.throttle(0.6)); sim.issue(.steer(FlightInput(rotation: [0.3, 0.2, -0.4], translation: [0, 0, 0.4])))
+        for _ in 0..<240 { sim.step(realSeconds: 1.0 / 60) }
+        sim.issue(.throttle(0)); sim.issue(.steer(FlightInput()))
+        try verify(sim, "The flight from the 3D flight deck")
     }
 
     /// Plays a recording again and compares where it ends.

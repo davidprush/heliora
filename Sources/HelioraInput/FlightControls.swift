@@ -9,6 +9,8 @@ public enum ControlAction: String, CaseIterable, Codable, Hashable, Sendable {
     case toggleRadiators, toggleRadar, nextContact, faceContact, fire, takeAdvice
     /// Tours and presets.
     case showcase, nextStop, previousStop, leaveScene
+    /// The readings of Metal and MLX.
+    case machine
     /// Only taken while a tour or a preset is on, so other pages keep the arrow and Escape keys.
     public var isForScenes: Bool { self == .nextStop || self == .previousStop || self == .leaveScene }
 }
@@ -29,7 +31,7 @@ public struct KeyMap: Codable, Hashable, Sendable {
         18: .prograde, 19: .retrograde, 20: .normal, 21: .antinormal, 23: .radialOut, 22: .radialIn, 26: .faceTarget,
         15: .toggleRadiators, 5: .toggleRadar, 9: .nextContact, 11: .faceContact, 3: .fire, 4: .takeAdvice,
         16: .toggleGear, 46: .hover, 28: .land, 25: .takeOff, 29: .ascend,
-        124: .nextStop, 123: .previousStop, 53: .leaveScene
+        124: .nextStop, 123: .previousStop, 53: .leaveScene, 42: .machine
     ]
     public init() {}
 }

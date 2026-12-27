@@ -11,7 +11,7 @@ struct SceneCardStyle: ViewModifier {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(scheme == .dark ? Color(red: 0.45, green: 0.66, blue: 0.95).opacity(0.30) : .white.opacity(0.8), lineWidth: 1))
     }
 }
-extension View { func sceneCard(padding: CGFloat = 11) -> some View { modifier(SceneCardStyle(padding: padding)) } }
+extension View { func sceneCard(padding: CGFloat = 11) -> some View { modifier(SceneCardStyle(padding: padding)).coversLabels() } }
 
 /// Switches for the science overlays, each with its card below.
 struct SciencePanel: View {

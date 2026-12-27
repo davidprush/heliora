@@ -17,7 +17,7 @@ struct FlightDeckView: View {
                 case .preset(let p): PresetHUD(model: model, store: model.explore, preset: p, height: g.size.height).padding(12)
                 }
             }
-        }
+        }.labelSpace()
     }
 }
 
@@ -81,9 +81,11 @@ struct FlightHUD: View {
                     ForEach(CameraPreset.allCases) { c in
                         Button { model.chooseCamera(c) } label: { pill(c.title, on: model.flightCamera.preset == c) }.buttonStyle(.plain)
                     }
+                    Button { model.toggleMachine() } label: { pill("GPU", on: model.showsMachine) }.buttonStyle(.plain).help("Metal and MLX readings (\\ key)")
                 }
-                Text(t.time + (t.paused ? " · Paused" : "") + (t.sunlight.share < 0.999 && t.shadedBy != nil ? " · In the shadow of \(t.shadedBy!.name)" : "")).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.88)).shadow(color: .black, radius: 3)
+                Text(t.time + (t.paused ? " · Paused" : "") + (t.sunlight.share < 0.999 && t.shadedBy != nil ? " · In the shadow of \(t.shadedBy!.name)" : "")).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.88)).shadow(color: .black, radius: 3).coversLabels()
                 if let a = t.advice, a.action != .hold { advice(a) }
+                if model.showsMachine { MachinePanel(store: model.machine) { model.toggleMachine() }.frame(width: 238).hudCard().frame(maxWidth: .infinity, alignment: .trailing) }
                 Spacer(minLength: 0)
                 if model.science.scale { ScaleReader(store: model.explore, height: height).frame(maxWidth: 536, alignment: .leading) }
                 if let s = t.shadow, !t.rules.hasSystems { ShadowCard(report: s) }
@@ -103,7 +105,7 @@ struct FlightHUD: View {
 
     private func pill(_ text: String, on: Bool, wide: Bool = false) -> some View {
         Text(text).font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize().padding(.horizontal, wide ? 4 : 9).padding(.vertical, 5).frame(maxWidth: wide ? .infinity : nil).foregroundStyle(on ? .white : .white.opacity(0.75))
-            .background(Capsule().fill(on ? Theme.accent : Color.black.opacity(0.55))).overlay(Capsule().strokeBorder(.white.opacity(on ? 0 : 0.18))).contentShape(Capsule())
+            .background(Capsule().fill(on ? Theme.accent : Color.black.opacity(0.55))).overlay(Capsule().strokeBorder(.white.opacity(on ? 0 : 0.18))).contentShape(Capsule()).coversLabels()
     }
 
     private func shipCard(_ t: Telemetry) -> some View {

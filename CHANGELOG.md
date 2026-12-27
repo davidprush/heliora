@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.8.0 Metal & MLX Volumetric Showcase (build 10)
+
+Clouds, ring ice and launch windows are now worked out live on the graphics chip. Flight has not changed: recordings from 1.3.0 to 1.7.0 replay to the same state.
+
+### Added
+
+- Clouds with depth on the Earth, Jupiter and Saturn that you can fly through. They shade themselves, shine at their edges near the Sun, and stay steady from frame to frame.
+- 12,288 lumps of ice around the ship in Saturn's rings, each with its own shape, spin and drift. Entry sparks, comet dust and the asteroid belt use the same engine.
+- MLX as the engine for these particles, with a Swift fallback. Settings, Graphics, Compute switches between them.
+- Live Sweep in the Maneuver Planner: thousands of departure and arrival dates tried together, also by way of another planet, while you move the sliders. A click picks a trip, and the ship can fly it.
+- A 3D flight deck for the cockpit camera, with canopy frame, reflecting glass, planet light, and live screens for attitude, orbit, and drive with heat.
+- A panel of Metal and MLX readings: frame rate, time of each pass, particles, sweeps and memory. Press the backslash key.
+- Four showcase presets: Saturn ring skim, Earth cloud dive, Mars canyon low pass and Live MLX transfer sweep, each with three seats.
+- Craters a few metres across and boulders farther out on rocky worlds.
+
+### Changed
+
+- Ground shadows use four maps instead of three and blend where they meet, so near shadows are sharper and far ridges still cast theirs.
+- The benchmark lists the time of each Metal pass.
+
+### Fixed
+
+- Names in the 3D views keep clear of panels, buttons, the playback bar and the edge of the window.
+- The three screens of the 3D flight deck fit between the side panels and above the controls at every window size, with larger letters.
+
 ## 1.7.0 Photorealistic Ship, Planets & Visual Effects (build 9)
 
 The ship, the worlds and the gas around them are lit and shaded anew. Flight has not changed: recordings from 1.3.0 to 1.6.0 replay to the same state.

@@ -9,6 +9,7 @@ struct SceneView: View {
     enum Kind { case flight, orrery, planner, telescope, map }
     @ObservedObject var model: AppModel
     let kind: Kind
+    @Environment(\.coveredFrames) private var covered
 
     var body: some View {
         GeometryReader { g in
@@ -20,10 +21,10 @@ struct SceneView: View {
                 }.padding(30).fillFrame(.center).background(.black).environment(\.colorScheme, .dark)
             } else if let renderer = model.renderer {
                 if model.isStill {
-                    StillView(model: model, renderer: renderer, kind: kind, size: g.size)
+                    StillView(model: model, renderer: renderer, kind: kind, size: g.size).environment(\.coveredFrames, kind == .telescope ? [] : covered)
                 } else {
-                    MetalViewport(renderer: renderer) { configure($0) }
-                    LabelOverlay(store: kind == .flight ? model.flightLabels : kind == .map ? model.mapLabels : kind == .telescope ? model.telescopeLabels : model.orreryLabels)
+                    MetalViewport(renderer: renderer) { configure($0, g.size) }
+                    LabelOverlay(store: kind == .flight ? model.flightLabels : kind == .map ? model.mapLabels : kind == .telescope ? model.telescopeLabels : model.orreryLabels).environment(\.coveredFrames, kind == .telescope ? [] : covered)
                 }
             }
         }
@@ -32,7 +33,7 @@ struct SceneView: View {
         .accessibilityLabel(kind == .flight ? "Flight view" : kind == .telescope ? "Telescope view" : kind == .map ? "Orbit map" : "Solar System view")
     }
 
-    private func configure(_ v: HelioraMetalView) {
+    private func configure(_ v: HelioraMetalView, _ points: CGSize) {
         v.renderScale = model.settings.graphics.resolutionScale
         v.preferredFramesPerSecond = model.settings.graphics.frameCap
         if kind == .telescope {
@@ -42,7 +43,7 @@ struct SceneView: View {
             v.onZoom = { model.zoomTelescope(1 / $0) }
             return
         }
-        v.makeScene = { size, dt in kind == .flight ? model.flightScene(size, dt) : kind == .map ? model.mapScene(size, dt) : model.orreryScene(size, dt, plan: kind == .planner) }
+        v.makeScene = { size, dt in kind == .flight ? model.flightScene(size, dt, points: points) : kind == .map ? model.mapScene(size, dt) : model.orreryScene(size, dt, plan: kind == .planner) }
         let speed = model.settings.controls.mouseSensitivity
         if kind == .flight || kind == .map {
             v.onGrab = { p, a in kind == .map || (model.deck == .flight && model.flightCamera.preset == .map) ? model.grab(p, aspect: a) : false }
@@ -95,7 +96,7 @@ private struct StillView: View {
     let model: AppModel, renderer: Renderer, kind: SceneView.Kind, size: CGSize
     var body: some View {
         let pixels = SIMD2<Float>(Float(size.width * 2), Float(size.height * 2))
-        if size.width > 8, let scene = kind == .flight ? model.flightScene(pixels, 0) : kind == .map ? model.mapScene(pixels, 0) : kind == .telescope ? model.telescopeScene(pixels) : model.orreryScene(pixels, 0, plan: kind == .planner),
+        if size.width > 8, let scene = kind == .flight ? model.flightScene(pixels, 0, points: size) : kind == .map ? model.mapScene(pixels, 0) : kind == .telescope ? model.telescopeScene(pixels) : model.orreryScene(pixels, 0, plan: kind == .planner),
            let image = try? renderer.image(scene, width: Int(pixels.x), height: Int(pixels.y)) {
             Image(decorative: image, scale: 2).frame(width: size.width, height: size.height)
             LabelCanvas(labels: scene.labels)
@@ -110,18 +111,16 @@ private struct LabelOverlay: View {
 
 struct LabelCanvas: View {
     let labels: [SceneLabel]
+    @Environment(\.coveredFrames) private var covered
     var body: some View {
         Canvas { context, size in
             var taken: [CGRect] = []
             // Important labels are placed first; a label that would cover one is left out.
             for l in labels.sorted(by: { rank($0) < rank($1) }) where l.point.x > -0.02 && l.point.x < 1.02 && l.point.y > -0.02 && l.point.y < 1.02 {
                 let text = context.resolve(Text(l.text).font(font(l.style)).foregroundStyle(color(l)))
-                let box = text.measure(in: size), below = l.offset >= 0
-                let y = (l.point.y + l.offset) * size.height + (below ? 3 : -box.height)
-                var rect = CGRect(x: l.point.x * size.width - box.width / 2, y: y, width: box.width, height: box.height), tries = 0
-                func blocked() -> Bool { taken.contains { $0.insetBy(dx: l.id.hasPrefix("ring-") ? -9 : -3, dy: l.id.hasPrefix("ring-") ? -3 : -1).intersects(rect) } }
-                while blocked(), tries < 4, ![.moon, .grid, .ecliptic, .star].contains(l.style) { rect.origin.y += below ? 7 : -7; tries += 1 }
-                guard !blocked() else { continue }
+                let isRing = l.id.hasPrefix("ring-"), stays = [.moon, .grid, .ecliptic, .star].contains(l.style)
+                guard let rect = LabelLayout.place(text.measure(in: size), at: CGPoint(x: l.point.x * size.width, y: l.point.y * size.height), gap: l.offset * size.height, in: size, covered: covered,
+                                                   taken: { r in taken.contains { $0.insetBy(dx: isRing ? -9 : -3, dy: isRing ? -3 : -1).intersects(r) } }, tries: stays ? 0 : 4) else { continue }
                 taken.append(rect)
                 // Names on the bright rings get a dark plate.
                 if l.id.hasPrefix("ring-") { context.fill(Path(roundedRect: rect.insetBy(dx: -4, dy: -1), cornerRadius: 4), with: .color(.black.opacity(0.62))) }

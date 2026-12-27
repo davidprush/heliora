@@ -63,6 +63,18 @@ static float hullShadow(float3 at, depth2d<float> map) {
     return sum / 9;
 }
 
+/// Shadow maps of the ground, for the ship: from places relative to the camera to each map.
+struct LandShade { float4x4 maps[4]; float4 reach; };
+static float landShade(constant LandShade &f, depth2d_array<float> maps, float3 world, float3 n) {
+    if (f.reach.x <= 0) return 1;
+    constexpr sampler soft(filter::linear, address::clamp_to_edge, compare_func::less_equal);
+    for (int k = 0; k < 4; k++) {
+        float texel = f.reach[k] * 2 / float(maps.get_width()); float4 p = f.maps[k] * float4(world + n * texel * 1.6, 1); if (max(abs(p.x), abs(p.y)) > 0.96 || p.z > 0.999) continue;
+        float2 uv = p.xy * float2(0.5, -0.5) + 0.5; float sum = 0, wide = 1.4 / float(maps.get_width()); for (int i = 0; i < 4; i++) sum += maps.sample_compare(soft, uv + float2(i & 1 ? wide : -wide, i & 2 ? wide : -wide), k, p.z - 0.0002); return sum / 4;
+    }
+    return 1;
+}
+
 /// White armour: painted plates, and among them bare ones of brushed titanium. The upper deck carries the canopy.
 static HullLook armourLook(float3 p, float3 ln, float2 uv, float3 U, float3 V, float3 view, float aa, texture3d<float> noiseMap) {
     HullLook o; Plate q = plateAt(uv, float2(3.4, 1.7), 0.23); float seam = q.seam; if (hash12(q.id + 2.5) > 0.55) { float x = uv.x / 3.4 + 0.5 * fmod(abs(floor(uv.y / 1.7)), 2.0) + 0.23 * hash11(floor(uv.y / 1.7) + 5), d = (fract(x) - 0.35) * 3.4; if (abs(d) < seam) { seam = abs(d); q.towards = float2(-sign(d), 0); } }
@@ -109,7 +121,7 @@ static HullLook charcoalLook(float3 p, float3 ln, float2 uv, float3 U, float3 V,
     return o;
 }
 
-fragment float4 hullFragment(HullOut in [[stage_in]], constant Frame &frame [[buffer(0)]], texture3d<float> noiseMap [[texture(0)]], depth2d<float> shadowMap [[texture(4)]]) {
+fragment float4 hullFragment(HullOut in [[stage_in]], constant Frame &frame [[buffer(0)]], texture3d<float> noiseMap [[texture(0)]], constant LandShade &ground [[buffer(7)]], depth2d<float> shadowMap [[texture(4)]], depth2d_array<float> landMaps [[texture(7)]]) {
     float3 n = normalize(in.normal), ln = normalize(in.localNormal), v = -normalize(in.world), p = in.local; int material = int(in.material + 0.5);
     if (dot(n, v) < 0) { n = -n; ln = -ln; }
     float3x3 axes = float3x3(frame.shipMatrix[0].xyz, frame.shipMatrix[1].xyz, frame.shipMatrix[2].xyz) * (1 / frame.shipState.z); float3 al = abs(ln), viewIn = v * axes;
@@ -139,7 +151,7 @@ fragment float4 hullFragment(HullOut in [[stage_in]], constant Frame &frame [[bu
     // Detail that is finer than a pixel widens the highlight instead of making it flicker.
     float blur = min((dot(dx, dx) + dot(dy, dy)) * 0.35, 0.18); float2 wide = sqrt(saturate(o.rough * o.rough * o.rough * o.rough + blur)); wide = max(wide, 0.004); float rough = (o.rough.x + o.rough.y) * 0.5, ao = in.occlusion * o.ao, nv = saturate(dot(n, v));
 
-    float3 sun = frame.sun.xyz, light = frame.shipSun.rgb * 1.18 * frame.panelsStarboard.w; float shade = dot(face, sun) > -0.05 ? hullShadow(in.shadow, shadowMap) : 0;
+    float3 sun = frame.sun.xyz, light = frame.shipSun.rgb * 1.18 * frame.panelsStarboard.w; float shade = dot(face, sun) > -0.05 ? hullShadow(in.shadow, shadowMap) * landShade(ground, landMaps, in.world, face) : 0;
     float3 color = (o.albedo * saturate(dot(n, sun)) + brushedHighlight(n, v, sun, grain, wide, o.f0) * M_PI_F) * light * shade;
     // The sky around the ship inside an atmosphere.
     float3 below = frame.planetLight.xyz; color += (o.albedo + o.f0 * 0.6) * frame.shipSky.rgb * (0.62 + 0.38 * dot(n, -below)) * ao;

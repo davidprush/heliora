@@ -24,6 +24,10 @@ public struct RenderOptions: Hashable, Sendable {
     public var overlays = SceneOverlays()
     /// Constellations, grids and names on the sky.
     public var sky = SkyOverlays()
+    /// Free particles: ring ice, sparks, comet dust and the rocks of the belt.
+    public var showParticles = true
+    /// The modelled flight deck around the cockpit camera.
+    public var showFlightDeck = true
     /// Stations with their orbits and names.
     public var showStations = true
     public init() {}
@@ -67,6 +71,7 @@ public struct RenderScene {
     /// Air around the camera, the ice of Saturn's rings, and the glow of air on entry.
     var air: AirScene?
     var ice: IceScene?
+    var grains: [GrainScene] = [], cockpit: CockpitScene?, pixelHeight: Float = 900
     var plasma: PlasmaData?
     /// Gas that bends the light behind it.
     var hotGas: [HotGas] = []
@@ -90,6 +95,9 @@ public struct RenderScene {
 /// Turns the simulation into camera-relative instances. Subtraction happens in double precision, then drawing in single.
 public final class SceneBuilder {
     public var compute: any ComputeBackend { didSet { beltTime = nil } }
+    /// Particles, which MLX or the Swift solver flies.
+    public let particles = ParticleDesk()
+    var grains = GrainMemory()
     private let belt = AsteroidBelt()
     private let swarm = SurveyBeacons()
     private var beltTime: Double?, swarmTime: Double?, beltPositions: [SIMD3<Float>] = [], swarmPositions: [SIMD3<Float>] = []
@@ -113,7 +121,8 @@ public final class SceneBuilder {
 
     /// Moves the belt and the beacons on, if the picture shows them.
     private func refresh(_ time: SimulationTime, _ options: RenderOptions) {
-        func solve(_ batch: OrbitBatch) -> [SIMD3<Float>] { (try? compute.positions(batch, at: time.seconds)) ?? CPUComputeBackend().positions(batch, at: time.seconds) }
+        // A trip to the graphics chip and back takes longer than a few thousand orbits take here.
+        func solve(_ batch: OrbitBatch) -> [SIMD3<Float>] { (batch.count < 8192 ? nil : try? compute.positions(batch, at: time.seconds)) ?? CPUComputeBackend().positions(batch, at: time.seconds) }
         func isOld(_ t: Double?) -> Bool { t.map { abs($0 - time.seconds) >= 1800 } ?? true }
         if options.showBelt, isOld(beltTime) { beltTime = time.seconds; beltPositions = solve(belt.batch) }
         if options.showSwarm, isOld(swarmTime) { swarmTime = time.seconds; swarmPositions = solve(swarm.orbits) }
@@ -131,7 +140,7 @@ public final class SceneBuilder {
     func begin(_ pose: CameraPose, size: SIMD2<Float>, options: RenderOptions, clock: Double) -> RenderScene {
         var scene = RenderScene()
         scene.pose = pose
-        scene.options = options
+        scene.options = options; scene.pixelHeight = size.y
         scene.frame = pose.uniforms(size: size)
         scene.frame.sun.w = Float(clock)
         scene.frame.options = SIMD4(Float(options.atmosphereSteps), Float(options.starBrightness), Float(options.exposure), 0)
@@ -205,7 +214,7 @@ public final class SceneBuilder {
         guard r - field.body.radius < field.range.upperBound + 5 else { return pose }
         let d = arm / r, over = r - field.body.radius - field.height(field.body.orientation(at: sim.time).inverse.act(d))
         if over < 0.0022 { pose.position += d * (0.0022 - over) }
-        pose.near = 0.0004
+        pose.near = min(pose.near, 0.0004)
         return pose
     }
 
@@ -223,7 +232,7 @@ public final class SceneBuilder {
             return CameraPose(position: ship + out * metres, forward: -out, up: [0, 0, 1], fieldOfView: rig.fieldOfView, near: 0.002)
         case .cockpit:
             let look = simd_quatd(angle: rig.yaw, axis: [0, 0, 1]) * simd_quatd(angle: rig.pitch, axis: [0, 1, 0])
-            return CameraPose(position: ship + q.act([0.012, 0, 0.0036]), forward: (q * look).act([1, 0, 0]), up: q.act([0, 0, 1]), fieldOfView: rig.fieldOfView, near: 0.002)
+            return CameraPose(position: ship + q.act(Vec3(CockpitMesh.eye) / 1000), forward: (q * look).act([1, 0, 0]), up: q.act([0, 0, 1]), fieldOfView: rig.fieldOfView, near: 0.0001)
         case .surface:
             // Around the ship over the local horizon. It turns with the ground, so the view of a parked ship stands still.
             let up = sim.ship.local.position.normalizedOrZero, pole = Catalog.body(sim.ship.reference).pole, flat = pole - up * pole.dot(up)
@@ -247,7 +256,7 @@ public final class SceneBuilder {
             let center = eph.states[i].position - camera
             add(body, center: center, radius: body.radius, sun: -eph.states[i].position, time: sim.time, clock: clock, to: &scene, size: size, brightness: 1.25, sky: eph)
             if body.id == reference { addGround(body, center: center, sim, to: &scene); addAir(body, center: center, sim, clock: clock, to: &scene) }
-            if body.kind == .comet { addComet(body.id, center: center, scale: 1, eph, to: &scene, size: size) }
+            if body.kind == .comet { addComet(body.id, center: center, scale: 1, eph, clock: clock, to: &scene, size: size) }
             // Without the ship's own marks, a home world that is only a dot gets its name too.
             guard options.showMarkers, body.id != reference || (!options.showNavigation && apparent(body.radius, center.length, pose) < 0.02), let p = pose.project(center, aspect: aspect), !isCovered(center, eph, camera: camera, except: body.id) else { continue }
             let near = body.kind == .asteroid || body.kind == .comet ? body.id == sim.target || center.length < Astro.au * 0.5 : body.parent == nil || body.parent == .sol || body.parent == reference || body.parent == Catalog.body(reference).parent || body.id == sim.target
@@ -269,7 +278,8 @@ public final class SceneBuilder {
         // Ship.
         let q = sim.ship.attitude, m: Float = 0.001, x = q.act([1, 0, 0]).float, y = q.act([0, 1, 0]).float, z = q.act([0, 0, 1]).float
         let isMap = rig.preset == .map && custom == nil
-        scene.showsShip = (rig.preset != .cockpit && !isMap) || custom != nil
+        let isInside = rig.preset == .cockpit && custom == nil
+        scene.showsShip = !isMap && (!isInside || options.showFlightDeck) || custom != nil
         scene.frame.shipMatrix = simd_float4x4(columns: (SIMD4(x * m, 0), SIMD4(y * m, 0), SIMD4(z * m, 0), SIMD4((ship - camera).float, 1)))
         let sun = (-ship).normalizedOrZero
         scene.frame.sun = SIMD4(sun.float, Float(clock))
@@ -278,6 +288,7 @@ public final class SceneBuilder {
         scene.frame.shipState = SIMD4(Float(sim.driveThrottle), Float(sim.radiatorLoad.clamped(0, 1)), m, Float(options.bloom))
         SceneBuilder.showPanels(sim.systems, in: &scene)
         PlanetGlow.strongest(at: ship, in: eph)?.apply(to: &scene.frame)
+        if isInside, options.showFlightDeck { scene.cockpit = CockpitScene(sim, frame: scene.frame) }
         if scene.showsShip { addPlumes(sim, origin: ship - camera, axes: (x, y, z), to: &scene) }
 
         if scene.showsShip, sim.surface.gearExtension > 0.01 {
@@ -288,7 +299,7 @@ public final class SceneBuilder {
         let isLow = sim.readings.regime == .nearGround || sim.readings.regime == .landed
         if scene.showsShip, scene.terrain != nil, isLow || sim.readings.clearance < 0.4 { scene.terrain!.ship = scene.terrain!.anchor.orientation.inverse.act(ship - camera) }
 
-        addSurroundings(sim, camera: camera, to: &scene)
+        addSurroundings(sim, camera: camera, clock: clock, to: &scene)
 
         // Orbit lines belong to space. Inside the air they only clutter the sky.
         let isAtPort = sim.docking != nil && !isMap && sim.dockingReadings.map { $0.range < 2 } ?? sim.isDocked
@@ -308,6 +319,11 @@ public final class SceneBuilder {
         addGlare(to: &scene, aspect: aspect)
         addSkyOverlays(to: &scene, aspect: aspect, scale: scale)
         sort(&scene)
+        // Names under the sill would lie on the instruments.
+        if scene.cockpit != nil {
+            let ty = tan(pose.fieldOfView.radians / 2)
+            scene.labels.removeAll { l in let d = q.inverse.act(pose.forward + pose.right * ((l.point.x * 2 - 1) * ty * aspect) + pose.up * ((1 - l.point.y * 2) * ty)); return d.z < -0.15 * (d.x * d.x + d.y * d.y).squareRoot() }
+        }
         return scene
     }
 
@@ -359,7 +375,7 @@ public final class SceneBuilder {
     }
 
     /// Light on the ship from the sky, the glow of entry and the ice of the rings.
-    private func addSurroundings(_ sim: Simulation, camera: Vec3, to scene: inout RenderScene) {
+    private func addSurroundings(_ sim: Simulation, camera: Vec3, clock: Double, to scene: inout RenderScene) {
         let ship = sim.shipState.position, id = sim.ship.reference, body = Catalog.body(id), center = sim.ephemeris[id].position
         scene.frame.adapt = SIMD4(0.22, 0.85, 1.35, 1)
         if scene.terrain != nil || scene.air != nil { let near = Float(max(scene.terrain?.anchor.opacity ?? 0, scene.air?.opacity ?? 0)); scene.frame.adapt = SIMD4(0.22 + 0.48 * near, 0.85 - 0.42 * near, 1.35 + 1.65 * near, 1) }
@@ -374,6 +390,7 @@ public final class SceneBuilder {
             scene.frame.flow = SIMD4(flow.float, level)
             scene.plasma = PlasmaData(nose: SIMD4((ship - camera + flow * front).float, 0.30), back: SIMD4((-flow).float, 0.021), color: SIMD4(tone.cool, level * level * 0.62), shape: SIMD4(tone.hot, 3.7),
                                       flow: SIMD4(Float(0.40 + entry.standoff.clamped(0, 0.45)), Float(entry.ions), Float(entry.mach), Float(entry.density)))
+            addSparks(sim, level: entry.level, flow: flow, origin: ship - camera, clock: clock, to: &scene)
             let from = (ship - camera - flow * 0.020).float, back = -flow.float
             if entry.trail > 0.05 {
                 scene.plumes.append(PlumeInstance(origin: SIMD4(from, Float(entry.trail)), axis: SIMD4(back, 0.0125), color: SIMD4(tone.cool, level * level * 0.80), shape: SIMD4(3, 9.1, 0, level)))
@@ -381,6 +398,7 @@ public final class SceneBuilder {
             scene.hotGas.append(HotGas(from: from, to: from + back * 0.22, near: 0.016, far: 0.030, strength: Float(entry.shimmer), seed: 11))
         }
         if let ice = IceScene(planet: id, camera: camera - center, sun: (-camera).normalizedOrZero, share: Eclipse.sunlight(at: camera, in: sim.ephemeris).view.share, time: sim.time) { scene.ice = ice; scene.frame.flow.w = -1 }
+        addIceGrains(sim, camera: camera - center, clock: clock, to: &scene)
     }
     /// Glow of the shocked gas by what the air is made of.
     static func entryColor(_ id: BodyID) -> (cool: SIMD3<Float>, hot: SIMD3<Float>) {
@@ -563,7 +581,8 @@ public final class SceneBuilder {
     }
 
     public func orrery(_ sim: Simulation, rig: CameraRig, focus: BodyID, plan: TransferPlan? = nil, voyage: VoyagePlan? = nil, size: SIMD2<Float>, options: RenderOptions, clock: Double) -> RenderScene {
-        refresh(sim.time, options)
+        // Live particles stand in for the belt here, so its older sprites need no places.
+        var shown = options; shown.showBelt = options.showBelt && !options.showParticles; refresh(sim.time, shown)
         let eph = sim.ephemeris, center = SceneBuilder.orreryCenter(Catalog.body(focus), eph), aspect = Double(size.x / size.y), scale = max(1, size.y / 900)
         let out = Vec3(cos(rig.pitch) * cos(rig.yaw), cos(rig.pitch) * sin(rig.yaw), sin(rig.pitch))
         let pose = CameraPose(position: center + out * rig.distance, forward: -out, up: [0, 0, 1], fieldOfView: rig.fieldOfView, near: 0.02), camera = pose.position
@@ -575,7 +594,7 @@ public final class SceneBuilder {
         for body in Catalog.bodies {
             let p = SceneBuilder.orreryCenter(body, eph) - camera, radius = SceneBuilder.orreryRadius(body), isMoon = body.parent != nil && body.parent != .sol
             add(body, center: p, radius: radius, sun: -eph[body.id].position, time: sim.time, clock: clock, to: &scene, size: size, brightness: 0.95, sky: eph)
-            if body.kind == .comet { addComet(body.id, center: p, scale: nil, eph, to: &scene, size: size) }
+            if body.kind == .comet { addComet(body.id, center: p, scale: nil, eph, clock: nil, to: &scene, size: size) }
             let close = isMoon ? p.length < 26 : true
             if options.showMarkers, close, let s = pose.project(p, aspect: aspect) {
                 scene.labels.append(SceneLabel(id: body.id.rawValue, text: body.name, point: s, offset: 0.010 + apparent(radius * (body.id == .saturn ? 1.2 : 1), p.length, pose), style: body.id == .sol ? .sun : isMoon || body.kind == .comet || body.kind == .asteroid ? .moon : .planet, body: body.id))
@@ -594,7 +613,8 @@ public final class SceneBuilder {
                 }
             }
         }
-        if options.showBelt {
+        addBelt(sim.time, camera: camera, to: &scene)
+        if options.showBelt, !scene.grains.contains(where: { $0.frame.kind == .belt }) {
             scene.rockSun = SIMD4((-camera).float, 0)
             scene.rocks = beltPositions.enumerated().map { i, p in
                 let k = Float(i), axis = simd_normalize(SIMD3(sin(k * 1.3), cos(k * 2.1), sin(k * 0.7 + 1)))
@@ -663,12 +683,13 @@ public final class SceneBuilder {
     // MARK: Comets and Lagrange points
 
     /// A comet's halo and tails. In the orrery, where distances are squeezed, the longest tail gets a readable length and keeps its true direction.
-    private func addComet(_ id: BodyID, center: Vec3, scale: Double?, _ sky: EphemerisSnapshot, to scene: inout RenderScene, size: SIMD2<Float>) {
+    private func addComet(_ id: BodyID, center: Vec3, scale: Double?, _ sky: EphemerisSnapshot, clock: Double?, to scene: inout RenderScene, size: SIMD2<Float>) {
         let tails = CometTails(id, in: sky)
         guard tails.isActive else { return }
         let k = scale ?? 5.5 * min(1, tails.activity.squareRoot()) / max(tails.ion.length, tails.dustPosition(1).length)
         scene.comets += SkyEffects.comet(id, head: center, tails: tails, scale: k)
         let pixels = tails.coma * k / max(center.length, 1e-9) / tan(scene.pose.fieldOfView.radians / 2) * Double(size.y) / 2
+        if let clock, pixels > 12 { addDust(id, head: center, tails: tails, scale: k, clock: clock, to: &scene) }
         if pixels < 40 { scene.sprites.append(SpriteInstance(position: SIMD4(center.float, Float(9 + pixels) * max(1, size.y / 900)), color: SIMD4(SIMD3(0.62, 1.0, 0.86) * Float(min(1.4, 0.35 + tails.activity.squareRoot())), 0))) }
     }
 
@@ -744,7 +765,7 @@ public final class SceneBuilder {
             polyline(path(other, eph, isOrrery: false).map { origin + $0 }, alpha: { _ in 0.30 }, color: tint * 0.45, width: 0.9, scale: scale(size), to: &scene)
             if other.id != id, let s = pose.project(p, aspect: aspect) { scene.labels.append(SceneLabel(id: other.id.rawValue, text: other.name, point: s, offset: 0.03, style: .moon, body: other.id)) }
         }
-        if body.kind == .comet { addComet(id, center: center, scale: 1, eph, to: &scene, size: size) }
+        if body.kind == .comet { addComet(id, center: center, scale: 1, eph, clock: nil, to: &scene, size: size) }
         sort(&scene)
         return scene
     }
@@ -761,7 +782,7 @@ public final class SceneBuilder {
         for other in Catalog.family(of: id) + (id == .sol ? [] : [Catalog.body(.sol)]) {
             add(other, center: eph[other.id].position - here - pose.position, radius: other.radius, sun: -eph[other.id].position, time: time, clock: clock, to: &scene, size: size, brightness: 1, sky: eph)
         }
-        if body.kind == .comet { addComet(id, center: -pose.position, scale: 1, eph, to: &scene, size: size) }
+        if body.kind == .comet { addComet(id, center: -pose.position, scale: 1, eph, clock: nil, to: &scene, size: size) }
         addGlare(to: &scene, aspect: Double(size.x / size.y))
         sort(&scene)
         return scene

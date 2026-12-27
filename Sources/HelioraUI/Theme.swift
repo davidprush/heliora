@@ -51,7 +51,7 @@ struct CardStyle: ViewModifier {
 extension View {
     func card(padding: CGFloat = 14) -> some View { modifier(CardStyle(padding: padding)) }
     /// Cards above the 3D view stay dark in both themes, because space is dark in both.
-    func hudCard(padding: CGFloat = 12) -> some View { modifier(CardStyle(padding: padding, overScene: true)).environment(\.colorScheme, .dark) }
+    func hudCard(padding: CGFloat = 12) -> some View { modifier(CardStyle(padding: padding, overScene: true)).coversLabels().environment(\.colorScheme, .dark) }
     func fillFrame(_ alignment: Alignment = .topLeading) -> some View { frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment) }
 }
 

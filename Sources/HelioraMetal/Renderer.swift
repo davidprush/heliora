@@ -24,6 +24,15 @@ public final class Renderer {
     private let bands: MTLTexture, blankWeather: MTLTexture, blankHaze: MTLTexture
     private let meter: MTLComputePipelineState
     private var lastEye: MTLBuffer?
+    /// Made when particles or the flight deck are first shown.
+    private var grains: GrainRenderer?, cockpit: CockpitRenderer?
+    private let blankLand: MTLTexture
+    /// Times of each pass, for the panel. Nil where the graphics chip cannot tell.
+    public let passClock: PassClock?
+    /// Particles and bodies in the last picture.
+    public private(set) var drawn = (particles: 0, bodies: 0)
+    /// Ring lumps that were in view in the last finished picture.
+    var lumpsInView: Int { grains?.inView ?? 0 }
     private var special: [String: MTLRenderPipelineState] = [:]
     private var lastFrame = 0.0
     private let shadowPipeline: MTLRenderPipelineState
@@ -76,6 +85,10 @@ public final class Renderer {
             return t
         }
         blankWeather = try blank(false); blankHaze = try blank(true)
+        let land = MTLTextureDescriptor()
+        land.textureType = .type2DArray; land.pixelFormat = .depth32Float; land.width = 1; land.height = 1; land.arrayLength = ShadowCascades.count; land.usage = [.shaderRead, .renderTarget]; land.storageMode = .private
+        guard let flat = device.makeTexture(descriptor: land) else { throw RendererError.texture("shadow map") }
+        blankLand = flat; passClock = PassClock(device: device)
         guard let m = library.makeFunction(name: "meterExposure") else { throw RendererError.shader("meterExposure is missing") }
         meter = try device.makeComputePipelineState(function: m)
 
@@ -214,6 +227,13 @@ public final class Renderer {
         arenaOffset = (at + length + 255) & ~255
         return (arena, at)
     }
+    private func copy(_ p: UnsafeRawPointer, _ length: Int) -> (MTLBuffer, Int)? {
+        let arena = arenas[arenaIndex], at = arenaOffset
+        guard length > 0, at + length <= arena.length else { return nil }
+        arena.contents().advanced(by: at).copyMemory(from: p, byteCount: length)
+        arenaOffset = (at + length + 255) & ~255
+        return (arena, at)
+    }
     private func upload<T>(_ values: [T], _ encoder: MTLRenderCommandEncoder, index: Int) -> Bool {
         guard let (arena, at) = store(values) else { return false }
         encoder.setVertexBuffer(arena, offset: at, index: index)
@@ -292,7 +312,7 @@ public final class Renderer {
         let d = MTLRenderPassDescriptor(), m = try mesh(s.mesh)
         var u = s.uniforms
         d.depthAttachment.texture = structureShadow; d.depthAttachment.clearDepth = 1; d.depthAttachment.loadAction = .clear; d.depthAttachment.storeAction = .store
-        guard let e = commands.makeRenderCommandEncoder(descriptor: d), let p = structureShadowPipeline else { throw RendererError.render("no encoder") }
+        guard let e = PassClock.render(passClock, .shadows, d, commands), let p = structureShadowPipeline else { throw RendererError.render("no encoder") }
         e.setRenderPipelineState(p); e.setDepthStencilState(shadowDepth); e.setDepthBias(1.2, slopeScale: 1.8, clamp: 0.01)
         e.setVertexBuffer(m.0, offset: 0, index: 1); e.setVertexBytes(&u, length: MemoryLayout<StructureUniforms>.stride, index: 2)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: m.1); e.endEncoding()
@@ -302,12 +322,13 @@ public final class Renderer {
     private struct GroundPass { var plan: TerrainRenderer.Plan; var uniforms: TerrainFrameData; var draws: (MTLBuffer, Int); var rocks: (MTLBuffer, Int)? }
     private func prepareGround(_ scene: RenderScene, frame: FrameUniforms, commands: MTLCommandBuffer) throws -> GroundPass? {
         guard let t = scene.terrain else { return nil }
-        let g = try makeGround(), plan = g.plan(t, pose: scene.pose, aspect: Double(frame.right.w / frame.up.w))
-        g.make(plan, scene: t, noise: noise, earthDay: earthDay, relief: reliefMaps, commands: commands)
+        let g = try makeGround(); g.isBusy = (passClock?.times.frame ?? 0) > 10.5
+        let plan = g.plan(t, pose: scene.pose, aspect: Double(frame.right.w / frame.up.w))
+        g.make(plan, scene: t, noise: noise, earthDay: earthDay, relief: reliefMaps, clock: passClock, commands: commands)
         var f = g.uniforms(t, air: scene.air, frame: frame, pose: scene.pose, height: Double(frame.viewport.y))
         guard let draws = store(plan.draws) else { return nil }
         let stones = store(plan.rocks)
-        g.drawShadows(plan, &f, draws: draws, casters: store(plan.casters), rocks: stones, camera: t.anchor.camera, isComplete: t.isComplete, commands: commands)
+        g.drawShadows(plan, &f, draws: draws, casters: store(plan.casters), rocks: stones, camera: t.anchor.camera, isComplete: t.isComplete, clock: passClock, commands: commands)
         return GroundPass(plan: plan, uniforms: f, draws: draws, rocks: stones)
     }
 
@@ -316,6 +337,7 @@ public final class Renderer {
         inFlight.wait()
         let gate = inFlight
         commands.addCompletedHandler { _ in gate.signal() }
+        passClock?.begin(commands)
         arenaIndex = (arenaIndex + 1) % arenas.count
         arenaOffset = 0
         let samples = device.supportsTextureSampleCount(scene.options.samples) ? scene.options.samples : 1
@@ -330,8 +352,13 @@ public final class Renderer {
         if !settles { frame.adapt.w = Float(1 - exp(-min(max(now - lastFrame, 0.001), 0.2) * 1.6)) }
         lastFrame = now
         var airFrame = scene.air?.frame ?? AirFrameData()
-        let sky = try scene.air.map { _ in try makeAir() }, clouds = try scene.air.flatMap { try sky?.prepare(&airFrame, body: $0.body, frame: &frame, noise: noise, width: w, height: h, commands: commands) }
+        let sky = try scene.air.map { _ in try makeAir() }, clouds = try scene.air.flatMap { try sky?.prepare(&airFrame, scene: $0, frame: &frame, noise: noise, width: w, height: h, settles: settles, clock: passClock, commands: commands) }
         let groundPass = try prepareGround(scene, frame: frame, commands: commands), legs = store(scene.gear)
+        if grains == nil, !scene.grains.isEmpty { grains = try GrainRenderer(device: device, library: library) }
+        let ready = try grains?.prepare(scene.grains, ice: scene.ice, frame: &frame, clock: passClock, commands: commands, copy: copy) ?? []
+        drawn = (ready.reduce(0) { $0 + $1.scene.frame.count }, scene.spheres.count + scene.suns.count + scene.underlay.count + scene.comets.count / 3)
+        var deck = scene.cockpit
+        if deck != nil { if cockpit == nil { cockpit = try CockpitRenderer(device: device, library: library) }; cockpit!.prepare(&deck!, shadowDepth: shadowDepth, clock: passClock, commands: commands) { store($0) } }
         // The ship's shadow map is good until the light, the panels or the legs move.
         let shade = HullShade(matrix: frame.shadowMatrix, panels: frame.panelsPort.w, legs: scene.gearExtension)
         if scene.showsShip, hullShade.map({ !$0.isClose(to: shade) }) ?? true {
@@ -341,7 +368,7 @@ public final class Renderer {
             d.depthAttachment.clearDepth = 1
             d.depthAttachment.loadAction = .clear
             d.depthAttachment.storeAction = .store
-            guard let e = commands.makeRenderCommandEncoder(descriptor: d) else { throw RendererError.render("no encoder") }
+            guard let e = PassClock.render(passClock, .shadows, d, commands) else { throw RendererError.render("no encoder") }
             e.setRenderPipelineState(shadowPipeline)
             e.setDepthStencilState(shadowDepth)
             e.setDepthBias(1.2, slopeScale: 1.6, clamp: 0.01)
@@ -365,7 +392,7 @@ public final class Renderer {
         d.depthAttachment.clearDepth = 0
         d.depthAttachment.loadAction = .clear
         d.depthAttachment.storeAction = .dontCare
-        guard let e = commands.makeRenderCommandEncoder(descriptor: d) else { throw RendererError.render("no encoder") }
+        guard let e = PassClock.render(passClock, .scene, d, commands) else { throw RendererError.render("no encoder") }
         e.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         e.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         e.setFragmentTexture(noise, index: 0)
@@ -376,6 +403,8 @@ public final class Renderer {
         e.setFragmentBytes(&airFrame, length: MemoryLayout<AirFrameData>.stride, index: 6)
         e.setFragmentTextures([sky?.table ?? blankWeather, sky?.sky ?? blankWeather, sky?.volume ?? blankHaze, clouds?.color ?? blankWeather, clouds?.far ?? blankWeather, sky?.weather ?? blankWeather], range: 12..<18)
         e.setFragmentTexture(skyMap, index: 18)
+        var land = groundPass.map { LandShadeData($0.uniforms) } ?? LandShadeData()
+        e.setFragmentBytes(&land, length: MemoryLayout<LandShadeData>.stride, index: 7); e.setFragmentTexture(groundPass == nil ? blankLand : self.ground?.shadows ?? blankLand, index: 7)
 
         func instances<T>(_ values: [T], _ state: MTLRenderPipelineState, _ depth: MTLDepthStencilState, type: MTLPrimitiveType = .triangleStrip, vertices: Int = 4) {
             guard !values.isEmpty else { return }
@@ -383,6 +412,12 @@ public final class Renderer {
             e.setDepthStencilState(depth)
             guard upload(values, e, index: 1) else { return }
             e.drawPrimitives(type: type, vertexStart: 0, vertexCount: vertices, instanceCount: values.count)
+        }
+        func flightDeck(isGlass: Bool) throws {
+            guard let deck, let cockpit else { return }
+            cockpit.draw(deck, cabin: try pipeline("cabinVertex", "cabinFragment", samples: samples, blend: false), screen: try pipeline("deckScreenVertex", "deckScreenFragment", samples: samples, blend: false), canopy: try pipeline("cabinVertex", "canopyFragment", samples: samples),
+                         write: writeDepth, read: readDepth, encoder: e, isGlass: isGlass)
+            e.setFragmentTexture(shadowMap, index: 4)
         }
         // Solid ground goes first where there is air, so the sky behind it is never worked out.
         var ground = groundPass
@@ -392,6 +427,9 @@ public final class Renderer {
             e.setDepthStencilState(writeDepth)
             try g.draw(ground!.plan, &ground!.uniforms, scene: t, draws: ground!.draws, rocks: ground!.rocks, encoder: e, samples: samples)
         }
+        // The flight deck goes first, so nothing behind it is ever shaded. Where the sky is painted over everything, it has to come after that.
+        let isDeckFirst = scene.air == nil || isGroundFirst
+        if isDeckFirst { try flightDeck(isGlass: false) }
         if isGroundFirst { try drawGround() }
         if scene.showsSky {
             e.setRenderPipelineState(p.sky)
@@ -446,6 +484,7 @@ public final class Renderer {
             if isGroundFirst { e.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(w), height: Double(h), znear: 0, zfar: 1)) }
         }
         if !isGroundFirst { try drawGround() }
+        if !isDeckFirst { try flightDeck(isGlass: false) }
         if !scene.rocks.isEmpty {
             e.setVertexBuffer(rocks, offset: 0, index: 2)
             var sun = scene.rockSun
@@ -476,10 +515,12 @@ public final class Renderer {
         if !hasAir, scene.ice != nil { farThings() }
         if var ice = scene.ice {
             e.setDepthStencilState(writeDepth)
-            e.setRenderPipelineState(try pipeline("iceVertex", "iceFragment", samples: samples, blend: false))
-            e.setVertexBytes(&ice.near, length: MemoryLayout<IceFrameData>.stride, index: 1); e.setFragmentBytes(&ice.near, length: MemoryLayout<IceFrameData>.stride, index: 1)
-            e.setVertexBuffer(rocks, offset: 0, index: 2)
-            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: rockCount, instanceCount: IceScene.nearSide * IceScene.nearSide * 4)
+            if let lumps = ready.first(where: { $0.scene.frame.kind == .ice }) { grains!.drawIce(lumps, near: &ice.near, state: try pipeline("grainIceVertex", "grainIceFragment", samples: samples, blend: false), encoder: e) } else {
+                e.setRenderPipelineState(try pipeline("iceVertex", "iceFragment", samples: samples, blend: false))
+                e.setVertexBytes(&ice.near, length: MemoryLayout<IceFrameData>.stride, index: 1); e.setFragmentBytes(&ice.near, length: MemoryLayout<IceFrameData>.stride, index: 1)
+                e.setVertexBuffer(rocks, offset: 0, index: 2)
+                e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: rockCount, instanceCount: IceScene.nearSide * IceScene.nearSide * 4)
+            }
             e.setRenderPipelineState(try pipeline("iceCardVertex", "iceCardFragment", samples: samples, blend: false))
             e.setVertexBytes(&ice.far, length: MemoryLayout<IceFrameData>.stride, index: 1); e.setFragmentBytes(&ice.far, length: MemoryLayout<IceFrameData>.stride, index: 1)
             e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: IceScene.farSide * IceScene.farSide)
@@ -499,9 +540,14 @@ public final class Renderer {
             e.setVertexBytes(&glow, length: MemoryLayout<PlasmaData>.stride, index: 1); e.setFragmentBytes(&glow, length: MemoryLayout<PlasmaData>.stride, index: 1)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 36)
         }
+        for g in ready where g.scene.frame.kind != .ice {
+            e.setDepthStencilState(readDepth)
+            grains!.drawPoints(g, state: g.scene.frame.kind == .sparks ? try pipeline("sparkVertex", "sparkFragment", samples: samples) : try pipeline("dustGrainVertex", "dustGrainFragment", samples: samples), encoder: e)
+        }
+        try flightDeck(isGlass: true)
         e.endEncoding()
 
-        guard let m = commands.makeComputeCommandEncoder() else { throw RendererError.render("no encoder") }
+        guard let m = PassClock.compute(passClock, .bloom, commands) else { throw RendererError.render("no encoder") }
         lastEye = t.eye
         m.setComputePipelineState(meter); m.setBuffer(t.eye, offset: 0, index: 0); m.setBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 1); m.setTexture(t.resolved, index: 0)
         m.dispatchThreads(MTLSize(width: 1, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1)); m.endEncoding()
@@ -512,7 +558,7 @@ public final class Renderer {
             d.colorAttachments[0].texture = out
             d.colorAttachments[0].loadAction = keep ? .load : .dontCare
             d.colorAttachments[0].storeAction = .store
-            guard let e = commands.makeRenderCommandEncoder(descriptor: d) else { throw RendererError.render("no encoder") }
+            guard let e = PassClock.render(passClock, .bloom, d, commands) else { throw RendererError.render("no encoder") }
             e.setRenderPipelineState(state)
             e.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 0)
             e.setFragmentBuffer(t.eye, offset: 0, index: 1)

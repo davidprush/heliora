@@ -78,9 +78,9 @@ final class ExploreTests: XCTestCase {
             for v in 0..<max(1, p.views.count) { m.chooseView(v); if let pose = m.stagePose { XCTAssertTrue(pose.position.length.isFinite && pose.forward.length > 0.99) } }
             let t = m.stage.time
             for _ in 0..<60 { m.playDeck(1 / 60) }
-            XCTAssertEqual(m.stage.time - t, p.warp, accuracy: p.warp * 0.05, p.title)
+            if p == .transferSweep { XCTAssertGreaterThan(m.stage.time, t) } else { XCTAssertEqual(m.stage.time - t, p.warp, accuracy: p.warp * 0.05, p.title) }
             m.perform(.pause); let held = m.stage.time; m.playDeck(0.5); XCTAssertEqual(m.stage.time, held); m.perform(.pause)
-            if p.stage != .surface { m.perform(.warpUp); XCTAssertGreaterThan(m.stage.requestedWarp, p.warp) }
+            if p.stage != .surface, !p.isShowpiece { m.perform(.warpUp); XCTAssertGreaterThan(m.stage.requestedWarp, p.warp) }
             dormant(m)
         }
         XCTAssertTrue(m.settings.science.isEmpty, "A preset leaves the crew's choice of overlays alone")

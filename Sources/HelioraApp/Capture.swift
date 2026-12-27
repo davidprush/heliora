@@ -42,6 +42,7 @@ struct Capture {
         try perturbationPages()
         try observatoryPages()
         try cinemaPages()
+        try showpiecePages()
         guard extras else { return }
         try page("07-solar-atlas") { m in m.tab = .atlas; m.selected = .saturn }
         try page("08-ship-engineering") { m in m.tab = .engineering; Capture.stageFlight(m) }
@@ -65,6 +66,25 @@ struct Capture {
         for dark in [true, false] {
             try page("v170-07-ship-engineering-\(dark ? "dark" : "light")", dark: dark) { m in m.settings.appearance = dark ? .dark : .light; m.tab = .engineering; _ = CinemaStages.stage(m.simulation, CinemaStages.shots[0]); m.sync() }
         }
+    }
+
+    /// The 1.8.0 pages, each in both themes. The readings on them are measured on this Mac while the scene plays at full size.
+    private func showpiecePages() throws {
+        func both(_ name: String, measured: Bool = true, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] where wanted("v180-\(name)-\(dark ? "dark" : "light")") {
+                try page("v180-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in m.settings.appearance = dark ? .dark : .light; set(m); m.sync(); if measured { try? m.measureMachine(frames: 60) } }
+            }
+        }
+        func scene(_ name: String, _ p: ExplorationPreset, _ seat: Int, at t: Double) throws { try both(name) { m in m.explore(p); m.chooseView(seat); m.holdScene(at: t) } }
+        try scene("01-saturn-ring-skim", .ringSkim, 0, at: 20)
+        try scene("02-earth-cloud-dive", .cloudDive, 0, at: 30)
+        try scene("03-mars-canyon", .canyonPass, 0, at: 14)
+        try scene("04-live-mlx-sweep", .transferSweep, 0, at: 9)
+        try scene("05-flight-deck-clouds", .cloudDive, 1, at: 42)
+        try scene("06-flight-deck-rings", .ringSkim, 1, at: 20)
+        try both("07-planner-live-sweep") { m in m.tab = .planner; m.open(.sweep); for d in 0..<12 { m.setSweep(wait: 260 - Double(11 - d) * 4, span: 760) }; m.settings.graphics.showMachine = true }
+        try both("08-flight-deck-3d-cockpit") { m in m.tab = .flight; m.simulation.issue(.place(.earth, altitude: 420)); m.simulation.issue(.hold(.prograde)); for _ in 0..<600 { m.simulation.step(realSeconds: 1.0 / 60) }; m.chooseCamera(.cockpit); m.settings.graphics.showMachine = true }
+        try both("09-settings", measured: false) { m in m.tab = .settings }
     }
 
     /// The 1.6.0 pages, each in both themes.

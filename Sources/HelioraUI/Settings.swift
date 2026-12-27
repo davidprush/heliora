@@ -21,21 +21,28 @@ public struct GraphicsSettings: Codable, Hashable {
     public var compute = ComputePreference.automatic
     /// Ice jets and auroras.
     public var showEffects = true
+    /// Ring ice, sparks, comet dust and belt rocks that fly on their own.
+    public var showParticles = true
+    /// The modelled flight deck around the cockpit camera.
+    public var showFlightDeck = true
+    /// The panel with the readings of Metal and MLX.
+    public var showMachine = false
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case resolutionScale, atmosphere, bloom, samples, frameCap, compute, showEffects }
+    private enum CodingKeys: String, CodingKey { case resolutionScale, atmosphere, bloom, samples, frameCap, compute, showEffects, showParticles, showFlightDeck, showMachine }
     /// Settings saved by an earlier version lack the newer keys, which then keep their defaults.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         resolutionScale = try c.decode(Double.self, forKey: .resolutionScale); atmosphere = try c.decode(AtmosphereQuality.self, forKey: .atmosphere)
         bloom = try c.decode(Double.self, forKey: .bloom); samples = try c.decode(Int.self, forKey: .samples); frameCap = try c.decode(Int.self, forKey: .frameCap)
         compute = try c.decode(ComputePreference.self, forKey: .compute); showEffects = try c.decodeIfPresent(Bool.self, forKey: .showEffects) ?? true
+        showParticles = try c.decodeIfPresent(Bool.self, forKey: .showParticles) ?? true; showFlightDeck = try c.decodeIfPresent(Bool.self, forKey: .showFlightDeck) ?? true; showMachine = try c.decodeIfPresent(Bool.self, forKey: .showMachine) ?? false
     }
 
     public func options(showOrbits: Bool, showTrajectory: Bool, showMarkers: Bool) -> RenderOptions {
         var o = RenderOptions()
         o.atmosphereSteps = atmosphere.steps
-        o.bloom = bloom; o.samples = samples; o.showEffects = showEffects
+        o.bloom = bloom; o.samples = samples; o.showEffects = showEffects; o.showParticles = showParticles; o.showFlightDeck = showFlightDeck
         o.showOrbits = showOrbits; o.showTrajectory = showTrajectory; o.showMarkers = showMarkers
         return o
     }

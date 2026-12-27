@@ -62,6 +62,9 @@ struct StageState {
     /// Start of an orbit preset, and the seconds it still has to run ahead.
     var start: OrbitStart?, lapse = 0.0
     var isCutting = false
+    /// The path of a skim and the seconds along it. The live sweep counts its seconds here too.
+    var skim: SkimFlight?, skimTime = 0.0
+    var hidesMachine = false
 }
 
 extension AppModel {
@@ -134,6 +137,7 @@ extension AppModel {
             case .orrery:
                 run.orrery = .orrery
                 let e = stage.ephemeris[.earth].position
+                if p == .transferSweep { break }
                 if p == .marsWindow { run.orrery.distance = 62; run.orrery.pitch = 1.02 } else { run.orrery.distance = 58; run.orrery.pitch = 1.12; run.orrery.yaw = atan2(e.y, e.x) - .pi / 2 }
             case .surface:
                 // South of Everest, with the high ridge ahead, or low over the sea.
@@ -142,6 +146,11 @@ extension AppModel {
                 run.rig.yaw = p == .himalaya ? 2.6 : 1.0; run.rig.distance = p == .himalaya ? 90 : 74
                 for _ in 0..<4 { stage.advance(by: 1.0 / 60) }
             case .orbit: beginOrbit(p)
+            case .skim: run.skim = p.skim; run.skimTime = 0; run.rig = p.rig(0, in: stage.ephemeris, orbit: stage.ship.local); if let s = run.skim { stage.follow(s, at: 0) }
+            }
+            if p == .transferSweep {
+                run.orrery.distance = 66; run.orrery.pitch = 0.92; run.orrery.yaw = 0.6; run.skimTime = 0
+                sweep.route = SweepRoute.featured[0]; sweep.span = sweep.route.span; sweep.pick = nil; sweep.wait = 0; advanceSweep(0)
             }
             stage.issue(.warp(p.warp))
             _ = stage.drainEvents()
@@ -151,7 +160,12 @@ extension AppModel {
     /// Moves an observer to another good seat.
     public func chooseView(_ i: Int) {
         guard let p = deck.preset, p.seats.indices.contains(i) else { return }
-        if p.stage == .orbit {
+        if p == .transferSweep {
+            sound.play(.click); run.view = i; sweep.route = SweepRoute.featured[i]; sweep.span = sweep.route.span; sweep.pick = nil; run.orrery.distance = i == 2 ? 124 : 66
+            advanceSweep(0); refresh()
+            return
+        }
+        if p.stage == .orbit || p.stage == .skim {
             sound.play(.click)
             cut { [self] in run.view = i; run.rig = p.rig(i, in: stage.ephemeris, orbit: stage.ship.local); refresh() }
             return
@@ -174,7 +188,8 @@ extension AppModel {
     /// Leaves the tour or the preset and carries on flying from the place in the picture, at its date.
     public func flyFromHere() {
         guard deck != .flight, deck.preset?.isObservatory != true, !run.isCutting else { return }
-        let time = stage.time, preset = deck.preset, id = preset?.subject ?? run.director.current.subject, orbit = stage.ship.local, wanted = stage.perturbations
+        if deck == .preset(.transferSweep) { let days = sweep.wait; returnToFlight(); tab = .planner; sweep.wait = days; open(.sweep); return }
+        let time = stage.time, preset = deck.preset, id = preset?.subject ?? run.director.current.subject, orbit = stage.ship.local, wanted = stage.perturbations, high = max(stage.readings.clearance, 0.3)
         cut { [self] in
             deck = .flight; keepAwake()
             guard order(.jump(time)) else { return }
@@ -187,6 +202,12 @@ extension AppModel {
                 order(.hold(.prograde)); order(.target(preset.target)); selected = preset.target
                 show("On the \(preset.title.prefix(1).lowercased() + preset.title.dropFirst())")
                 return
+            }
+            if preset == .ringSkim { visitRings(); return }
+            if let p = preset, p.stage == .skim {
+                let d = Catalog.body(id).orientation(at: time).inverse.act(orbit.position.normalizedOrZero)
+                guard order(.placeOver(id, SurfacePoint(d), height: high)) else { return }
+                flightCamera = .flight(.surface); order(.target(p.target)); selected = p.target; show("Over \(id.name). You have the ship."); return
             }
             if let place = preset?.landmark { visit(place) } else { visit(id) }
             order(.target(preset?.target ?? id)); selected = preset?.target ?? id
@@ -223,7 +244,12 @@ extension AppModel {
         case .preset(let p):
             if run.blend < 1 { run.blend = min(1, run.blend + dt / 2.6) }
             // An observer only watches the clock. Near the ground the ship really flies.
-            if p.stage == .surface { stage.step(realSeconds: dt) } else if p.stage == .orbit { if !stage.isPaused { advanceOrbit(dt) } } else if !stage.isPaused { stage.setTime(stage.time + dt * stage.requestedWarp) }
+            if p == .transferSweep { if !stage.isPaused { advanceSweep(dt) } } else if let s = run.skim, p.stage == .skim {
+                if !stage.isPaused { run.skimTime += dt }
+                // At its end the path starts again, behind a short fade.
+                if run.skimTime >= s.seconds { if isStill || isQuiet { run.skimTime = 0 } else { run.skimTime = s.seconds; if !run.isCutting { cut { [self] in run.skimTime = 0 } } } }
+                stage.follow(s, at: run.skimTime)
+            } else if p.stage == .surface { stage.step(realSeconds: dt) } else if p.stage == .orbit { if !stage.isPaused { advanceOrbit(dt) } } else if !stage.isPaused { stage.setTime(stage.time + dt * stage.requestedWarp) }
         }
         placeStage()
     }
@@ -256,13 +282,20 @@ extension AppModel {
         return CameraPose(position: f.position(in: stage.ephemeris), forward: f.forward, up: f.up, fieldOfView: f.fieldOfView, near: 0.002)
     }
 
-    func stageScene(_ size: SIMD2<Float>) -> RenderScene {
+    func fitted(_ rig: CameraRig, _ points: CGSize?) -> CameraRig {
+        guard rig.preset == .cockpit, let points else { return rig }
+        var r = rig; r.fieldOfView = CockpitFit.fieldOfView(rig.fieldOfView, width: points.width, height: points.height); return r
+    }
+    func stageScene(_ size: SIMD2<Float>, points: CGSize? = nil) -> RenderScene {
         var o = options
         let time = isStill ? stillClock : clock
         switch deck {
         case .preset(let p) where p.stage == .orrery:
             o.showOrbits = true; o.showMarkers = true; o.showTrajectory = true; o.showNavigation = false
-            return scenes.orrery(stage, rig: run.orrery, focus: .sol, plan: p == .marsWindow ? ExplorationPreset.marsPlan : nil, size: size, options: o, clock: time)
+            return scenes.orrery(stage, rig: run.orrery, focus: .sol, plan: p == .marsWindow ? ExplorationPreset.marsPlan : nil, voyage: p == .transferSweep ? sweep.plan : nil, size: size, options: o, clock: time)
+        case .preset(let p) where p.stage == .skim:
+            o.showNavigation = false; o.showSwarm = false; o.showOrbits = false; o.showTrajectory = false; o.showMarkers = false; o.showStations = false; o.showFlightDeck = true; o.showParticles = true
+            return scenes.flight(stage, rig: fitted(run.rig, points), pose: stillPose, size: size, options: o, clock: time)
         case .preset(let p) where p.stage == .surface:
             return scenes.flight(stage, rig: run.rig, pose: stillPose, size: size, options: o, clock: time)
         case .preset(let p) where p.stage == .orbit:
@@ -291,6 +324,8 @@ extension AppModel {
         return deck == .flight ? scenes.flight(simulation, rig: flightCamera, pose: stillPose, size: size, options: options, clock: clock) : stageScene(size)
     }
 
+    /// Puts a moving scene at a moment, for still pictures.
+    public func holdScene(at seconds: Double) { run.skimTime = seconds; advanceStage(0); refresh() }
     /// Plays the tour or the preset on by real seconds without a window.
     public func playDeck(_ seconds: Double) { advanceStage(seconds) }
     /// Seconds into the tour, with the flights between the stops.
@@ -308,7 +343,7 @@ extension AppModel {
             switch p.stage {
             case .observer: guard run.blend >= 1 else { return }; run.shot?.drag(yaw: -x * 0.005, pitch: y * 0.005)
             case .orrery: run.orrery.drag(x: x, y: y)
-            case .surface, .orbit: run.rig.drag(x: x, y: y)
+            case .surface, .orbit, .skim: run.rig.drag(x: x, y: y)
             }
         }
     }
@@ -320,7 +355,7 @@ extension AppModel {
             switch p.stage {
             case .observer: guard run.blend >= 1 else { return }; run.shot?.zoom(by)
             case .orrery: run.orrery.zoom(by, in: 6...320)
-            case .surface, .orbit: run.rig.zoom(by, in: 60...4000)
+            case .surface, .orbit, .skim: run.rig.zoom(by, in: 60...4000)
             }
         }
     }
@@ -419,6 +454,14 @@ extension AppModel {
             let r = stage.readings
             return [fact("Over the ground", Readout.distance(r.clearance.isFinite ? r.clearance : stage.altitude)), fact("Ground speed", Readout.speed(r.groundSpeed / 1000)), fact("Air pressure", String(format: "%.2f bar", r.pressure)), p == .himalaya ? fact("Mount Everest", "8,849 m") : fact("Sea", "Liquid methane")]
         case .sunSynchronous, .molniya, .solarSail: return orbitFacts(p, sky)
+        case .ringSkim:
+            let world = Catalog.body(.saturn), local = stage.ship.local, lift = local.position.dot(world.pole) * 1000, r = local.position.length
+            return [fact("Over the ring plane", String(format: "%.0f m", abs(lift))), fact("Against the ice", String(format: "%.0f m/s", (local.velocity.length - sqrt(world.mu / r)) * 1000)), fact("Orbital speed", Readout.speed(local.velocity.length)), fact("Lumps in flight", ParticleKind.ice.count.formatted())]
+        case .cloudDive, .canyonPass:
+            let r = stage.readings
+            return [fact(p == .cloudDive ? "Over the sea" : "Over the floor", Readout.distance(r.clearance)), fact("Ground speed", Readout.speed(r.groundSpeed / 1000)), fact("Vertical speed", String(format: "%.0f m/s", r.verticalSpeed)), fact("Air", String(format: "%.3g bar · Mach %.1f", r.pressure, r.mach))]
+        case .transferSweep:
+            return [fact("Belt rocks", ParticleKind.belt.count.formatted()), fact("Sweeps so far", sweep.runs.formatted())]
         }
     }
 
@@ -449,7 +492,7 @@ extension AppModel {
         if a == .showcase { toggleShowcase(); return true }
         guard deck != .flight, tab == .flight else { return [.nextStop, .previousStop, .leaveScene].contains(a) }
         if a == .leaveScene { returnToFlight(); return true }
-        if isTouring {
+        if isTouring, a != .machine {
             switch a {
             case .pause, .toggleSAS: toggleTourPause()
             case .nextStop, .nextTarget: nextStop()
@@ -459,7 +502,9 @@ extension AppModel {
             }
             return true
         }
+        if a == .machine { return false }
         guard let p = deck.preset else { return true }
+        if p.isShowpiece, [.warpUp, .warpDown].contains(a) { return true }
         switch a {
         case .nextStop where !p.seats.isEmpty, .cycleCamera where !p.seats.isEmpty: chooseView((run.view + 1) % p.seats.count); return true
         case .previousStop where !p.seats.isEmpty: chooseView((run.view + p.seats.count - 1) % p.seats.count); return true

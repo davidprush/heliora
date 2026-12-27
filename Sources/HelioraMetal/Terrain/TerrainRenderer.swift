@@ -31,12 +31,15 @@ final class TerrainRenderer {
     private var fields = RockField()
     /// Where a shadow map lay when it was drawn.
     private struct KeptShadow { var frame: Int, body: BodyID?, camera: Vec3, sun: SIMD3<Float>, matrix: simd_float4x4, reach: Float }
-    private var keptShadows: [KeptShadow?] = [nil, nil, nil]
+    private var keptShadows = [KeptShadow?](repeating: nil, count: ShadowCascades.count)
     /// Bytes held by tiles and shadow maps.
     let bytes: Int
     private(set) var tilesDrawn = 0, tilesMade = 0
     var tilesHeld: Int { index.count }
 
+    private let pits: MTLTexture
+    /// Set while frames take long. New ground then arrives one square at a time.
+    var isBusy = false
     init(device: MTLDevice, library: MTLLibrary, rockMesh: MTLBuffer, rockCount: Int) throws {
         self.device = device; self.library = library; self.rockMesh = rockMesh; self.rockCount = rockCount
         func compute(_ n: String) throws -> MTLComputePipelineState {
@@ -53,10 +56,18 @@ final class TerrainRenderer {
         normals = try texture(.rg16Snorm, TerrainRenderer.mapSide, TerrainRenderer.slots, [.shaderRead, .shaderWrite])
         colors = try texture(.rgba8Unorm, TerrainRenderer.colorSide, TerrainRenderer.slots, [.shaderRead, .shaderWrite])
         heights = try texture(.rgba32Float, TerrainRenderer.mapSide + 2, TerrainRenderer.batch, [.shaderRead, .shaderWrite])
-        shadows = try texture(.depth32Float, TerrainRenderer.shadowSide, 3, [.renderTarget, .shaderRead])
+        shadows = try texture(.depth32Float, TerrainRenderer.shadowSide, ShadowCascades.count, [.renderTarget, .shaderRead])
         let one = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Uint, width: 1, height: 1, mipmapped: false)
         guard let blank = device.makeTexture(descriptor: one) else { throw RendererError.texture("terrain") }
         blankMap = blank
+        // Small craters are drawn once into a volume with all its smaller versions.
+        let c = MTLTextureDescriptor(); c.textureType = .type3D; c.pixelFormat = .rgba8Snorm; c.width = 128; c.height = 128; c.depth = 128; c.mipmapLevelCount = 8; c.usage = [.shaderRead, .shaderWrite]; c.storageMode = .private
+        let dig = try compute("craterMake")
+        guard let pit = device.makeTexture(descriptor: c), let commands = device.makeCommandQueue()?.makeCommandBuffer(), let e = commands.makeComputeCommandEncoder() else { throw RendererError.texture("craters") }
+        e.setComputePipelineState(dig); e.setTexture(pit, index: 0); e.dispatchThreads(MTLSize(width: 128, height: 128, depth: 128), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 4)); e.endEncoding()
+        guard let blit = commands.makeBlitCommandEncoder() else { throw RendererError.texture("craters") }
+        blit.generateMipmaps(for: pit); blit.endEncoding(); commands.commit(); commands.waitUntilCompleted()
+        pits = pit
 
         let n = TerrainRenderer.meshSide
         var list: [UInt16] = []
@@ -144,7 +155,7 @@ final class TerrainRenderer {
         let r = field.body.radius, camera = scene.anchor.camera, q = scene.anchor.orientation.inverse, forward = q.act(pose.forward), right = q.act(pose.right), up = q.act(pose.up)
         let ty = tan(pose.fieldOfView.radians / 2), tx = ty * aspect, sx = sqrt(1 + tx * tx), sy = sqrt(1 + ty * ty)
         let low = r + field.range.lowerBound, away = camera.length, horizon = sqrt(max(away * away - low * low, 0)) + sqrt(max(pow(r + field.range.upperBound, 2) - low * low, 0))
-        let limit = scene.isComplete ? 1150 : scene.anchor.clearance > 25 ? 1 : 2
+        let limit = scene.isComplete ? 1150 : scene.anchor.clearance > 25 || isBusy ? 1 : 2
 
         func visible(_ p: Vec3, _ radius: Double) -> Bool {
             let z = p.dot(forward)
@@ -205,8 +216,8 @@ final class TerrainRenderer {
 
     // MARK: Making tiles
 
-    func make(_ plan: Plan, scene: TerrainScene, noise: MTLTexture, earthDay: MTLTexture, relief maps: [MTLTexture], commands: MTLCommandBuffer) {
-        guard !plan.made.isEmpty, let field = HeightField.of(scene.anchor.body), let landforms, let e = commands.makeComputeCommandEncoder() else { return }
+    func make(_ plan: Plan, scene: TerrainScene, noise: MTLTexture, earthDay: MTLTexture, relief maps: [MTLTexture], clock: PassClock?, commands: MTLCommandBuffer) {
+        guard !plan.made.isEmpty, let field = HeightField.of(scene.anchor.body), let landforms, let e = PassClock.compute(clock, .tiles, commands) else { return }
         var look = scene.sphere
         look.sun.w = 0
         let relief = map(scene.anchor.body)
@@ -267,39 +278,34 @@ final class TerrainRenderer {
         f.sunColor = SIMD4(SIMD3(repeating: 1.08), look.grain); f.sky = SIMD4(look.sky, 1)
         if let air { f.sunColor = SIMD4(air.groundSun, look.grain); f.sky = SIMD4(air.groundSky, 1); f.fade.z = 1 } else { f.fade.z = 0 }
         f.rock = SIMD4(look.rock, look.gloss); f.dust = SIMD4(look.dust, look.waves); f.place = SIMD4(0, 0, 0, frame.sun.w)
-        let clear = max(scene.anchor.clearance, 0.02), widths = [max(0.09, clear * 1.2), max(1.1, clear * 5), max(14, clear * 30)].map { min($0, r * 0.5) }
-        let s = scene.sun.normalizedOrZero, a = s.anyPerpendicular, b = s.cross(a), ahead = q.inverse.act(pose.forward)
-        func cascade(_ i: Int) -> simd_float4x4 {
-            let half = widths[i], texel = 2 * half / Double(TerrainRenderer.shadowSide), focus = scene.anchor.camera + ahead * half * 0.62
-            func snapped(_ v: Double) -> Double { (v / texel).rounded(.down) * texel }
-            let c = a * snapped(focus.dot(a)) + b * snapped(focus.dot(b)) + s * focus.dot(s) - scene.anchor.camera, deep = half * 6 + 12, k = 1 / half
-            return simd_double4x4(columns: (SIMD4(a.x * k, b.x * k, -s.x / (2 * deep), 0), SIMD4(a.y * k, b.y * k, -s.y / (2 * deep), 0), SIMD4(a.z * k, b.z * k, -s.z / (2 * deep), 0),
-                                            SIMD4(-c.dot(a) * k, -c.dot(b) * k, 0.5 + c.dot(s) / (2 * deep), 1))).float
-        }
-        f.shadows = (cascade(0), cascade(1), cascade(2)); f.reach = SIMD4(Float(widths[0]), Float(widths[1]), Float(widths[2]), 0)
+        let widths = ShadowCascades.widths(clearance: scene.anchor.clearance, radius: r), s = scene.sun.normalizedOrZero, ahead = q.inverse.act(pose.forward)
+        func cascade(_ i: Int) -> simd_float4x4 { ShadowCascades.matrix(half: widths[i], camera: scene.anchor.camera, ahead: ahead, sun: s, side: TerrainRenderer.shadowSide) }
+        f.shadows = (cascade(0), cascade(1), cascade(2), cascade(3)); f.reach = SIMD4(widths.map { Float($0) })
+        f.fade.w = look.craters
         if scene.ship != nil {
-            f.reach.w = 1
+            f.place.x = 1
             f.shipShadow = frame.shadowMatrix * frame.shipMatrix.inverse * simd_float4x4(columns: (SIMD4(x, 0), SIMD4(y, 0), SIMD4(z, 0), SIMD4(0, 0, 0, 1)))
         }
         return f
     }
 
-    func drawShadows(_ plan: Plan, _ f: inout TerrainFrameData, draws: (MTLBuffer, Int), casters: (MTLBuffer, Int)?, rocks: (MTLBuffer, Int)?, camera: Vec3, isComplete: Bool, commands: MTLCommandBuffer) {
+    func drawShadows(_ plan: Plan, _ f: inout TerrainFrameData, draws: (MTLBuffer, Int), casters: (MTLBuffer, Int)?, rocks: (MTLBuffer, Int)?, camera: Vec3, isComplete: Bool, clock: PassClock?, commands: MTLCommandBuffer) {
         guard f.sun.w > 0, f.reach.x > 0 else { return }
         let sun = SIMD3(f.sun.x, f.sun.y, f.sun.z)
-        for layer in 0..<3 {
-            // The two wide maps take turns, so each is at most one frame old. Its place is kept, so its shadows hold still while the camera moves on.
-            if layer > 0, !isComplete, (frameNumber + layer) % 2 == 0, let k = keptShadows[layer], k.frame == frameNumber - 1, k.body == body, simd_dot(k.sun, sun) > 0.999_999 {
+        func matrix(_ i: Int) -> simd_float4x4 { i == 0 ? f.shadows.0 : i == 1 ? f.shadows.1 : i == 2 ? f.shadows.2 : f.shadows.3 }
+        for layer in 0..<ShadowCascades.count {
+            // The wide maps take turns, so each is at most three frames old. Its place is kept, so its shadows hold still while the camera moves on.
+            if !isComplete, !ShadowCascades.isDue(layer, frame: frameNumber), let k = keptShadows[layer], k.frame >= frameNumber - 3, k.body == body, simd_dot(k.sun, sun) > 0.999_999 {
                 let moved = simd_float4x4(translation: (camera - k.camera).float)
-                if layer == 1 { f.shadows.1 = k.matrix * moved } else { f.shadows.2 = k.matrix * moved }
+                if layer == 1 { f.shadows.1 = k.matrix * moved } else if layer == 2 { f.shadows.2 = k.matrix * moved } else { f.shadows.3 = k.matrix * moved }
                 f.reach[layer] = k.reach
                 continue
             }
-            keptShadows[layer] = KeptShadow(frame: frameNumber, body: body, camera: camera, sun: sun, matrix: layer == 0 ? f.shadows.0 : layer == 1 ? f.shadows.1 : f.shadows.2, reach: f.reach[layer])
+            keptShadows[layer] = KeptShadow(frame: frameNumber, body: body, camera: camera, sun: sun, matrix: matrix(layer), reach: f.reach[layer])
             let d = MTLRenderPassDescriptor()
             d.depthAttachment.texture = shadows; d.depthAttachment.slice = layer; d.depthAttachment.clearDepth = 1; d.depthAttachment.loadAction = .clear; d.depthAttachment.storeAction = .store
             d.renderTargetArrayLength = 1
-            guard let e = commands.makeRenderCommandEncoder(descriptor: d) else { return }
+            guard let e = PassClock.render(clock, .shadows, d, commands) else { return }
             e.setDepthStencilState(shadowDepth); e.setDepthBias(2, slopeScale: 2.5, clamp: 0.02); e.setDepthClipMode(.clamp)
             e.setVertexBytes(&f, length: MemoryLayout<TerrainFrameData>.stride, index: 1)
             var l = UInt32(layer)
@@ -310,7 +316,7 @@ final class TerrainRenderer {
                 guard let list, count > 0 else { continue }
                 e.setVertexBuffer(list.0, offset: list.1, index: 2)
                 // Only tiles that reach into this map are drawn, in runs of neighbours.
-                let tiles = first ? plan.draws : plan.casters, wide = f.reach[layer], m = [f.shadows.0, f.shadows.1, f.shadows.2][layer]
+                let tiles = first ? plan.draws : plan.casters, wide = f.reach[layer], m = matrix(layer)
                 var start = -1
                 for i in 0...count {
                     var inside = false
@@ -341,7 +347,7 @@ final class TerrainRenderer {
         e.setVertexBuffer(draws.0, offset: draws.1, index: 2); e.setFragmentBuffer(draws.0, offset: draws.1, index: 2)
         e.setVertexBuffer(mesh, offset: 0, index: 3); e.setFragmentBuffer(frames, offset: 0, index: 3)
         e.setFragmentBytes(&body, length: MemoryLayout<SphereInstance>.stride, index: 4)
-        e.setFragmentTextures([normals, colors, shadows], range: 5..<8)
+        e.setFragmentTextures([normals, colors, shadows, pits], range: 5..<9)
         e.drawIndexedPrimitives(type: .triangle, indexCount: indexCount, indexType: .uint16, indexBuffer: indices, indexBufferOffset: 0, instanceCount: plan.draws.count)
         if let rocks, !plan.rocks.isEmpty {
             e.setRenderPipelineState(p.rocks)
@@ -362,18 +368,20 @@ struct GroundLook {
     var sky = SIMD3<Float>(0.012, 0.013, 0.016)
     /// Strength of the fine texture, shine, and the height of waves.
     var grain: Float = 1, gloss: Float = 0, waves: Float = 1
+    /// Strength of craters a few metres across. Rain, ice and lava wipe them away.
+    var craters: Float = 0
     var stones = 1.0, stone = SIMD3<Float>(0.30, 0.29, 0.28)
 
     static func of(_ id: BodyID) -> GroundLook {
         switch id {
         case .earth: GroundLook(rock: [0.86, 0.80, 0.76], sky: [0.16, 0.24, 0.38], stones: 0.7, stone: [0.24, 0.21, 0.18])
-        case .mars: GroundLook(rock: [0.62, 0.55, 0.52], dust: [1.02, 1, 0.98], sky: [0.16, 0.115, 0.08], stones: 1.3, stone: [0.20, 0.105, 0.075])
+        case .mars: GroundLook(rock: [0.62, 0.55, 0.52], dust: [1.02, 1, 0.98], sky: [0.16, 0.115, 0.08], craters: 0.75, stones: 1.3, stone: [0.20, 0.105, 0.075])
         case .venus: GroundLook(rock: [0.7, 0.66, 0.6], sky: [0.46, 0.27, 0.10], stones: 1.4, stone: [0.17, 0.12, 0.085])
         case .titan: GroundLook(rock: [0.8, 0.76, 0.7], sky: [0.20, 0.115, 0.04], waves: 0.12, stones: 1.0, stone: [0.36, 0.26, 0.16])
         case .io: GroundLook(rock: [0.62, 0.55, 0.42], gloss: 0.05, stones: 0.6, stone: [0.34, 0.28, 0.14])
         case .europa, .enceladus, .triton, .pluto, .tethys, .mimas, .dione, .rhea, .ariel, .miranda: GroundLook(rock: [0.86, 0.92, 0.99], sky: [0.016, 0.019, 0.025], grain: 0.85, gloss: 0.22, stones: 0.8, stone: SIMD3(BodyAppearance.of(id).tint * SIMD3(0.70, 0.73, 0.78)))
-        case .ganymede, .callisto, .charon: GroundLook(rock: [0.9, 0.94, 1.0], gloss: 0.08, stone: SIMD3(BodyAppearance.of(id).tint * 0.55))
-        default: GroundLook(stones: 1.1, stone: SIMD3(BodyAppearance.of(id).tint * 0.42))
+        case .ganymede, .callisto, .charon: GroundLook(rock: [0.9, 0.94, 1.0], gloss: 0.08, craters: 0.8, stone: SIMD3(BodyAppearance.of(id).tint * 0.55))
+        default: GroundLook(craters: 1, stones: 1.1, stone: SIMD3(BodyAppearance.of(id).tint * 0.42))
         }
     }
 }
@@ -381,7 +389,9 @@ struct GroundLook {
 /// Stones around the camera. Each patch of ground always holds the same ones.
 final class RockField: @unchecked Sendable {
     private struct Stone { var place: Vec3; var size: Float; var spin: SIMD4<Float>; var tone: Float }
-    private var patches: [CubeTile: [Stone]] = [:]
+    /// Stones of one square of ground, the largest first, and the circle that holds them all.
+    private struct Patch { var stones: [Stone]; var centre = Vec3.zero, radius = 0.0 }
+    private var patches: [CubeTile: Patch] = [:]
     private static let most = 9000
 
     func rocks(_ field: HeightField, anchor: RenderAnchor, ship: Vec3?, forward: Vec3, complete: Bool) -> [GroundRockData] {
@@ -389,7 +399,7 @@ final class RockField: @unchecked Sendable {
         var out: [GroundRockData] = [], made = 0
         let u = d.anyPerpendicular, v = d.cross(u)
         // Small stones near the camera and boulders farther out.
-        for (width, reach, count, small, large) in [(0.016, 0.10, 44.0, 0.05, 0.40), (0.07, 0.40, 26.0, 0.25, 1.3), (0.35, 2.2, 26.0, 1.0, 5.0), (1.6, 8.0, 12.0, 4.0, 14.0)] where clear < reach {
+        for (width, reach, count, small, large) in [(0.016, 0.10, 44.0, 0.05, 0.40), (0.07, 0.40, 26.0, 0.25, 1.3), (0.35, 2.2, 26.0, 1.0, 5.0), (1.6, 8.0, 12.0, 4.0, 14.0), (5.0, 20.0, 8.0, 10.0, 34.0)] where clear < reach {
             let level = min(max(Int(log2(r * .pi / 2 / width).rounded()), 0), 24), size = r * .pi / 2 / Double(1 << level), steps = Int((reach / size).rounded(.up))
             var seen = Set<CubeTile>()
             for i in -steps...steps { for j in -steps...steps {
@@ -400,9 +410,15 @@ final class RockField: @unchecked Sendable {
                 if patches[tile] == nil {
                     guard complete || made < 10 else { continue }
                     made += 1
-                    patches[tile] = RockField.fill(tile, field, count: Int(count * look.stones), small: small, large: large)
+                    let s = RockField.fill(tile, field, count: Int(count * look.stones), small: small, large: large).sorted { $0.size > $1.size }, c = s.isEmpty ? .zero : s.reduce(Vec3.zero) { $0 + $1.place } / Double(s.count)
+                    patches[tile] = Patch(stones: s, centre: c, radius: s.map { ($0.place - c).length }.max() ?? 0)
                 }
-                for s in patches[tile]! {
+                // Squares behind the camera, or with nothing large enough to see, are passed over whole.
+                guard let patch = patches[tile], let largest = patch.stones.first else { continue }
+                let middle = patch.centre - anchor.camera, nearest = max(middle.length - patch.radius, 0)
+                guard nearest < reach, Double(largest.size) > nearest * 0.0014, middle.dot(forward) > -0.05 - patch.radius else { continue }
+                for s in patch.stones {
+                    if Double(s.size) <= nearest * 0.0014 { break }
                     let at = s.place - anchor.camera, far = at.length
                     guard out.count < RockField.most, far < reach, Double(s.size) > far * 0.0014, at.dot(forward) > -0.05 else { continue }
                     // The lift engines sweep the landing spot clean.
@@ -431,7 +447,7 @@ final class RockField: @unchecked Sendable {
     }
 }
 
-private extension simd_float4x4 {
+extension simd_float4x4 {
     init(translation t: SIMD3<Float>) { self = matrix_identity_float4x4; columns.3 = SIMD4(t, 1) }
 }
 

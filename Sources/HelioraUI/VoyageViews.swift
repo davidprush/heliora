@@ -138,11 +138,17 @@ struct PorkchopView: View {
                 Spacer()
                 Choice(options: PorkchopMetric.allCases.map { ($0, $0.title) }, selection: Binding(get: { model.desk.metric }, set: { model.setMetric($0) })).fixedSize()
             }
-            HStack(alignment: .top, spacing: 8) {
-                plot
-                scale.frame(width: 64)
-            }
+            PorkchopPlot(chop: model.desk.chop, picture: model.desk.picture, metric: model.desk.metric, mark: model.desk.pick, isWorking: model.desk.isWorking) { model.pickTransfer($0) }
         }.card()
+    }
+}
+
+/// A plot of departure and arrival dates with its scale. A press or a drag chooses a trip.
+struct PorkchopPlot: View {
+    let chop: Porkchop?, picture: CGImage?, metric: PorkchopMetric, mark: SIMD2<Double>?, isWorking: Bool
+    let choose: (SIMD2<Double>) -> Void
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) { plot; scale.frame(width: 64) }
     }
 
     @ViewBuilder private var plot: some View {
@@ -150,13 +156,13 @@ struct PorkchopView: View {
             let left = 74.0, bottom = 34.0, w = max(10, g.size.width - left), h = max(10, g.size.height - bottom)
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 4).fill(Color(red: 0.03, green: 0.05, blue: 0.10)).frame(width: w, height: h).offset(x: left)
-                if let i = model.desk.picture { Image(decorative: i, scale: 1).resizable().interpolation(.high).frame(width: w, height: h).offset(x: left) }
-                if let c = model.desk.chop {
+                if let i = picture { Image(decorative: i, scale: 1).resizable().interpolation(.high).frame(width: w, height: h).offset(x: left) }
+                if let c = chop {
                     Canvas { ctx, _ in lines(ctx, c, left, w, h) }
-                } else if model.desk.isWorking { ProgressView().controlSize(.small).position(x: left + w / 2, y: h / 2).environment(\.colorScheme, .dark) }
+                } else if isWorking { ProgressView().controlSize(.small).position(x: left + w / 2, y: h / 2).environment(\.colorScheme, .dark) }
             }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { v in model.pickTransfer(SIMD2((v.location.x - left) / w, 1 - v.location.y / h)) })
+            .gesture(DragGesture(minimumDistance: 0).onChanged { v in choose(SIMD2((v.location.x - left) / w, 1 - v.location.y / h)) })
         }
         .accessibilityLabel("Porkchop plot of departure and arrival dates")
     }
@@ -165,7 +171,7 @@ struct PorkchopView: View {
         let from = c.departures.first!, to = c.departures.last!, low = c.arrivals.first!, high = c.arrivals.last!, wide = to - from, tall = high - low
         func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: left + x * w, y: (1 - y) * h) }
         // Lines of equal flight time.
-        let least = max(0, low - to), most = high - from, step = PorkchopView.nice((most - least) / 6)
+        let least = max(0, low - to), most = high - from, step = PorkchopPlot.nice((most - least) / 6)
         var d = (least / step).rounded(.up) * step
         while d < most {
             // y tall + low - from - x wide = d
@@ -183,7 +189,7 @@ struct PorkchopView: View {
         }
         ctx.draw(Text("Departure from \(c.origin.name)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary), at: CGPoint(x: left + w / 2, y: h + 26))
         if let b = c.bestPlan { let q = c.place(of: b), p = at(q.x, q.y); ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(.white), lineWidth: 1.6) }
-        if let q = model.desk.pick {
+        if let q = mark {
             let p = at(q.x, q.y)
             var cross = Path()
             cross.move(to: CGPoint(x: left, y: p.y)); cross.addLine(to: CGPoint(x: left + w, y: p.y)); cross.move(to: CGPoint(x: p.x, y: 0)); cross.addLine(to: CGPoint(x: p.x, y: h))
@@ -194,10 +200,10 @@ struct PorkchopView: View {
     static func nice(_ seconds: Double) -> Double { let d = seconds / Astro.day; return ([10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10_000, 20_000].first { $0 >= d } ?? 50_000) * Astro.day }
 
     @ViewBuilder private var scale: some View {
-        if let c = model.desk.chop {
-            let r = PorkchopPicture.range(c, model.desk.metric), n = Int(PorkchopPicture.bands)
+        if let c = chop {
+            let r = PorkchopPicture.range(c, metric), n = Int(PorkchopPicture.bands)
             VStack(alignment: .leading, spacing: 4) {
-                Text(model.desk.metric == .c3 ? "km²/s²" : "km/s").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                Text(metric == .c3 ? "km²/s²" : "km/s").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
                 HStack(spacing: 5) {
                     VStack(spacing: 0) { ForEach((0..<n).reversed(), id: \.self) { i in let q = PorkchopPicture.color((Double(i) + 0.5) / Double(n)); Rectangle().fill(Color(red: q.x, green: q.y, blue: q.z)) } }.frame(width: 14)
                     VStack(alignment: .leading) {

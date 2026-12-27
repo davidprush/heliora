@@ -19,6 +19,36 @@ struct IceFrameData {
 
 struct PlasmaData { var nose: SIMD4<Float>, back: SIMD4<Float>, color: SIMD4<Float>, shape: SIMD4<Float>, flow: SIMD4<Float> }
 
+/// Where a cloud picture was taken from, in the pattern of the clouds. The same cloud keeps its place in that pattern while the ship, the planet and the wind move.
+struct CloudView {
+    var body: BodyID, place: Vec3, turn: simd_quatd, lens: simd_float4x4
+
+    /// Leads from a point as seen now to its place in the older picture. Nil when the two have too little in common.
+    static func back(from now: CloudView, to old: CloudView) -> simd_float4x4? {
+        let moved = now.place - old.place
+        guard now.body == old.body, moved.length < 25, abs((now.turn.inverse * old.turn).angle) < 0.35 else { return nil }
+        let turn = old.turn * now.turn.inverse
+        return old.lens * simd_float4x4(columns: (SIMD4(turn.act([1, 0, 0]).float, 0), SIMD4(turn.act([0, 1, 0]).float, 0), SIMD4(turn.act([0, 0, 1]).float, 0), SIMD4(old.turn.act(moved).float, 1)))
+    }
+}
+
+/// One step of the cloud picture. It mirrors CloudStep in Atmosphere.metal.
+struct CloudStepData {
+    var back = matrix_identity_float4x4, place = SIMD4<UInt32>.zero, size = SIMD4<Float>.zero
+    /// The four pixels of a block take turns, crossing over so that no line of the picture waits for long.
+    static let turns: [SIMD2<UInt32>] = [SIMD2(0, 0), SIMD2(1, 1), SIMD2(1, 0), SIMD2(0, 1)]
+    /// Steps that a still picture takes.
+    static let settled = 48
+
+    init(number: Int, back: simd_float4x4?, width: Int, height: Int, settles: Bool) {
+        let t = CloudStepData.turns[number & 3], round = number / 4
+        self.back = back ?? matrix_identity_float4x4
+        place = SIMD4(t.x, t.y, UInt32(truncatingIfNeeded: number), back == nil ? 0 : 1)
+        // A still picture averages its rounds. A moving one leans on new pixels and drops old colours that no longer fit.
+        size = SIMD4(Float(width), Float(height), settles ? 1 / Float(round + 1) : 0.38, settles ? 0 : 1)
+    }
+}
+
 /// The air around a camera that is close to a body.
 struct AirScene {
     var body: BodyID
@@ -26,6 +56,8 @@ struct AirScene {
     /// Light at the ground below the camera, for the terrain.
     var groundSun: SIMD3<Float>, groundSky: SIMD3<Float>
     var opacity: Double
+    /// Place in the cloud pattern without wrapping, and how the body is turned.
+    var place = Vec3.zero, turn = simd_quatd(ix: 0, iy: 0, iz: 0, r: 1)
     var hasClouds: Bool { frame.deck.z > 0 || frame.puff.y > 0 }
 
     /// Full sunlight on a facing matt surface, in the units of the scene.
@@ -51,6 +83,7 @@ struct AirScene {
         if let c = o.clouds {
             let wind = (AtmosphereProfile.of(id)?.wind ?? 0) / 1000 * clock, period = max(640, c.scale * 40), high = c.kind == .high ? c.top : c.kind == .deck ? c.top + (c.top - c.base) * 0.5 : max(9.5, c.top + 4)
             drift = fixed - Vec3(0, 0, 1).cross(d) * wind
+            place = drift; turn = q
             drift -= (drift / period).rounded(.down) * period
             f.deck = SIMD4(Float(c.base), Float(c.top), Float(c.kind == .high ? 0 : c.density), Float(c.kind.rawValue)); f.cloud = SIMD4(c.color.float, Float(c.cover))
             f.puff = SIMD4(Float(c.scale), Float(c.high), Float(max(120, horizon + sqrt(2 * R * max(high, 1)))), id == .earth ? 0.72 : id == .titan ? 0.3 : 0)

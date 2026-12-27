@@ -6,13 +6,14 @@ import simd
 
 /// Pages of the Maneuver Planner.
 public enum PlannerMode: String, CaseIterable, Identifiable {
-    case transfer, burn, porkchop, assist, compare, orbit
+    case transfer, burn, porkchop, sweep, assist, compare, orbit
     public var id: String { rawValue }
     public var title: String {
         switch self {
         case .transfer: "Transfer"
         case .burn: "Burn Handles"
         case .porkchop: "Porkchop Plot"
+        case .sweep: "Live Sweep"
         case .assist: "Gravity Assist"
         case .compare: "Hohmann vs Torch"
         case .orbit: "Orbit & Ground Track"
@@ -23,6 +24,7 @@ public enum PlannerMode: String, CaseIterable, Identifiable {
         case .transfer: "arrow.triangle.swap"
         case .burn: "arrow.up.and.down.and.arrow.left.and.right"
         case .porkchop: "chart.dots.scatter"
+        case .sweep: "cpu"
         case .assist: "arrow.triangle.turn.up.right.circle"
         case .compare: "scalemass"
         case .orbit: "globe.americas"
@@ -59,6 +61,7 @@ extension AppModel {
         case .transfer: break
         case .burn, .orbit: faceBurn()
         case .porkchop: if desk.chop == nil || desk.chop?.origin != desk.origin || desk.chop?.destination != desk.destination { solvePorkchop() } else if let p = desk.pick { pickTransfer(p) }; frameTrip()
+        case .sweep: sweepAgain(); frameTrip()
         case .assist: solveTour(); frameTrip()
         case .compare: solveComparison(); frameTrip()
         }
@@ -69,17 +72,18 @@ extension AppModel {
         if plannerMode == .orbit { mapCamera.distance = min(mapCamera.distance, 270) }
     }
     /// Shows the whole trip in the orrery.
-    private func frameTrip() {
-        let bodies = plannerMode == .assist ? GravityAssist.routes[desk.route].bodies : [desk.origin, desk.destination]
+    func frameTrip() {
+        let bodies = plannerMode == .sweep ? sweep.route.bodies : plannerMode == .assist ? GravityAssist.routes[desk.route].bodies : [desk.origin, desk.destination]
         let far = bodies.map { SceneBuilder.orreryPoint([Catalog.body($0).semiMajorAxis, 0, 0]).length }.max() ?? 12
         focus = .sol
-        orreryCamera = CameraRig(preset: .orbit, yaw: orreryCamera.yaw, pitch: 1.02, distance: (far * (plannerMode == .porkchop ? 7.2 : 6.0)).clamped(40, 340), fieldOfView: 24)
+        orreryCamera = CameraRig(preset: .orbit, yaw: orreryCamera.yaw, pitch: 1.02, distance: (far * ([.porkchop, .sweep].contains(plannerMode) ? 7.2 : 6.0)).clamped(40, 340), fieldOfView: 24)
     }
     /// The trip that the orrery draws on this page.
     var shownVoyage: VoyagePlan? {
         guard tab == .planner else { return nil }
         switch plannerMode {
         case .porkchop: return desk.plan
+        case .sweep: return sweep.plan
         case .assist: return tour?.plan
         case .compare: return desk.comparison?.hohmannPlan
         default: return nil
@@ -247,7 +251,7 @@ enum PorkchopPicture {
         let t = x.clamped(0, 0.99999) * Double(stops.count - 1), i = Int(t), f = t - Double(i)
         return stops[i] * (1 - f) + stops[i + 1] * f
     }
-    static func make(_ p: Porkchop, _ m: PorkchopMetric) -> CGImage? {
+    static func make(_ p: Porkchop, _ m: PorkchopMetric, width: Int = PorkchopPicture.width, height: Int = PorkchopPicture.height) -> CGImage? {
         let cols = p.departures.count, rows = p.arrivals.count, r = range(p, m)
         guard cols > 1, rows > 1 else { return nil }
         var level = [Double](repeating: -1, count: width * height)

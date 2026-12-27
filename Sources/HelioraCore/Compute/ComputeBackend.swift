@@ -79,9 +79,9 @@ public enum ComputePreference: String, CaseIterable, Codable, Sendable, Identifi
         switch self { case .automatic: "Automatic"; case .gpu: "MLX GPU"; case .cpu: "Swift CPU" }
     }
 
-    /// HELIORA_COMPUTE=cpu, or a file named cpu-only in the app's support folder, keeps a machine on the CPU solver.
+    /// HELIORA_COMPUTE=cpu, or a file named cpu-only in the app's support folder, keeps a machine on the CPU solver. HELIORA_COMPUTE=gpu asks for MLX in one run only, so a kept machine can still be measured.
     public func resolved(environment: [String: String] = ProcessInfo.processInfo.environment, support: URL? = ComputePreference.supportFolder) -> ComputePreference {
-        if environment["HELIORA_COMPUTE"]?.lowercased() == "cpu" { return .cpu }
+        switch environment["HELIORA_COMPUTE"]?.lowercased() { case "cpu": return .cpu; case "gpu": return .gpu; default: break }
         if let support, FileManager.default.fileExists(atPath: support.appendingPathComponent("cpu-only").path) { return .cpu }
         return self
     }

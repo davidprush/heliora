@@ -183,6 +183,9 @@ public final class AppModel: ObservableObject {
 
     public let telemetry = TelemetryStore(), flightLabels = LabelStore(), orreryLabels = LabelStore(), telescopeLabels = LabelStore(), mapLabels = LabelStore()
     let explore = ExploreStore()
+    /// Readings of the graphics chip, and the live search for launch windows.
+    public let machine = MachineStore()
+    public let sweep: SweepDesk
     public let simulation: Simulation
     /// The ship and clock of tours and presets. The crew's own flight waits untouched.
     public let stage = Simulation()
@@ -216,9 +219,12 @@ public final class AppModel: ObservableObject {
         let settings = settings ?? (still || quiet ? AppSettings() : .load())
         self.settings = settings
         simulation = Simulation()
-        // Still pictures and measurements always use the CPU solver.
-        let compute: any ComputeBackend = still || quiet ? CPUComputeBackend() : ComputeBackends.make(settings.graphics.compute)
+        // Still pictures and measurements use the CPU solver, unless this run asks for MLX.
+        let wanted: ComputePreference = (still || quiet) && ProcessInfo.processInfo.environment["HELIORA_COMPUTE"]?.lowercased() != "gpu" ? .cpu : settings.graphics.compute
+        let compute = ComputeBackends.make(wanted)
         scenes = SceneBuilder(compute: compute)
+        scenes.particles.engine = ComputeBackends.particles(wanted); scenes.particles.waits = still
+        sweep = SweepDesk(ComputeBackends.sweeper(wanted))
         computeName = compute.name
         do { renderer = try Renderer() } catch { problem = "\(error)" }
         sound.settings = settings.audio
@@ -297,6 +303,7 @@ public final class AppModel: ObservableObject {
         if settings.graphics.compute != old.graphics.compute {
             scenes.compute = ComputeBackends.make(settings.graphics.compute)
             computeName = scenes.compute.name
+            scenes.particles.engine = ComputeBackends.particles(settings.graphics.compute); sweep.solver = ComputeBackends.sweeper(settings.graphics.compute)
         }
         if !isQuiet { settings.save() }
     }
@@ -315,6 +322,7 @@ public final class AppModel: ObservableObject {
         tickedByFrame = true
         let step = min(dt, 0.1), frame = input.frame()
         clock += step
+        if dt > 0 { machine.pace = machine.pace == 0 ? 1 / dt : 1 / (0.95 / machine.pace + 0.05 * dt) }
         // Stick and keys go through the same queue as every other command. Only changes are sent.
         let simulation = active, isWatching = simulation === stage && deck.preset?.stage != .surface
         let demand = simulation.isPaused || isWatching ? FlightInput() : frame.flight
@@ -330,7 +338,7 @@ public final class AppModel: ObservableObject {
         updateSound()
         sampled += step
         if sampled >= 0.1 {
-            sampled = 0; refresh()
+            sampled = 0; refresh(); refreshMachine()
             if tab == .orrery || (tab == .atlas && atlasMode == .events) { refreshEvents() }
         }
     }
@@ -347,9 +355,9 @@ public final class AppModel: ObservableObject {
                      engineDirection: local(nozzle.normalizedOrZero), engineDistance: nozzle.length * 1000, thrusterDirection: local(s.ship.forward))
     }
 
-    func flightScene(_ size: SIMD2<Float>, _ dt: Double) -> RenderScene? {
+    func flightScene(_ size: SIMD2<Float>, _ dt: Double, points: CGSize? = nil) -> RenderScene? {
         if !isStill { tick(dt); framesDrawn += 1 }
-        let scene = deck != .flight ? stageScene(size) : scenes.flight(simulation, rig: flightCamera, pose: stillPose, size: size, options: options, clock: isStill ? stillClock : clock)
+        let scene = deck != .flight ? stageScene(size, points: points) : scenes.flight(simulation, rig: fitted(flightCamera, points), pose: stillPose, size: size, options: options, clock: isStill ? stillClock : clock)
         if deck == .flight, flightCamera.preset == .map { keepHandles(scene, size) }
         publish(scene.labels, to: flightLabels)
         return scene
@@ -561,6 +569,7 @@ public final class AppModel: ObservableObject {
         case .land: if order(.land(nil)) { sound.play(.click) }
         case .takeOff: if order(.takeOff) { sound.play(.click) }
         case .ascend: if order(.ascend) { sound.play(.click) }
+        case .machine: toggleMachine()
         case .showcase, .nextStop, .previousStop, .leaveScene: break
         }
         refresh()
@@ -620,7 +629,7 @@ public final class AppModel: ObservableObject {
         setTarget(all[(i + by + all.count) % all.count])
     }
     func executeNode() { order(.executeNode) }
-    func chooseCamera(_ c: CameraPreset) { flightCamera = c == .map ? scenes.mapRig(for: simulation) : .flight(c) }
+    public func chooseCamera(_ c: CameraPreset) { flightCamera = c == .map ? scenes.mapRig(for: simulation) : .flight(c) }
     func beginTransfer(_ id: BodyID) { order(.transfer(id)) }
     func cancelTransfer() { order(.abortTransfer) }
     public func refuel() { order(.refuel); show(simulation.systems.rules.hasSystems ? "Tanks full, spares restocked" : "Tanks full") }

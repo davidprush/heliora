@@ -72,9 +72,41 @@ struct TerrainFrameData {
     var bodyX = SIMD4<Float>.zero, bodyY = SIMD4<Float>.zero, bodyZ = SIMD4<Float>.zero
     var sun = SIMD4<Float>.zero, camera = SIMD4<Float>.zero, fade = SIMD4<Float>.zero
     var sunColor = SIMD4<Float>.zero, sky = SIMD4<Float>.zero, rock = SIMD4<Float>.zero, dust = SIMD4<Float>.zero
-    var shadows = (matrix_identity_float4x4, matrix_identity_float4x4, matrix_identity_float4x4)
+    var shadows = (matrix_identity_float4x4, matrix_identity_float4x4, matrix_identity_float4x4, matrix_identity_float4x4)
     var shipShadow = matrix_identity_float4x4
     var reach = SIMD4<Float>.zero, place = SIMD4<Float>.zero
+}
+
+/// Shadow maps that grow with distance from the camera. Each covers a square of the ground as the Sun sees it.
+struct ShadowCascades {
+    static let count = 4
+    /// Half widths in km. All maps grow with the height of the camera.
+    static func widths(clearance: Double, radius: Double) -> [Double] {
+        let c = max(clearance, 0.02)
+        return [max(0.07, c * 1.0), max(0.55, c * 3.4), max(4.8, c * 12), max(40, c * 55)].map { min($0, radius * 0.5) }
+    }
+    /// The three wide maps take turns, so a frame draws at most two. Stills draw all of them.
+    static func isDue(_ layer: Int, frame: Int) -> Bool { layer == 0 || (layer == 1 ? frame % 2 == 0 : frame % 4 == (layer == 2 ? 1 : 3)) }
+
+    /// From body axes around the camera to the map. The map moves in whole texels, so the edges of shadows hold still.
+    static func matrix(half: Double, camera: Vec3, ahead: Vec3, sun s: Vec3, side: Int) -> simd_float4x4 {
+        let a = s.anyPerpendicular, b = s.cross(a), texel = 2 * half / Double(side), focus = camera + ahead * half * 0.62
+        func snapped(_ v: Double) -> Double { (v / texel).rounded(.down) * texel }
+        let c = a * snapped(focus.dot(a)) + b * snapped(focus.dot(b)) + s * focus.dot(s) - camera, deep = half * 6 + 12, k = 1 / half
+        return simd_double4x4(columns: (SIMD4(a.x * k, b.x * k, -s.x / (2 * deep), 0), SIMD4(a.y * k, b.y * k, -s.y / (2 * deep), 0), SIMD4(a.z * k, b.z * k, -s.z / (2 * deep), 0),
+                                        SIMD4(-c.dot(a) * k, -c.dot(b) * k, 0.5 + c.dot(s) / (2 * deep), 1))).float
+    }
+}
+
+/// The same maps for the hull, from places in the world around the camera. It mirrors LandShade in Ship.metal.
+struct LandShadeData {
+    var maps = (matrix_identity_float4x4, matrix_identity_float4x4, matrix_identity_float4x4, matrix_identity_float4x4), reach = SIMD4<Float>.zero
+    init() {}
+    init(_ f: TerrainFrameData) {
+        func row(_ v: SIMD4<Float>) -> SIMD4<Float> { SIMD4(v.x, v.y, v.z, 0) }
+        let turn = simd_float4x4(columns: (row(f.bodyX), row(f.bodyY), row(f.bodyZ), SIMD4(0, 0, 0, 1))).transpose
+        maps = (f.shadows.0 * turn, f.shadows.1 * turn, f.shadows.2 * turn, f.shadows.3 * turn); reach = f.sun.w > 0 ? f.reach : .zero
+    }
 }
 
 struct TileDrawData { var center: SIMD4<Float>, up: SIMD4<Float>, morph: SIMD4<Float>, detail: SIMD4<Float> }

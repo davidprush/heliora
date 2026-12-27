@@ -14,11 +14,13 @@ struct OrbitStart {
 
 extension ExplorationPreset {
     /// Names of the good seats of any preset.
-    var seats: [String] {
+    public var seats: [String] {
         switch self {
         case .sunSynchronous: ["Orbit", "Over the pole", "Beside the ship"]
         case .molniya: ["Orbit", "Over the north", "Beside the ship"]
         case .solarSail: ["Both paths", "Along the shadow", "Beside the ship"]
+        case .ringSkim, .cloudDive, .canyonPass: ["Chase", "Flight deck", "Alongside"]
+        case .transferSweep: SweepRoute.featured.map(\.title)
         default: views.map(\.name)
         }
     }
@@ -27,6 +29,13 @@ extension ExplorationPreset {
         let sun = -sky[subject].position, high = -OrbitReport(local: s, around: subject).eccentricity, yaw = self == .molniya ? atan2(high.y, high.x) : atan2(sun.y, sun.x)
         func map(_ turn: Double, _ pitch: Double, _ distance: Double) -> CameraRig { CameraRig(preset: .map, yaw: yaw + turn, pitch: pitch, distance: distance) }
         switch (self, seat) {
+        case (.ringSkim, 1), (.cloudDive, 1), (.canyonPass, 1): return .flight(.cockpit)
+        case (.ringSkim, 0): return CameraRig(preset: .chase, yaw: 0.42, pitch: 0.10, distance: 104, fieldOfView: 52)
+        case (.ringSkim, _): return CameraRig(preset: .chase, yaw: 2.35, pitch: 0.02, distance: 96, fieldOfView: 50)
+        case (.cloudDive, 0): return CameraRig(preset: .chase, yaw: 0.36, pitch: 0.16, distance: 104, fieldOfView: 56)
+        case (.cloudDive, _): return CameraRig(preset: .chase, yaw: 1.9, pitch: 0.08, distance: 96, fieldOfView: 52)
+        case (.canyonPass, 0): return CameraRig(preset: .chase, yaw: -0.34, pitch: 0.13, distance: 104, fieldOfView: 56)
+        case (.canyonPass, _): return CameraRig(preset: .chase, yaw: 2.2, pitch: 0.10, distance: 92, fieldOfView: 52)
         case (_, 2): return .flight(.chase)
         case (.sunSynchronous, 0): return map(-0.80, 0.38, 310)
         case (.sunSynchronous, _): return map(1.45, 1.5, 330)

@@ -9,11 +9,12 @@ public final class MLXComputeBackend: ComputeBackend, @unchecked Sendable {
 
     public let name = "MLX GPU"
     public let usesGPU = true
-    private let lock = NSLock()
 
     /// Fails instead of crashing when the MLX shader library is missing or the GPU disagrees with the CPU solver.
     public init() throws {
         guard MLXComputeBackend.shaderLibraryURL() != nil else { throw Failure.shaderLibraryMissing }
+        // Heliora's arrays are small, so MLX need not keep much memory for later.
+        Memory.cacheLimit = 64 << 20
         let probe = AsteroidBelt(count: 64).batch, sources = [SIMD4<Float>(0, 0, 0, 1), SIMD4<Float>(5, 0, 0, 0.001)]
         let reference = CPUComputeBackend(), points = reference.positions(probe, at: 1.7e10)
         let gpu = try positions(probe, at: 1.7e10), pull = try accelerations(at: points, sources: sources)
@@ -29,32 +30,30 @@ public final class MLXComputeBackend: ComputeBackend, @unchecked Sendable {
 
     public func positions(_ batch: OrbitBatch, at seconds: Double) throws -> [SIMD3<Float>] {
         guard batch.count > 0 else { return [] }
-        lock.lock(); defer { lock.unlock() }
-        return try withError {
+        return try MLXGate.run {
             let n = batch.count, m = MLXArray(batch.anomalies(at: seconds), [n, 1]), e = MLXArray(batch.eccentricity, [n, 1])
             var E = m + e * sin(m)
             for _ in 0..<keplerIterations { E = E - (E - e * sin(E) - m) / (1 - e * cos(E)) }
             let out = (cos(E) - e) * column(batch.axisP) + sin(E) * column(batch.axisQ)
-            eval(out)
+            try checkedEval(out)
             return vectors(out)
         }
     }
 
     public func accelerations(at points: [SIMD3<Float>], sources: [SIMD4<Float>]) throws -> [SIMD3<Float>] {
         guard !points.isEmpty, !sources.isEmpty else { return points.map { _ in .zero } }
-        lock.lock(); defer { lock.unlock() }
-        return try withError {
+        return try MLXGate.run {
             let p = column(points).reshaped([points.count, 1, 3])
             let s = MLXArray(sources.flatMap { [$0.x, $0.y, $0.z] }, [1, sources.count, 3]), mu = MLXArray(sources.map(\.w), [1, sources.count, 1])
             let d = s - p, r2 = maximum((d * d).sum(axis: 2, keepDims: true), MLXArray(Float(1e-12)))
             let out = (d * mu / (r2 * sqrt(r2))).sum(axis: 1)
-            eval(out)
+            try checkedEval(out)
             return vectors(out)
         }
     }
 
     static func shaderLibraryURL() -> URL? {
-        let folders = [Bundle.main.executableURL?.deletingLastPathComponent(), Bundle.main.resourceURL].compactMap { $0 }
+        let folders = [Bundle.main.executableURL?.deletingLastPathComponent(), Bundle.main.resourceURL].compactMap { $0 } + Bundle.allBundles.compactMap(\.resourceURL)
         for folder in folders {
             for path in ["mlx.metallib", "mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib", "mlx-swift_Cmlx.bundle/default.metallib"] {
                 let url = folder.appendingPathComponent(path)
@@ -73,4 +72,10 @@ public enum ComputeBackends {
         if preference.resolved() == .cpu { return CPUComputeBackend() }
         return gpu ?? CPUComputeBackend()
     }
+
+    /// The particle engine and the trip solver that go with the same choice.
+    public static func particles(_ preference: ComputePreference) -> any ParticleEngine { make(preference).usesGPU ? MLXParticleEngine() : CPUParticleEngine() }
+    public static func sweeper(_ preference: ComputePreference) -> any TrajectorySweeper { make(preference).usesGPU ? MLXTrajectorySweeper() : CPUTrajectorySweeper() }
+    /// Bytes that MLX holds now, once it has been started.
+    public static func memory(usesGPU: Bool) -> Int { usesGPU ? Memory.activeMemory + Memory.cacheMemory : 0 }
 }

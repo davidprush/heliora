@@ -126,7 +126,7 @@ struct SettingsView: View {
             HStack { Text("Frame rate cap").font(.system(size: 13)); Spacer(); Choice(options: [(30, "30"), (60, "60"), (120, "120")], selection: $model.settings.graphics.frameCap) }
             Caption("Compute")
             Choice(options: ComputePreference.allCases.map { ($0, $0.title) }, selection: $model.settings.graphics.compute, stretch: true)
-            note("In use: \(model.computeName). Orbits only, no AI model.")
+            note("In use: \(model.computeName). Particles and trip searches. No AI model.")
             Spacer(minLength: 0)
         }
     }
@@ -154,10 +154,10 @@ struct SettingsView: View {
     private var assists: some View {
         section("Flight view", "scope") {
             HStack(spacing: 6) {
-                show("Orbits", $model.settings.showOrbits); show("Trajectory", $model.settings.showTrajectory)
+                show("Orbits", $model.settings.showOrbits); show("Paths", $model.settings.showTrajectory); show("Labels", $model.settings.showMarkers)
             }
             HStack(spacing: 6) {
-                show("Labels", $model.settings.showMarkers); show("Auroras, jets", $model.settings.graphics.showEffects)
+                show("Auroras", $model.settings.graphics.showEffects); show("Particles", $model.settings.graphics.showParticles); show("3D deck", $model.settings.graphics.showFlightDeck)
             }
             Caption("Flight rules")
             Choice(options: FlightRules.allCases.map { ($0, $0.title) }, selection: Binding(get: { store.now.rules }, set: { model.setRules($0) }), stretch: true)

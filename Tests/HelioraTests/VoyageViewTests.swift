@@ -23,7 +23,7 @@ final class VoyageViewTests: XCTestCase {
     func testEveryPageOpens() {
         let m = AppModel(still: true)
         for mode in PlannerMode.allCases { m.open(mode); XCTAssertEqual(m.plannerMode, mode); XCTAssertFalse(mode.title.isEmpty) }
-        XCTAssertEqual(Set(PlannerMode.allCases.map(\.title)).count, 6)
+        XCTAssertEqual(Set(PlannerMode.allCases.map(\.title)).count, 7)
     }
     func testAPointOfThePlotIsTheTripThatFlies() {
         let m = AppModel(still: true)

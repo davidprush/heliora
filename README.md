@@ -2,18 +2,22 @@
 
 A native Solar System flight simulator for Apple Silicon Macs, set in the year 2549 and written in Swift, SwiftUI and Metal.
 
-![ISV Meridian under full torch over the Earth](docs/screenshots/v170/v170-20-ship-earthshine.png)
+![ISV Meridian among the ice of Saturn's rings](docs/screenshots/v180/v180-20-saturn-ring-skim.png)
 
 - **Take the tour.** One click starts an eleven-minute guided flight from Sol to Pluto, with captions and live figures.
 - **Look up.** 15,341 real stars at their places, brightness and colour, the Milky Way with its dark rift, and all 88 constellations.
 - **Turn the telescope to deep space.** 43 galaxies, nebulae and star clusters, from Andromeda to the Orion Nebula, each with its position, size, brightness and distance.
-- **Open a scene.** Thirteen presets show an eclipse, Saturn's ring shadow, a Mars transfer window, a solar sail, Andromeda by telescope and more.
+- **Open a scene.** Seventeen presets show an eclipse, Saturn's ring shadow, a Mars transfer window, a solar sail, Andromeda by telescope and more.
 - **See the science.** Overlays draw orbits, shadow cones, Lagrange points, scale and small forces over the view, in light or dark.
 - **Fly ISV Meridian.** Six degrees of freedom, real gravity, a fusion torch with a 1,497 km/s budget, and radiators that glow as they load up.
 - **See light behave.** Brushed titanium and dark heat tiles pick up earthshine, the ochre of Mars and the amber of Jupiter. Shadows sharpen near what casts them, and the torch stands in shock diamonds.
+- **Dive through clouds.** Cumulus has real depth. Light is followed into it step by step, so clouds shade themselves and shine at their edges, and you can fly in at the top and out underneath.
+- **Sit on the flight deck.** The cockpit camera shows a modelled canopy with glass that reflects, and three live screens: attitude, orbit, and drive with heat.
+- **Search a whole launch window.** Live Sweep tries thousands of departure and arrival dates together, and the plot follows your sliders.
+- **Watch the machine work.** A panel shows frame time, each Metal pass, MLX particles and sweeps, and memory in use.
 - **Land.** Stand on the Moon, Mars, Earth or any world with solid ground. Heights for those three come from NASA and NOAA surveys, and 74 landmarks are a click away.
 - **Fly through air.** Skies change colour with height and Sun, clouds have depth, and a fast entry wraps the ship in glowing gas.
-- **Drift among the rings.** Saturn's bands sit at their real distances. Fly in and they break up into tumbling ice.
+- **Drift among the rings.** Saturn's bands sit at their real distances. Fly in and they break up into 12,288 tumbling lumps of ice, each on its own path.
 - **Go anywhere.** Sol, eight planets, Pluto, Ceres, Vesta, 21 moons and three periodic comets, at true size and true distance. Seven Lagrange points are marked. The torch reaches Mars in about two weeks of simulated time.
 - **Watch an eclipse.** Shadows fall where the geometry puts them: a copper-red Moon, the Moon's shadow on Earth, Io's dot on Jupiter.
 - **Look closer.** A one-metre telescope shows the target live, with its light time, apparent width and phase angle.
@@ -32,6 +36,16 @@ A native Solar System flight simulator for Apple Silicon Macs, set in the year 2
 - **Sound made live.** Hear the torch through the hull, or switch to realistic vacuum.
 - **Keyboard, mouse or controller.** Xbox, PlayStation and MFi controllers connect while you fly.
 - **Private.** No accounts, no network access and no analytics.
+
+| Down through the clouds | On the flight deck among the ice |
+| --- | --- |
+| ![The ship in front of cumulus](docs/screenshots/v180/v180-24-earth-cloud-dive.png) | ![Canopy and live screens over Saturn's rings](docs/screenshots/v180/v180-21-saturn-ring-skim-flight-deck.png) |
+| **Low through a canyon on Mars** | **Live sweep of a launch window** |
+| ![The ship and its shadow in Coprates Chasma](docs/screenshots/v180/v180-30-mars-canyon-wall.png) | ![The live sweep with the Metal and MLX panel](docs/screenshots/v180/v180-04-live-mlx-sweep-dark.png) |
+| **Clouds from the pilot's seat, light mode** | **Live Sweep in the planner** |
+| ![Cloud dive with readings](docs/screenshots/v180/v180-05-flight-deck-clouds-light.png) | ![The planner's Live Sweep page](docs/screenshots/v180/v180-07-planner-live-sweep-dark.png) |
+
+From 1.7.0:
 
 | Warm light from Mars | Shock diamonds in the torch |
 | --- | --- |
@@ -105,7 +119,7 @@ From Sim Phase 1:
 | **Catalog** | **Events** |
 | ![Catalog with live distances](docs/screenshots/sim1-08-solar-atlas-catalog.png) | ![Predicted events in light mode](docs/screenshots/sim1-11-solar-atlas-events-light.png) |
 
-Every picture is in [docs/screenshots](docs/screenshots). Those in [v170](docs/screenshots/v170) show this version.
+Every picture is in [docs/screenshots](docs/screenshots). Those in [v180](docs/screenshots/v180) show this version.
 
 ## Install
 
@@ -129,10 +143,11 @@ Requires macOS 15 or later on Apple Silicon.
 | Execute burn | `N` | X |
 | Torch to the target | `T` | |
 | Gear, hover, land | `Y`, `M`, `8` | |
+| Metal and MLX readings | `⇧⌘G` or the backslash key | |
 | Pause | `P` | Menu |
 | Start or stop the showcase | `⇧⌘S` | |
 | Tour: pause, step, leave | `P`, `←` `→`, `Esc` | |
-| Presets | `⌥⌘1` to `⌥⌘9`, `⌥⌘0`; all are in the Explore menu | |
+| Presets | `⌥⌘1` to `⌥⌘9`, `⌥⌘0` for the first ten; all are in the Explore menu | |
 
 New to it? Press `Tab` until the target is the one you want, then `T`. The autopilot does the rest.
 
@@ -187,14 +202,15 @@ scripts/build_dmg.sh
 
 `python3 scripts/make_sky.py` rebuilds the star file from Wikidata. The finished file is in the repository, so a build does not need it.
 
-The script writes `dist/Heliora-1.7.0.dmg` with its checksums.
+The script writes `dist/Heliora-1.8.0.dmg` with its checksums.
 
 | Command | Result |
 | --- | --- |
-| `HelioraApp --capture-screenshots <folder>` | The numbered, `m1-`, `sim1-`, `sim2-`, `v130-`, `v140-`, `v150-`, `v160-` and `v170-` screenshots, 2560×1600. Add `--only v170-` for one set |
+| `HelioraApp --capture-screenshots <folder>` | The numbered, `m1-`, `sim1-`, `sim2-`, `v130-`, `v140-`, `v150-`, `v160-`, `v170-` and `v180-` screenshots, 2560×1600. Add `--only v180-` for one set |
 | `HelioraApp --capture-screenshots <folder> --showcase-stop 6` | One stop of the tour. `--leg`, `--share` and `--light` choose the moment and the look |
 | `HelioraApp --render-scenes <folder> --showcase-times 30,120` | The tour's view at those seconds, without panels |
 | `HelioraApp --render-scenes <folder> --only cinema` | The ship, exhaust, entry and planet views of 1.7.0, without panels |
+| `HelioraApp --render-scenes <folder> --only v180-` | The four showcase scenes of 1.8.0 from every seat, without panels |
 | `HelioraApp --benchmark-metal` | Frame times off screen at 2560×1600. Add `--only Showcase` for part of it |
 | `HelioraApp --verify-recording <file>` | Replays a recorded flight and checks that it ends in the same state |
 | `HelioraApp --self-check` | Opens every page live for a few seconds and reports what it drew |
@@ -206,7 +222,7 @@ These commands use the CPU solver, play no sound and leave your saved flight alo
 | Module | Role |
 | --- | --- |
 | `HelioraCore` | Ephemeris, orbits, flight, planner, autopilot, commands, heat, damage and sensors |
-| `HelioraMLX` | Orbit math on the GPU through MLX |
+| `HelioraMLX` | Particles, trip searches and large sets of orbits on the GPU through MLX. Only number arrays, no language models |
 | `HelioraMetal` | Shaders, meshes, camera and renderer |
 | `HelioraAudio` | Sound synthesis and spatial playback |
 | `HelioraInput` | Keyboard and game controllers |

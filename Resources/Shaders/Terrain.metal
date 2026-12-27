@@ -6,13 +6,13 @@ struct TerrainFrame {
     float4 bodyX, bodyY, bodyZ;     // body axes in the world
     float4 sun;                     // direction in body axes; w: share of sunlight here
     float4 camera;                  // camera in body axes in radii; w: radius in km
-    float4 fade;                    // opacity, radians for each pixel, 1 with air, metres to the ship's ground
+    float4 fade;                    // opacity, radians for each pixel, 1 with air, strength of small craters
     float4 sunColor, sky;           // light at the ground; w: strength of the ground texture, exposure of shadow
     float4 rock, dust;              // tint of steep and of flat ground; w: gloss, snow line
-    float4x4 shadows[3];            // body axes, relative to the camera, to shadow clip space
+    float4x4 shadows[4];            // body axes, relative to the camera, to shadow clip space
     float4x4 shipShadow;
-    float4 reach;                   // half width of each shadow map in km; w: 1 when the ship is drawn
-    float4 place;                   // latitude and longitude help for night lights; w: time
+    float4 reach;                   // half width of each shadow map in km
+    float4 place;                   // x: 1 when the ship is drawn; w: time
 };
 struct TileDraw {
     float4 center;                  // relative to the camera in body axes, km; w: slot
@@ -111,15 +111,16 @@ constexpr sampler shadeSampler(filter::linear, address::clamp_to_edge, compare_f
 static float terrainShadow(constant TerrainFrame &f, float3 view, float3 n, depth2d_array<float> maps, depth2d<float> ship, float2 pixel) {
     float light = 1, turn = hash12(pixel) * 6.283; float2x2 spin = float2x2(cos(turn), sin(turn), -sin(turn), cos(turn));
     float2 taps[5] = { float2(0, 0), float2(0.9, 0.3), float2(-0.4, 0.85), float2(-0.85, -0.45), float2(0.45, -0.9) };
-    for (int k = 0; k < 3 && f.reach.x > 0; k++) {
-        float reach = k == 0 ? f.reach.x : k == 1 ? f.reach.y : f.reach.z; float texel = reach * 2 / float(maps.get_width());
-        float4 p = f.shadows[k] * float4(view + n * texel * 1.6, 1); if (max(abs(p.x), abs(p.y)) > 0.96 || p.z > 0.999) continue;
-        float2 uv = p.xy * float2(0.5, -0.5) + 0.5; float sum = 0; for (int i = 0; i < 5; i++) sum += maps.sample_compare(shadeSampler, uv + spin * taps[i] * 1.5 / float(maps.get_width()), k, p.z - 0.0002);
-        light = sum / 5; break;
+    // The finest map that holds the point counts. Near its edge the next one takes over bit by bit, so no line runs over the ground.
+    float left = 1, sum_ = 0; for (int k = 0; k < 4 && f.reach.x > 0 && left > 0; k++) {
+        float texel = f.reach[k] * 2 / float(maps.get_width()); float4 p = f.shadows[k] * float4(view + n * texel * 1.6, 1); float edge = max(abs(p.x), abs(p.y)); if (edge > 0.96 || p.z > 0.999) continue;
+        float2 uv = p.xy * float2(0.5, -0.5) + 0.5; float sum = 0; for (int i = 1; i < 5; i++) sum += maps.sample_compare(shadeSampler, uv + spin * taps[i] * 1.5 / float(maps.get_width()), k, p.z - 0.0002);
+        float share = k < 3 ? left * (1 - smoothstep(0.86, 0.95, edge)) : left; sum_ += sum / 4 * share; left -= share; if (left < 0.01) left = 0;
     }
-    if (f.reach.w > 0.5) {
+    light = sum_ + left;
+    if (f.place.x > 0.5) {
         float4 p = f.shipShadow * float4(view, 1);
-        if (max(abs(p.x), abs(p.y)) < 0.99) { float2 uv = p.xy * float2(0.5, -0.5) + 0.5; float sum = 0; for (int i = 0; i < 5; i++) sum += ship.sample_compare(shadeSampler, uv + spin * taps[i] * 2.2 / 2048, p.z - 0.002); light = min(light, sum / 5); }
+        if (max(abs(p.x), abs(p.y)) < 0.99) { float2 uv = p.xy * float2(0.5, -0.5) + 0.5; float sum = 0; for (int i = 0; i < 5; i++) sum += ship.sample_compare(shadeSampler, uv + spin * taps[i] * 2.2 / 2048, min(p.z, 0.999) - 0.002); light = min(light, sum / 5); }
     }
     return light;
 }
@@ -130,6 +131,21 @@ static float4 terrainGrain(texture3d<float> t, float3 metres, float width) {
     for (int i = 0; i < 5; i++) { float fade = 1 - smoothstep(0.10, 0.5, width / sizes[i]); if (fade <= 0) break; float4 n = t.sample(wrapSampler, metres / sizes[i] / 8, level(0)); sum += float4(n.xyz * slopes[i], n.w * 0.34) * fade; }
     return sum;
 }
+
+/// Craters too small for the tiles. Every cell of ground may hold one, and the same cell always holds the same one.
+static float4 smallCraters(float3 p, float around, float density) {
+    float3 base = floor(p - 0.5); float4 sum = 0;
+    for (int k = 0; k < 8; k++) {
+        float3 c = base + float3(k & 1, (k >> 1) & 1, k >> 2); float3 w = c - floor(c / around) * around; uint h = uint(w.x) * 73856093u ^ uint(w.y) * 19349663u ^ uint(w.z) * 83492791u ^ uint(around) * 2654435761u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13; h *= 3266489917u; h ^= h >> 16;
+        if (float(h & 1023) > density * 1024) continue;
+        float3 at = c + 0.5 + (float3(float((h >> 10) & 127), float((h >> 17) & 127), float((h >> 24) & 127)) / 127 - 0.5) * 0.5, e = p - at; float r = 0.16 + 0.26 * fract(float(h & 4095) * 0.6180339), x = length(e) / r; if (x > 1.9) continue;
+        // A bowl, a raised rim and a skirt of thrown-out stones.
+        float slope = x < 1 ? x * 1.05 * smoothstep(1.0, 0.80, x) : 0, skirt = -0.42 * smoothstep(0.88, 1.08, x) * smoothstep(1.9, 1.1, x); sum.xyz += e / max(length(e), 1e-4) * (slope + skirt); sum.w += (x < 0.8 ? -0.35 * (1 - x) : 0.25 * smoothstep(1.7, 1.05, x) * smoothstep(0.8, 1.0, x));
+    }
+    return sum;
+}
+/// Draws eight cells of them each way into a volume once. The ground then reads it at two sizes, so craters cost next to nothing.
+kernel void craterMake(uint3 id [[thread_position_in_grid]], texture3d<float, access::write> out [[texture(0)]]) { out.write(clamp(smallCraters((float3(id) + 0.5) * 8 / float(out.get_width()), 8, 0.46) * 0.6, -1.0, 1.0), id); }
 
 /// Light on bare ground. Airless dust sends light back towards the Sun, so it looks flatter than matt paint.
 static float3 terrainLight(constant TerrainFrame &f, float3 albedo, float3 n, float3 up, float3 toEye, float shadow, float hollow) {
@@ -146,7 +162,7 @@ static float3 throughAir(constant TerrainFrame &f, constant AirFrame &air, textu
 }
 
 fragment float4 terrainFragment(TerrainOut in [[stage_in]], constant TerrainFrame &f [[buffer(1)]], constant TileDraw *tiles [[buffer(2)]], constant TileFrame *frames [[buffer(3)]], constant Sphere &body [[buffer(4)]],
-                                texture3d<float> noiseMap [[texture(0)]], texture2d<float> earthLights [[texture(3)]], depth2d<float> shipShadow [[texture(4)]], texture2d_array<float> normals [[texture(5)]], texture2d_array<float> colors [[texture(6)]], depth2d_array<float> shadows [[texture(7)]], constant AirFrame &air [[buffer(6)]], texture2d<float> weather [[texture(17)]], texture3d<float> haze [[texture(14)]]) {
+                                texture3d<float> noiseMap [[texture(0)]], texture2d<float> earthLights [[texture(3)]], depth2d<float> shipShadow [[texture(4)]], texture2d_array<float> normals [[texture(5)]], texture2d_array<float> colors [[texture(6)]], depth2d_array<float> shadows [[texture(7)]], texture3d<float> pits [[texture(8)]], constant AirFrame &air [[buffer(6)]], texture2d<float> weather [[texture(17)]], texture3d<float> haze [[texture(14)]]) {
     constant TileDraw &t = tiles[in.id]; uint slot = uint(t.center.w); float2 uv = (in.uv * float(mapSide - 2 * mapBorder) + mapBorder) / float(mapSide), cv = (in.uv * float(colorSide - 2 * colorBorder) + colorBorder) / float(colorSide);
     float2 packed = normals.sample(clampSampler, uv, slot).xy; float4 color = colors.sample(clampSampler, cv, slot); constant TileFrame &a = frames[slot];
     float3 n = a.east.xyz * packed.x + a.north.xyz * packed.y + a.up.xyz * sqrt(max(1 - dot(packed, packed), 0.0));
@@ -157,6 +173,7 @@ fragment float4 terrainFragment(TerrainOut in [[stage_in]], constant TerrainFram
     float distance_ = length(in.view); float3 toEye = -in.view / distance_, up = normalize(f.camera.xyz + in.view / f.camera.w), albedo = color.rgb * color.rgb;
     float sea = saturate(color.a * 2 - 1), glow = saturate(1 - color.a * 2), width = distance_ * 1000 * f.fade.y / sqrt(max(saturate(dot(up, toEye)), 0.03));
     float steep = 1 - saturate(dot(n, up)); float4 grain = terrainGrain(noiseMap, t.detail.xyz + in.local * 1000, width) * (1 - sea);
+    if (f.fade.w > 0 && sea < 0.5) for (int k = 0; k < 2; k++) { float size = k == 0 ? 64 : 16, show = (1 - smoothstep(0.05, 0.16, width / size)) * f.fade.w * (1 - smoothstep(0.12, 0.35, steep)); if (show > 0.01) { float4 c = pits.sample(wrapSampler, (t.detail.xyz + in.local * 1000) / (size * 8) + float(k) * 0.31, level(max(log2(width / size * 16), 0.0))) * show / 0.6; n = normalize(n - (c.xyz - dot(c.xyz, n) * n) * 0.55); albedo *= 1 + 0.45 * c.w; } }
     float rocky_ = smoothstep(0.10, 0.34, steep + grain.w * 0.10); n = normalize(n - (grain.xyz - dot(grain.xyz, n) * n) * f.sunColor.w * mix(0.8, 1.5, rocky_));
     albedo *= mix(f.dust.rgb, f.rock.rgb, rocky_) * (1 + grain.w * mix(0.9, 1.5, rocky_));
     float shadow = terrainShadow(f, in.view, n, shadows, shipShadow, in.position.xy) * f.sun.w; float3 lit, world = f.bodyX.xyz * in.view.x + f.bodyY.xyz * in.view.y + f.bodyZ.xyz * in.view.z; if (f.fade.z > 0.5) shadow *= underClouds(air, weather, world);

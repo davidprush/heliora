@@ -26,7 +26,7 @@ public struct CameraRig: Hashable, Sendable {
         switch preset {
         case .chase: CameraRig(preset: .chase, yaw: 0.62, pitch: 0.34, distance: 118)
         case .orbit: CameraRig(preset: .orbit, yaw: 0.9, pitch: 0.35, distance: 140)
-        case .cockpit: CameraRig(preset: .cockpit, distance: 0, fieldOfView: 62)
+        case .cockpit: CameraRig(preset: .cockpit, pitch: 0.15, distance: 0, fieldOfView: 62)
         case .planet: CameraRig(preset: .planet, yaw: 0.42, pitch: 0.30, distance: 120)
         case .target: CameraRig(preset: .target, yaw: 0.35, pitch: 0.22, distance: 110)
         case .surface: CameraRig(preset: .surface, yaw: 0.75, pitch: 0.10, distance: 74, fieldOfView: 52)
