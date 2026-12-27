@@ -170,7 +170,183 @@ enum StationMesh {
             }
             k.tube(P(-24, 0, 0), P(-14, 0, 0), 5, 7, sides: 20, .carbon); k.tube(P(-28, 0, 0), P(-24, 0, 0), 10.5, sides: 24, .armour)
             k.lamp(P(-14, 0, 96.5), .red, 0.7); k.lamp(P(-14, 0, -116.5), .red, 0.5)
+        case .phobosAnchor:
+            k.port(from: 14)
+            k.tube(P(-26, 0, 0), P(14, 0, 0), 3.6, 3.0, sides: 24, .armour)
+            k.turns = true
+            k.hoop(x: -6, radius: 19, width: 4.0, depth: 3.4, sides: 44, inner: .trim, outer: .armour, side: .carbon)
+            for j in 0..<3 {
+                let t = Float(j) * 2 * .pi / 3
+                k.tube(P(-6, cos(t) * 3.2, sin(t) * 3.2), P(-6, cos(t) * 17.5, sin(t) * 17.5), 1.1, sides: 12, .nozzle)
+                k.lamp(P(-6, cos(t) * 21.1, sin(t) * 21.1), j == 0 ? .amber : .white, 0.45)
+            }
+            k.turns = false
+            k.girder(P(-26, 0, 0), P(-58, 0, 0), width: 3.8, bays: 8, rail: 0.22)
+            for s: Float in [-1, 1] {
+                k.wing(root: P(-36, 2.2 * s, 0), along: P(0, s, 0), chord: P(7.0, 0, 0), length: 24, bays: 5)
+                k.ball(P(-48, 0, 5.5 * s), 3.6, .drive)
+            }
+            k.lamp(P(-59, 0, 0), .red, 0.55)
+        case .ceresFoundry:
+            k.port(from: 16)
+            k.tube(P(-54, 0, 0), P(16, 0, 0), 4.8, 3.8, sides: 24, .carbon)
+            k.turns = true
+            for xRing: Float in [-8, -28] {
+                k.hoop(x: xRing, radius: 28, width: 5.2, depth: 4.2, sides: 52, inner: .trim, outer: .armour, side: .carbon)
+                for j in 0..<4 {
+                    let t = Float(j) * .pi / 2 + (xRing < -15 ? .pi / 4 : 0)
+                    k.tube(P(xRing, cos(t) * 4.4, sin(t) * 4.4), P(xRing, cos(t) * 26.2, sin(t) * 26.2), 1.4, sides: 14, .nozzle)
+                    k.lamp(P(xRing, cos(t) * 30.5, sin(t) * 30.5), j % 2 == 0 ? .amber : .green, 0.5)
+                }
+            }
+            k.turns = false
+            k.girder(P(-54, 0, 0), P(-96, 0, 0), width: 5.4, bays: 10, rail: 0.28)
+            for i in 0..<3 {
+                let x = -62 - Float(i) * 11
+                for s: Float in [-1, 1] { k.ball(P(x, 6.8 * s, 0), 4.8, .drive) }
+            }
+            for s: Float in [-1, 1] {
+                k.panel(P(-92, 0, 3.5 * s), P(34, 0, 0), P(0, 0, 14 * s), .radiator, thick: 0.18)
+                k.lamp(P(-95, 0, 18 * s), s > 0 ? .red : .green, 0.55)
+            }
+        case .europaRelay:
+            k.port(from: 14)
+            k.tube(P(-42, 0, 0), P(14, 0, 0), 4.6, 3.4, sides: 24, .armour)
+            k.turns = true
+            k.hoop(x: -12, radius: 24, width: 5.6, depth: 4.8, sides: 48, inner: .trim, outer: .armour, side: .drive)
+            for j in 0..<6 {
+                let t = Float(j) * .pi / 3
+                k.tube(P(-12, cos(t) * 4.2, sin(t) * 4.2), P(-12, cos(t) * 21.8, sin(t) * 21.8), 1.2, sides: 12, .carbon)
+                k.lamp(P(-12, cos(t) * 26.8, sin(t) * 26.8), j % 2 == 0 ? .white : .amber, 0.45)
+            }
+            k.turns = false
+            k.girder(P(-42, 0, 0), P(-82, 0, 0), width: 4.6, bays: 9, rail: 0.24)
+            k.tube(P(-64, 0, 2.5), P(-64, 0, 14), 1.0, sides: 12, .nozzle)
+            k.tube(P(-64, 0, 14), P(-64, 0, 17.5), 1.6, 9.5, sides: 28, .armour)
+            for s: Float in [-1, 1] {
+                k.wing(root: P(-52, 2.8 * s, 0), along: P(0, s, 0), chord: P(8.0, 0, 0), length: 30, bays: 6)
+                k.lamp(P(-82, 0, 4.5 * s), .amber, 0.5)
+            }
+        case .titanOrbital:
+            k.port(from: 16)
+            k.tube(P(-48, 0, 0), P(16, 0, 0), 5.0, 3.6, sides: 24, .trim)
+            k.turns = true
+            k.hoop(x: -14, radius: 26, width: 5.0, depth: 4.2, sides: 52, inner: .trim, outer: .carbon, side: .armour)
+            for j in 0..<4 {
+                let t = Float(j) * .pi / 2
+                k.tube(P(-14, cos(t) * 4.6, sin(t) * 4.6), P(-14, cos(t) * 24.0, sin(t) * 24.0), 1.35, sides: 14, .nozzle)
+                k.lamp(P(-14, cos(t) * 28.6, sin(t) * 28.6), .amber, 0.52)
+            }
+            k.turns = false
+            k.girder(P(-48, 0, 0), P(-92, 0, 0), width: 5.0, bays: 10, rail: 0.26)
+            for i in 0..<4 {
+                let x = -56 - Float(i) * 9.5
+                for s: Float in [-1, 1] { k.ball(P(x, 0, 6.4 * s), 4.2, i % 2 == 0 ? .armour : .drive) }
+            }
+            for s: Float in [-1, 1] {
+                k.panel(P(-86, 4.0 * s, 0), P(28, 0, 0), P(0, 14 * s, 0), .radiator, thick: 0.16)
+                k.lamp(P(-93, 0, 0), .red, 0.6)
+            }
         }
+        return k.b.vertices
+    }
+
+    /// Visible 3D articulated 6-wheel surface rover (+x forward, +y left, +z up), in metres.
+    static func rover() -> [HullVertex] {
+        var k = Kit()
+        // Chamfered lower carbon skid pan + stepped faceted white/armour warm-box equipment deck
+        k.box(P(-0.05, 0, 0.98), P(3.6, 1.85, 0.28), .carbon)
+        k.box(P(0.05, 0, 1.38), P(3.9, 2.08, 0.62), .armour)
+        k.box(P(0.15, 0, 1.78), P(3.1, 1.66, 0.24), .armour)
+        // Sloped aerodynamic forward instrument brow & front bumper
+        k.box(P(1.92, 0, 1.24), P(0.75, 1.72, 0.34), .trim)
+        k.tube(P(2.22, -0.92, 1.16), P(2.22, 0.92, 1.16), 0.08, sides: 10, .nozzle)
+        // Aft sloped MMRTG nuclear power pack (gold core + radiator cooling fins)
+        k.tube(P(-1.72, 0, 1.48), P(-2.68, 0, 1.92), 0.30, 0.24, sides: 14, .drive)
+        for j in 0..<4 {
+            let a = Float(j) * .pi / 2 + .pi / 4
+            k.panel(P(-2.50, cos(a) * 0.26, 1.82 + sin(a) * 0.26), P(0.85, 0, -0.34), P(0, cos(a) * 0.34, sin(a) * 0.34), .nozzle, thick: 0.04)
+        }
+        // Rear tilted solar / radiator science deck
+        k.panel(P(-1.95, -0.82, 2.02), P(1.45, 0, 0.14), P(0, 1.64, 0), .radiator, thick: 0.06)
+        // Articulated rocker-bogie suspension arms, differential bar, and 6 detailed wheels
+        k.tube(P(0.25, -1.08, 1.56), P(0.25, 1.08, 1.56), 0.08, sides: 10, .nozzle)
+        for s: Float in [-1, 1] {
+            let yArm: Float = 1.26 * s
+            // Rocker pivot -> front wheel knuckle & rear bogie pivot
+            k.tube(P(0.25, yArm, 1.38), P(1.68, 1.44 * s, 0.88), 0.09, sides: 8, .nozzle)
+            k.tube(P(1.68, 1.44 * s, 0.88), P(1.78, 1.52 * s, 0.54), 0.08, sides: 8, .armour)
+            k.tube(P(0.25, yArm, 1.38), P(-0.88, yArm, 1.06), 0.09, sides: 8, .nozzle)
+            // Bogie arm -> mid wheel & rear wheel
+            k.tube(P(-0.88, yArm, 1.06), P(-0.08, 1.48 * s, 0.54), 0.08, sides: 8, .armour)
+            k.tube(P(-0.88, yArm, 1.06), P(-1.74, 1.50 * s, 0.54), 0.08, sides: 8, .armour)
+            for xWheel: Float in [-1.74, -0.08, 1.78] {
+                k.tube(P(xWheel, 1.34 * s, 0.54), P(xWheel, 1.84 * s, 0.54), 0.54, sides: 20, .carbon)
+                k.tube(P(xWheel, 1.46 * s, 0.54), P(xWheel, 1.87 * s, 0.54), 0.34, sides: 16, .nozzle)
+                k.tube(P(xWheel, 1.58 * s, 0.54), P(xWheel, 1.91 * s, 0.54), 0.16, sides: 12, .armour)
+            }
+        }
+        // Tall articulated MastCam / NavCam stereo mast & pan-tilt optical head
+        k.tube(P(1.05, 0.52, 1.86), P(1.05, 0.52, 3.32), 0.09, 0.07, sides: 12, .armour)
+        k.tube(P(1.05, 0.52, 2.55), P(1.05, 0.52, 2.65), 0.13, sides: 12, .nozzle)
+        k.box(P(1.12, 0.52, 3.44), P(0.48, 0.84, 0.32), .armour)
+        k.box(P(1.34, 0.52, 3.44), P(0.08, 0.72, 0.20), .carbon)
+        k.lamp(P(1.40, 0.30, 3.44), .green, 0.08)
+        k.lamp(P(1.40, 0.74, 3.44), .green, 0.08)
+        k.lamp(P(1.40, 0.52, 3.48), .white, 0.07)
+        // High-gain parabolic dish antenna + feed horn + UHF whip on aft deck
+        k.tube(P(-0.72, -0.56, 1.86), P(-0.72, -0.56, 2.48), 0.06, sides: 10, .nozzle)
+        k.tube(P(-0.72, -0.56, 2.48), P(-0.46, -0.56, 2.84), 0.10, 0.62, sides: 20, .armour)
+        k.tube(P(-0.62, -0.56, 2.60), P(-0.34, -0.56, 2.98), 0.03, sides: 8, .carbon)
+        k.tube(P(-1.35, 0.68, 1.86), P(-1.42, 0.72, 3.25), 0.03, 0.02, sides: 8, .nozzle)
+        // Articulated front robotic sampling arm with coring turret
+        k.tube(P(1.98, -0.42, 1.28), P(2.58, -0.58, 1.56), 0.06, sides: 8, .nozzle)
+        k.tube(P(2.58, -0.58, 1.56), P(2.96, -0.32, 1.18), 0.05, sides: 8, .armour)
+        k.box(P(3.04, -0.26, 1.12), P(0.24, 0.28, 0.24), .drive)
+        // Twin bright white LED headlights & amber/red aft beacons
+        for s: Float in [-1, 1] {
+            k.lamp(P(2.30, 0.78 * s, 1.28), .white, 0.18)
+            k.lamp(P(-1.92, 0.78 * s, 1.52), .red, 0.12)
+        }
+        k.lamp(P(-1.42, 0.72, 3.30), .amber, 0.09)
+        return k.b.vertices
+    }
+
+    /// Deployable 3D surface science beacon pylon (+z up), in metres.
+    static func beacon() -> [HullVertex] {
+        var k = Kit()
+        for j in 0..<3 {
+            let a = Float(j) * 2 * .pi / 3
+            k.tube(P(0, 0, 1.25), P(cos(a) * 1.15, sin(a) * 1.15, 0.0), 0.08, 0.06, sides: 8, .nozzle)
+        }
+        k.tube(P(0, 0, 0.85), P(0, 0, 1.95), 0.48, 0.42, sides: 16, .drive)
+        for s: Float in [-1, 1] {
+            k.panel(P(-0.35, 0.55 * s, 1.55), P(0.7, 0, 0), P(0, 0.85 * s, 0), .radiator, thick: 0.05)
+        }
+        k.tube(P(0, 0, 1.95), P(0, 0, 3.65), 0.07, 0.04, sides: 8, .armour)
+        k.lamp(P(0, 0, 3.78), .green, 0.22)
+        k.lamp(P(0, 0, 1.45), .amber, 0.14)
+        return k.b.vertices
+    }
+
+    /// Ambient civilian solar-system freighter / shuttle (+x forward), in metres.
+    static func freighter() -> [HullVertex] {
+        var k = Kit()
+        k.tube(P(-28, 0, 0), P(18, 0, 0), 2.4, 2.2, sides: 16, .armour)
+        k.box(P(21, 0, 0.6), P(8.5, 5.2, 3.6), .trim)
+        k.girder(P(-26, 0, 0), P(14, 0, 0), width: 3.4, bays: 8, rail: 0.16)
+        for i in 0..<4 {
+            let x = -18 + Float(i) * 8.5
+            for s: Float in [-1, 1] {
+                k.box(P(x, 4.2 * s, 0), P(6.6, 3.2, 3.4), i % 2 == 0 ? .armour : .drive)
+            }
+        }
+        k.tube(P(-33, 0, 0), P(-28, 0, 0), 3.4, 1.8, sides: 18, .nozzle)
+        for s: Float in [-1, 1] {
+            k.panel(P(-16, 0, 2.8 * s), P(18, 0, 0), P(0, 0, 8.5 * s), .radiator, thick: 0.12)
+            k.lamp(P(24, 2.8 * s, 1.2), s > 0 ? .red : .green, 0.35)
+        }
+        k.lamp(P(-33.4, 0, 0), .white, 0.65)
         return k.b.vertices
     }
 
@@ -198,7 +374,7 @@ struct StructureUniforms {
     var sun = SIMD4<Float>.zero, planetLight = SIMD4<Float>.zero, planetColor = SIMD4<Float>.zero, info = SIMD4<Float>.zero
 }
 struct StructureDraw {
-    enum Mesh: Hashable { case station(StationID), probe }
+    enum Mesh: Hashable { case station(StationID), probe, rover, beacon, freighter }
     var mesh: Mesh
     var uniforms: StructureUniforms
 }

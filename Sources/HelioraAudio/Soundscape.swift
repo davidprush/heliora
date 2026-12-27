@@ -14,11 +14,20 @@ public enum SoundMode: String, CaseIterable, Codable, Sendable, Identifiable {
 }
 
 public struct AudioSettings: Codable, Hashable, Sendable {
+    /// Sound is off until the crew turns it on.
+    public var isOn = false
     public var mode = SoundMode.cinematic
     public var master = 0.8
     public var effects = 0.9
     public var ambience = 0.6
     public init() {}
+    private enum CodingKeys: String, CodingKey { case isOn, mode, master, effects, ambience }
+    /// Settings from before 1.9.0 do not know the switch, so it stays off for them too.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        isOn = try c.decodeIfPresent(Bool.self, forKey: .isOn) ?? false; mode = try c.decode(SoundMode.self, forKey: .mode)
+        master = try c.decode(Double.self, forKey: .master); effects = try c.decode(Double.self, forKey: .effects); ambience = try c.decode(Double.self, forKey: .ambience)
+    }
 
     /// Final gain of each group.
     public func gain(_ group: SoundGroup) -> Float {
@@ -28,6 +37,7 @@ public struct AudioSettings: Codable, Hashable, Sendable {
         case .cabin: level = ambience
         case .instruments, .air: level = effects
         }
+        guard isOn else { return 0 }
         return Float((master * level).clamped(0, 1))
     }
 }

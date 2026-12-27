@@ -60,12 +60,27 @@ final class AudioTests: XCTestCase {
         XCTAssertEqual(Soundscape.air(pressure: 0, heating: 0).wind, 0); XCTAssertEqual(Soundscape.air(pressure: 0, heating: 0).entry, 0)
         XCTAssertGreaterThan(Soundscape.air(pressure: 10, heating: 0).wind, Soundscape.air(pressure: 1, heating: 0).wind)
         XCTAssertEqual(Soundscape.effect(for: .touchdown(1)), .touchdown)
-        var a = AudioSettings()
+        var a = AudioSettings(); a.isOn = true
         a.mode = .vacuum
         XCTAssertGreaterThan(a.gain(.air), 0)
     }
-    func testVacuumSilencesOutsideSounds() {
+    func testSoundIsOffUntilItIsChosen() throws {
         var a = AudioSettings()
+        XCTAssertFalse(a.isOn); for g in SoundGroup.allCases { XCTAssertEqual(a.gain(g), 0) }
+        a.isOn = true; XCTAssertTrue(SoundGroup.allCases.contains { a.gain($0) > 0 })
+        XCTAssertEqual(try JSONDecoder().decode(AudioSettings.self, from: JSONEncoder().encode(a)), a)
+        // Settings of 1.8.0 have no switch. They open silent, with their levels kept.
+        a.master = 0.3
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(a)) as? [String: Any]); old["isOn"] = nil
+        let read = try JSONDecoder().decode(AudioSettings.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertFalse(read.isOn); XCTAssertEqual(read.master, 0.3)
+    }
+    func testTheAirShuddersNearTheSpeedOfSound() {
+        let calm = render(WindVoice(), SoundLevels(wind: 0.4), seconds: 2), rough = render(WindVoice(), SoundLevels(wind: 0.4, buffet: 1), seconds: 2)
+        XCTAssertGreaterThan(loudness(rough), loudness(calm) * 1.05); XCTAssertTrue(rough.allSatisfy { $0.isFinite && abs($0) <= 1 })
+    }
+    func testVacuumSilencesOutsideSounds() {
+        var a = AudioSettings(); a.isOn = true
         XCTAssertGreaterThan(a.gain(.exterior), 0)
         a.mode = .vacuum
         XCTAssertEqual(a.gain(.exterior), 0); XCTAssertGreaterThan(a.gain(.cabin), 0); XCTAssertGreaterThan(a.gain(.instruments), 0)

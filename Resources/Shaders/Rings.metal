@@ -21,7 +21,7 @@ fragment float4 ringFragment(RingOut in [[stage_in]], constant Frame &frame [[bu
     constant Sphere &s = spheres[in.id]; float r = length(in.local.xy), pixel = fwidth(r); bool dense = s.ring.w < 0.5; float3 sun = float3(dot(s.sun.xyz, s.axisX.xyz), dot(s.sun.xyz, s.axisY.xyz), dot(s.sun.xyz, s.axisZ.xyz)), view = -normalize(in.world); float up = dot(view, s.axisZ.xyz);
     float4 ring = dense ? saturnRing(bands, noiseMap, s, r, pixel) : ringProfile(s, r, pixel); if (ring.a <= 1e-5) discard_fragment();
     // The planet hides the Sun from part of the rings, and moons drop small shadows on them.
-    float3 place = s.axisX.xyz * in.local.x + s.axisY.xyz * in.local.y; float past = pastPlanet(s, in.local, sun), shadow = past * sunlightAt(s, place).r; float3 edge = mix(float3(1.0, 0.62, 0.36), float3(1), smoothstep(0.0, 1.0, past));        // the planet's air reddens the edge of its shadow
+    float3 place = s.axisX.xyz * in.local.x + s.axisY.xyz * in.local.y; float past = pastPlanet(s, in.local, sun), shadow = past * sunlightAt(s, place).r; float3 edge = mix(float3(1.0, 0.56, 0.24), float3(1), smoothstep(0.0, 0.85, past));        // the planet's air reddens the edge of its shadow
     if (!dense) {
         bool lit = sun.z * up > 0; float forward = pow(saturate(dot(-view, s.sun.xyz)), 5), light = lit ? 0.35 + 0.75 * pow(abs(sun.z), 0.35) : 0.30 * (1 - 0.75 * ring.a) + 0.08; light += forward * (1 - ring.a * 0.9) * (lit ? 0.9 : 1.9);
         return float4(ring.rgb * light * 0.72 * mix(0.035, 1.0, shadow) * ring.a, ring.a);
@@ -31,7 +31,7 @@ fragment float4 ringFragment(RingOut in [[stage_in]], constant Frame &frame [[bu
     else { float a = depth / mu, b = depth / mu0; once = abs(mu - mu0) < 0.003 ? a * exp(-min(a, 40.0)) : mu0 / (mu - mu0) * (exp(-min(a, 40.0)) - exp(-min(b, 40.0))); many = 0.34 * mu0 * exp(-depth * 0.9) * (1 - seen); }
     float3 ice = ring.rgb, color = ice * (once * phase * 0.92 + many * 1.6 * mix(1.0, ice.g, 0.5));
     // Light from the planet's day side keeps the shaded part from going black.
-    color = color * shadow * edge * 0.98 + ice * (1 - seen) * 0.006 * frame.options.z;
+    color = color * mix(0.028, 1.0, shadow) * edge * 0.98 + ice * (1 - seen) * 0.012 * frame.options.z;
     float cover = 1 - seen;
     // Next to the camera the sheet gives way to single lumps of ice.
     float far = length(in.world); if (frame.flow.w < 0) { float show = mix(0.22, 1.0, smoothstep(0.25, 2.0, far)); color *= show; cover *= show; }

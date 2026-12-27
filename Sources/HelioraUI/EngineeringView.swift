@@ -268,8 +268,8 @@ private struct EngineeringPage: View {
             ForEach(callouts.indices, id: \.self) { i in
                 let c = callouts[i]
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(c.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(hurt(c, t) == nil ? .white : mark(c, t)).lineLimit(1).minimumScaleFactor(0.8)
-                    Text(hurt(c, t).map { "\($0.title) at \(Int((t.damage[$0].integrity * 100).rounded()))%" } ?? c.detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(c.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(hurt(c, t) == nil ? .primary : mark(c, t)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(hurt(c, t).map { "\($0.title) at \(Int((t.damage[$0].integrity * 100).rounded()))%" } ?? c.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
                 .frame(width: 172, alignment: .leading).hudCard(padding: 10).offset(x: c.left ? 14 : size.width - 206, y: rowY(c.row, size))
             }

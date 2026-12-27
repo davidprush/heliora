@@ -42,7 +42,7 @@ struct Capture {
         try perturbationPages()
         try observatoryPages()
         try cinemaPages()
-        try showpiecePages()
+        try immersionPages(); try showpiecePages(); try livingSolarPages()
         guard extras else { return }
         try page("07-solar-atlas") { m in m.tab = .atlas; m.selected = .saturn }
         try page("08-ship-engineering") { m in m.tab = .engineering; Capture.stageFlight(m) }
@@ -66,6 +66,45 @@ struct Capture {
         for dark in [true, false] {
             try page("v170-07-ship-engineering-\(dark ? "dark" : "light")", dark: dark) { m in m.settings.appearance = dark ? .dark : .light; m.tab = .engineering; _ = CinemaStages.stage(m.simulation, CinemaStages.shots[0]); m.sync() }
         }
+    }
+
+    /// The 1.9.0 pages, each in both themes.
+    private func immersionPages() throws {
+        func both(_ name: String, measured: Bool = false, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] where wanted("v190-\(name)-\(dark ? "dark" : "light")") {
+                try page("v190-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in m.settings.appearance = dark ? .dark : .light; set(m); m.sync(); if measured { try? m.measureMachine(frames: 60) } }
+            }
+        }
+        try both("20-planner-aerobrake-orbit") { m in m.tab = .planner; m.setAerobrake(excess: 3.0); m.open(.aerobrake) }
+        try both("21-planner-aerobrake-pass") { m in m.tab = .planner; m.setAerobrake(excess: 3.0); m.chooseAerobrakeSeat(.pass); m.open(.aerobrake) }
+        try both("22-planner-aerobrake-titan") { m in m.tab = .planner; m.setAerobrake(world: .titan, excess: 2.4); m.open(.aerobrake) }
+        try both("23-planner-grand-tour") { m in m.tab = .planner; m.setSweep(route: SweepRoute.tours[0]); m.open(.sweep) }
+        try both("24-planner-gravity-assist") { m in m.tab = .planner; m.open(.assist) }
+        // Entries, lights and plumes with their panels, and the pages of the flight deck.
+        func scene(_ name: String, _ p: ExplorationPreset, _ seat: Int, at t: Double, _ then: @escaping (AppModel) -> Void = { _ in }) throws { try both(name, measured: true) { m in m.explore(p); m.chooseView(seat); m.holdScene(at: t); for _ in 0..<30 { m.playDeck(1.0 / 60) }; then(m); m.refreshNow() } }
+        try scene("01-earth-entry", .entryEarth, 0, at: 78)
+        try scene("02-earth-entry-cockpit", .entryEarth, 1, at: 78)
+        try scene("03-mars-entry", .entryMars, 0, at: 66)
+        try scene("04-titan-entry", .entryTitan, 0, at: 80)
+        try scene("05-venus-entry", .entryVenus, 2, at: 50)
+        try scene("06-earth-aurora", .auroras, 0, at: 0)
+        try scene("07-jupiter-aurora", .auroras, 1, at: 0)
+        try scene("08-saturn-aurora", .auroras, 2, at: 0)
+        try scene("09-io-plumes", .volcanoes, 0, at: 0)
+        try scene("10-enceladus-geysers", .volcanoes, 2, at: 0)
+        try scene("11-67p-tails", .cometTails, 0, at: 0)
+        func orbit(_ m: AppModel) { m.tab = .flight; m.simulation.issue(.place(.earth, altitude: 420)); m.simulation.issue(.hold(.prograde)); for _ in 0..<600 { m.simulation.step(realSeconds: 1.0 / 60) } }
+        try both("12-flight-deck", measured: true) { m in orbit(m); m.settings.graphics.showMachine = true }
+        try both("13-cockpit-thermal-mlx", measured: true) { m in orbit(m); m.chooseCamera(.cockpit); m.cockpitPages = [.thermal, .machine, .orbit] }
+        try both("14-cockpit-standard", measured: true) { m in orbit(m); m.chooseCamera(.cockpit); m.simulation.issue(.throttle(0.6)); for _ in 0..<30 { m.simulation.step(realSeconds: 1.0 / 60) } }
+        func ground(_ m: AppModel, _ id: BodyID, _ latitude: Double, _ longitude: Double, sun: Double) { m.tab = .flight; SurfaceScenes.stage(m.simulation, .init("", id, latitude, longitude, sun: sun, exact: true)); m.chooseCamera(.surface); m.showsSurface = true }
+        try both("15-landed-mars") { m in ground(m, .mars, -14.57, 175.47, sun: 26); m.flightCamera.yaw = 0.8; m.flightCamera.pitch = 0.09; m.flightCamera.distance = 82 }
+        try both("16-landed-titan-cockpit", measured: true) { m in ground(m, .titan, -10.6, 167.7, sun: 30); m.chooseCamera(.cockpit); m.cockpitPages = [.thermal, .attitude, .machine] }
+        try both("17-on-foot-moon") { m in ground(m, .moon, 26.13, 3.63, sun: 18); m.goOutside(.walk); for _ in 0..<60 { m.stepOutside(1.0 / 60, forward: 0.6, right: 0, turn: 0, fast: false) } }
+        try both("18-rover-mars") { m in ground(m, .mars, -14.57, 175.47, sun: 22); m.goOutside(.rover); for _ in 0..<150 { m.stepOutside(1.0 / 60, forward: 1, right: 0, turn: 0.34, fast: false) } }
+        try both("19-landmark-on-foot") { m in m.tab = .flight; let p = Landmark.on(.mars).first { $0.name.contains("Coprates") || $0.name.contains("Marineris") } ?? Landmark.on(.mars)[0]; m.goByDay(p); m.goOutside(.walk, at: p) }
+        try both("25-settings-sound") { m in m.tab = .settings; m.settings.audio.isOn = true }
+        try both("26-settings-quiet") { m in m.tab = .settings }
     }
 
     /// The 1.8.0 pages, each in both themes. The readings on them are measured on this Mac while the scene plays at full size.
@@ -397,7 +436,7 @@ struct Capture {
         try autoreleasepool {
             let model = AppModel(still: true)
             prepare(model)
-            let window = AppDelegate.makeWindow(model, size: CGSize(width: 1280, height: 800))
+            let side = Headless.value(after: "--window")?.split(separator: "x").compactMap { Double($0) } ?? [], window = AppDelegate.makeWindow(model, size: side.count == 2 ? CGSize(width: side[0], height: side[1]) : CGSize(width: 1280, height: 800))
             window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             window.setFrameOrigin(CGPoint(x: -8000, y: 0))
             window.orderFront(nil)
@@ -470,5 +509,47 @@ struct Capture {
         let centre = sim.shipState.position + right * 0.012 - screenUp * 0.001
         m.stillPose = CameraPose(position: centre - look * 0.112, forward: look, up: screenUp, fieldOfView: 42, near: 0.002)
         m.sync()
+    }
+
+    /// The 1.10.0 Living Solar System & Deep Space Photorealism pages, each in both Dark & Light themes.
+    private func livingSolarPages() throws {
+        func both(_ name: String, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] where wanted("v110-\(name)-\(dark ? "dark" : "light")") {
+                try page("v110-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    set(m)
+                    m.sync()
+                }
+            }
+        }
+        try both("01-station-docking") { m in
+            m.launchShowcasePreset(.orbitalStationDocking)
+            m.activeShowcasePreset = nil
+        }
+        try both("02-saturn-eclipse") { m in
+            m.launchShowcasePreset(.saturnRingEclipse)
+            m.activeShowcasePreset = nil
+        }
+        try both("03-solar-cme") { m in
+            m.tab = .flight
+            m.simulation.place(at: .sol, altitude: 7_200_000)
+            m.simulation.forcedSolarStorm = 1.0
+            m.simulation.issue(.target(.sol))
+            m.flightCamera = CameraRig(preset: .target, yaw: 0.36, pitch: -0.10, distance: 132)
+        }
+        try both("04-multihop-planner") { m in
+            m.tab = .planner
+            m.open(.multiHop)
+            m.multiHopPreset = .grandOuterTour
+            m.multiHopPreference = .balanced
+            m.solveMultiHop()
+        }
+        try both("05-mars-rover") { m in
+            m.launchShowcasePreset(.marsSurfaceRover)
+            m.activeShowcasePreset = nil
+        }
+        try both("06-showcase-director") { m in
+            m.launchShowcasePreset(.earthReentryAurora)
+        }
     }
 }

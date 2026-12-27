@@ -81,6 +81,8 @@ struct PresetHUD: View {
     @ObservedObject var model: AppModel
     @ObservedObject var store: ExploreStore
     let preset: ExplorationPreset, height: Double
+    /// The group on show when it is not the one of the preset.
+    @State private var group: ExplorationPreset.Group?
 
     var body: some View {
         let now = store.science
@@ -96,6 +98,7 @@ struct PresetHUD: View {
             }
             VStack(spacing: 8) {
                 if model.showsMachine { MachinePanel(store: model.machine) { model.toggleMachine() }.sceneCard() }
+                if preset.isEntry { EntryCard(store: model.telemetry).sceneCard(padding: 13) }
                 if preset == .transferSweep { SweepCard(desk: model.sweep).sceneCard() }
                 if !preset.isShowpiece { SciencePanel(model: model, store: store) }
             }.frame(width: 262)
@@ -109,16 +112,18 @@ struct PresetHUD: View {
             Text(preset.title).font(.system(size: 16, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
             Text(preset.note).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if preset == .galilean { ResonanceDiagram(angles: now.angles).frame(height: 128).padding(.vertical, 2) }
-            VStack(spacing: 3) { ForEach(now.facts) { SmallRow($0.name, $0.value) } }
+            if !preset.isEntry { VStack(spacing: 3) { ForEach(now.facts) { SmallRow($0.name, $0.value) } } }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var others: some View {
         VStack(alignment: .leading, spacing: 1) {
+            let shown = group ?? preset.group
             Caption("Presets").padding(.bottom, 4)
-            ForEach(ExplorationPreset.allCases) { p in
+            Choice(options: ExplorationPreset.Group.allCases.map { ($0, $0.title) }, selection: Binding(get: { shown }, set: { group = $0 }), stretch: true).padding(.bottom, 5)
+            ForEach(ExplorationPreset.allCases.filter { $0.group == shown }) { p in
                 let on = p == preset
-                Button { model.explore(p) } label: {
+                Button { group = nil; model.explore(p) } label: {
                     HStack(spacing: 7) { Image(systemName: p.symbol).frame(width: 16); Text(p.title).lineLimit(1); Spacer(minLength: 0) }
                         .font(.system(size: 11.5, weight: on ? .semibold : .regular)).padding(.horizontal, 7).padding(.vertical, 4).foregroundStyle(on ? .white : .primary)
                         .background(RoundedRectangle(cornerRadius: 6).fill(on ? Theme.accent : .clear)).contentShape(Rectangle())

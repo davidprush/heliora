@@ -1,6 +1,6 @@
 # Heliora roadmap
 
-Status, Dec 26, 2026: all three phases of the **Simulation Enhancement Track are built**, and so are the astrodynamics tools of 1.4.0, the precision perturbations of 1.5.0, the real sky of 1.6.0, the light, materials and effects of 1.7.0, and the volumetric clouds, live particles and trip sweeps of 1.8.0, which await their desk test. The 2.0.0 game (combat, co-op and the Dyson campaign) is **parked** after Milestone 1 as a low-priority, long-term option.
+Status, Dec 27, 2026: all three phases of the **Simulation Enhancement Track are built**, and so are the astrodynamics tools of 1.4.0, the precision perturbations of 1.5.0, the real sky of 1.6.0, the light, materials and effects of 1.7.0, the volumetric clouds, live particles and trip sweeps of 1.8.0, and the entries, erupting moons, aerobraking and working flight deck of 1.9.0, which await their desk test. The 2.0.0 game (combat, co-op and the Dyson campaign) is **parked** after Milestone 1 as a low-priority, long-term option.
 
 ## 0. Direction: the simulator comes first
 
@@ -9,7 +9,7 @@ On Dec 25, 2026, David P. Rush approved the Simulation Enhancement Plan. Heliora
 On Dec 26, 2026, the direction was confirmed: Heliora is a space simulator first. Combat and co-op stay parked, unregistered and out of sight in Free Flight.
 
 ### The three phases
-Each phase ends in its own checked DMG and a desk test. Ground, skies and rings moved ahead on Dec 25, 2026, and tours moved ahead on Dec 26, 2026. Astrodynamics tools followed in 1.4.0, precision perturbations in 1.5.0, the real sky in 1.6.0, the photorealistic ship, planets and effects in 1.7.0, and the Metal and MLX showcase in 1.8.0.
+Each phase ends in its own checked DMG and a desk test. Ground, skies and rings moved ahead on Dec 25, 2026, and tours moved ahead on Dec 26, 2026. Astrodynamics tools followed in 1.4.0, precision perturbations in 1.5.0, the real sky in 1.6.0, the photorealistic ship, planets and effects in 1.7.0, the Metal and MLX showcase in 1.8.0, and entries, dynamic worlds and the glass cockpit in 1.9.0.
 
 | Phase | Content | Done when |
 | --- | --- | --- |
@@ -21,6 +21,7 @@ Each phase ends in its own checked DMG and a desk test. Ground, skies and rings 
 | **Real sky and observatory** (1.6.0, completed, awaiting its desk test) | 15,341 real stars to magnitude 7, the Milky Way at its galactic place, 88 constellations, equatorial and ecliptic grids, 43 deep-sky objects for the ship's telescope, and three observatory presets. Sky switches that are remembered | Ten reference objects stand within 0.05° of their J2000 places, every switch and preset works and returns the flight unchanged, recordings replay identically, and every view holds 60 frames a second at 2560×1600 on an M1 |
 | **Photorealistic ship, planets and effects** (1.7.0, completed, awaiting its desk test) | Hull materials with brushed titanium and heat tiles, light from worlds on the ship, soft self-shadows, layered air, cloud shadows, close relief, shock diamonds, thruster puffs from the right ports, entry shock and ion trail, solar glare and a filmic curve | Bounce light, cloud and ring shadows, plume, thrusters and entry gas show in Retina renders, older recordings replay identically, and every view holds 60 frames a second at 2560×1600 on an M1 |
 | **Metal and MLX showcase** (1.8.0, completed, awaiting its desk test) | Clouds followed step by step with reprojection, 12,288 ring lumps, a fourth shadow map, small craters and larger boulders, a 3D flight deck with live screens, MLX particles and launch window sweeps with a Swift fallback, a readings panel, and four showcase scenes | Live MLX runs on an M1 and agrees with the Swift solver, older recordings replay identically, and every view holds 60 frames a second at 2560×1600 on an M1 |
+| **Entry, dynamic worlds and the glass cockpit** (1.9.0, completed, awaiting its desk test) | Entries at four worlds with their readings, auroras that follow a solar wind, grains over the vents of Io and Enceladus, an aerobraking solver on MLX with a Swift fallback, trips over two passes, five pages on the flight deck's screens, walks and rover drives, surface readings, blurred glass panels, and sound that is off until chosen | The MLX solvers agree with the Swift ones, a planned arrival is caught by the air when flown, older recordings replay identically, and every view holds 60 frames a second at 2560×1600 on an M1 |
 
 ### Defaults, locked Dec 25, 2026
 

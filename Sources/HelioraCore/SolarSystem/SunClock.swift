@@ -2,9 +2,9 @@ import Foundation
 
 /// Finds moments when the light is right.
 public enum SunClock {
-    /// The first time from the start of the simulation when the Sun stands at a height, in degrees, over a place.
-    public static func time(_ id: BodyID, _ d: Vec3, sun wanted: Double, evening: Bool) -> SimulationTime {
-        let body = Catalog.body(id), start = SimulationTime.campaignStart, day = min(body.dayLength, 400 * Astro.day), step = day / 720
+    /// The first time from the start of the simulation, or after another moment, when the Sun stands at a height, in degrees, over a place.
+    public static func time(_ id: BodyID, _ d: Vec3, sun wanted: Double, evening: Bool, after start: SimulationTime = .campaignStart) -> SimulationTime {
+        let body = Catalog.body(id), day = min(body.dayLength, 400 * Astro.day), step = day / 720
         func elevation(_ t: SimulationTime) -> Double { let p = Ephemeris.state(of: id, at: t).position; return 90 - acos(body.orientation(at: t).act(d).dot(-p.normalizedOrZero).clamped(-1, 1)).degrees }
         var best = start, least = Double.infinity, last = elevation(start)
         // Near the poles the wanted Sun may only come in another season.

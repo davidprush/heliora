@@ -49,8 +49,17 @@ fragment float4 finishFragment(FinishOut in [[stage_in]], constant Frame &frame 
     uv += bent / tall;
     float4 seen = scene.sample(clampSampler, uv); float3 c = seen.rgb + bloom.sample(clampSampler, uv).rgb * frame.shipState.w;
     if (in.glare > 0) {
-        // Light of the Sun scattered in the eye: a narrow core on a wide veil that falls with the square of the angle.
-        float r = max(length((in.uv - post.sun.xy) * tall) - post.sun.z, 0.0); c += (float3(1.0, 0.86, 0.66) * 0.55 / (1 + pow(r * 46, 2.0)) + float3(1.0, 0.72, 0.46) * 0.085 / (1 + pow(r * 7, 2.0))) * smoothstep(1.1, 0.35, r) * in.glare * frame.shipState.w;
+        // Light of the Sun scattered in the eye: chromatic-safe narrow core + soft optical halation veil.
+        float r = max(length((in.uv - post.sun.xy) * tall) - post.sun.z, 0.0);
+        float halo = exp(-pow((r - 0.14) / 0.055, 2.0)) * 0.032;
+        c += (float3(1.0, 0.88, 0.70) * 0.56 / (1 + pow(r * 46, 2.0)) + float3(1.0, 0.74, 0.50) * 0.092 / (1 + pow(r * 7, 2.0)) + float3(0.96, 0.84, 0.72) * halo) * smoothstep(1.15, 0.35, r) * in.glare * frame.shipState.w;
+    }
+    // Optional cockpit canopy glass frost (cryogenic worlds) & thermal micro-reflections (atmospheric entry).
+    if (post.info.z > 0.01 || post.info.w > 0.01) {
+        float edge = smoothstep(0.32, 0.74, length(in.uv - 0.5));
+        float crystal = 0.55 + 0.45 * noise(noiseMap, float3(in.uv * 16.0, 0.35), 0.0).x;
+        c += float3(0.58, 0.78, 0.96) * edge * crystal * post.info.z * 0.14;
+        c += float3(1.0, 0.46, 0.18) * edge * (0.6 + 0.4 * crystal) * post.info.w * 0.11;
     }
     c *= frame.options.z * eye.x;
     float2 q = in.uv - 0.5; c *= 1 - 0.32 * dot(q, q); c = max(mix(float3(dot(c, float3(0.2126, 0.7152, 0.0722))), c, 1.14), 0.0);

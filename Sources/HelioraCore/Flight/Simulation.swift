@@ -79,6 +79,16 @@ public final class Simulation {
     private(set) var shipField: ForceField?
     /// Probes that have been released. Nil until the first one.
     public internal(set) var fleet: ProbeFleet?
+    /// Visible 3D articulated surface rover state when landed.
+    public var rover = SurfaceRoverState()
+    /// Deployed surface science beacons recording local telemetry.
+    public var beacons: [ScienceBeacon] = []
+    /// Chronological ship Mission Log entries.
+    public var missionLog: [MissionLogEntry] = []
+    /// One-click autopilot burn execution state machine.
+    public var autopilot = AutopilotExecution()
+    /// Optional forced solar storm intensity (0...1) for solar-CME events and showcase views.
+    public var forcedSolarStorm: Double = 0
 
     private var nodeRemaining: Vec3?
     private var warnedHot = false

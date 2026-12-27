@@ -14,8 +14,9 @@ struct CockpitData {
 struct CockpitScene {
     var state: CockpitState, data: CockpitData
 
-    init(_ sim: Simulation, frame: FrameUniforms) {
-        state = CockpitState(sim)
+    init(_ sim: Simulation, frame: FrameUniforms, pages: [CockpitPage] = CockpitPage.standard, machine: CockpitMachine = CockpitMachine()) {
+        state = CockpitState(sim); state.pages = pages
+        if pages.contains(.machine) { state.machine = machine }
         let e = CockpitMesh.eye
         data = CockpitData()
         data.matrix = frame.shipMatrix * simd_float4x4(translation: e)
@@ -155,6 +156,15 @@ public enum CockpitFit {
         let p = Vec3(s.middle + s.right * i + s.up * j), a = CameraRig.flight(.cockpit).pitch, ahead = p.x * cos(a) - p.z * sin(a)
         return SIMD2(-p.y / ahead, -(p.x * sin(a) + p.z * cos(a)) / ahead)
     } }
+    /// The screen under a place in the view, from the top left in shares of its size: port, middle or starboard. It follows the pilot's gaze.
+    public static func screen(at p: SIMD2<Double>, aspect: Double, rig: CameraRig) -> Int? {
+        let k = tan(rig.fieldOfView.radians / 2), look = simd_quatd(angle: rig.yaw, axis: [0, 0, 1]) * simd_quatd(angle: rig.pitch, axis: [0, 1, 0])
+        let forward = look.act([1, 0, 0]), port = Vec3(0, 0, 1).cross(forward).normalizedOrZero, up = forward.cross(port), d = forward + port * ((1 - p.x * 2) * k * aspect) + up * ((1 - p.y * 2) * k)
+        return CockpitMesh.screens.firstIndex { s in
+            let m = Vec3(s.middle), r = Vec3(s.right), u = Vec3(s.up), n = r.cross(u).normalizedOrZero, t = m.dot(n) / d.dot(n); guard t.isFinite, t > 0 else { return false }
+            let q = d * t - m; return abs(q.dot(r) / r.dot(r)) <= 1.06 && abs(q.dot(u) / u.dot(u)) <= 1.06
+        }
+    }
     /// Where the corners of the glass are drawn, in points from the top left.
     static func place(width: Double, height: Double, fieldOfView: Double) -> [SIMD2<Double>] { let k = height / 2 / tan(fieldOfView.radians / 2); return corners.map { SIMD2(width / 2 + $0.x * k, height / 2 + $0.y * k) } }
     /// The angle of view, opened as far as a small window needs.
@@ -201,7 +211,12 @@ struct ScreenPainter {
 
     static func paint(_ s: CockpitState) -> (strokes: [StrokeData], ball: BallData) {
         var p = ScreenPainter()
-        p.attitude(s); p.left = width; p.orbit(s); p.left = 2 * width; p.drive(s)
+        for (i, page) in s.pages.prefix(3).enumerated() {
+            p.left = width * Float(i)
+            switch page { case .attitude: p.attitude(s); case .orbit: p.orbit(s); case .propulsion: p.drive(s); case .thermal: p.thermal(s); case .machine: p.machine(s) }
+            // One dot for each page in the title bar.
+            for (k, q) in CockpitPage.allCases.enumerated() { p.ring([350 + Float(k) * 17, 23], q == page ? 5 : 3.2, q == page ? cyan : dim, 1, isFull: true) }
+        }
         var b = BallData()
         b.up = SIMD4(s.up.float, 0); b.north = SIMD4(s.north.float, 0); b.east = SIMD4(s.east.float, 0)
         b.marks = (SIMD4(s.prograde.float, 1), SIMD4((s.prograde * -1).float, 1), SIMD4(s.target.float, 1), SIMD4(s.sun.float, 1))
@@ -247,14 +262,60 @@ struct ScreenPainter {
         for (i, v) in rows.enumerated() { let y = Float(70 + i * 60); row(v.0, v.1, x, y, w, v.2); line([x, y + 42], [x + w, y + 42], ScreenPainter.dim, 1, 0.35) }
     }
 
+    private mutating func gauge(_ name: String, _ share: Double, _ value: String, _ x: Float, _ c: SIMD3<Float>, mark: Double? = nil) {
+        let top: Float = 96, high: Float = 290, f = Float(share.clamped(0, 1))
+        text(name, x + 34, 64, 23, ScreenPainter.label, anchor: 0.5); frame(x, top, 68, high, ScreenPainter.dim, 0.7); fill(x + 5, top + 5 + (high - 10) * (1 - f), 58, (high - 10) * f, c, 0.85)
+        for k in 1..<10 { line([x + 68, top + high * Float(k) / 10], [x + (k == 5 ? 84 : 77), top + high * Float(k) / 10], ScreenPainter.dim, 1.5) }
+        if let mark { let y = top + 5 + (high - 10) * Float(1 - mark); line([x - 6, y], [x + 74, y], ScreenPainter.red, 3) }
+        text(value, x + 34, 396, 29, c, anchor: 0.5)
+    }
+
+    /// Air and heat on the way down, or the weather outside once the ship stands.
+    private mutating func thermal(_ s: CockpitState) {
+        let e = s.entry, body = Catalog.body(s.reference)
+        header("THERMAL-ATMO", s.station != nil ? "LANDED" : e.regime.title.uppercased())
+        func tint(_ x: Double) -> SIMD3<Float> { x > 1 ? ScreenPainter.red : x > 0.7 ? ScreenPainter.amber : ScreenPainter.cyan }
+        let q = e.pressure / Aerodynamics.pressureLimit, h = e.heating / Aerodynamics.heatLimit
+        // The red marks are the limits of the hull and of the heat shield.
+        gauge("Q kPa", q / 1.25, String(format: e.pressure < 10 ? "%.1f" : "%.0f", e.pressure), 40, tint(q), mark: 0.8); gauge("MW/m²", h / 1.25, String(format: "%.2f", e.heating), 158, tint(h), mark: 0.8)
+        gauge("SKIN K", e.wall / 3000, String(format: "%.0f", e.wall), 276, tint(e.wall / 2600)); gauge("BRAKE g", e.braking / 6, String(format: "%.1f", e.braking), 394, tint(e.braking / 5))
+        let x: Float = 506, w: Float = 242
+        var rows: [(String, String)]
+        if let g = s.station {
+            rows = [("GRAV", String(format: "%.2f m/s²", g.gravity)), ("GROUND", String(format: "%.0f K", g.temperature)), ("AIR", g.pressure <= 0 ? "−" : g.pressure < 0.01 ? String(format: "%.2f mbar", g.pressure * 1000) : String(format: "%.2f bar", g.pressure)), ("SUN EL", String(format: "%+.1f°", g.sun)), ("SUN", String(format: "%.0f%%", s.sunlight * 100)), ("SHIP", String(format: "%.0f K", s.temperature))]
+        } else {
+            rows = [("MACH", e.mach > 0.01 ? String(format: "%.1f", e.mach) : "−"), ("ALT", s.isLow ? Readout.distance(s.clearance) : Readout.distance(s.altitude)), ("CONE", e.mach > 1 ? String(format: "%.1f°", e.cone) : "−"), ("GAS", e.gas > 0 ? String(format: "%.0f K", e.gas) : "−"), ("V/S", String(format: "%+.0f m/s", s.verticalSpeed)), ("SHIP", String(format: "%.0f K", s.temperature))]
+        }
+        for (i, v) in rows.enumerated() { let y = Float(72 + i * 56); row(v.0, v.1, x, y, w); line([x, y + 40], [x + w, y + 40], ScreenPainter.dim, 1, 0.35) }
+        fill(20, 446, 728, 108, SIMD3(0.02, 0.07, 0.10))
+        let worst = max(q, h), word = s.station != nil ? "SURFACE" : worst > 1 ? "OVER LIMIT" : worst > 0.7 ? "HIGH LOAD" : e.regime == .none ? "NO AIR" : "NOMINAL"
+        text("HEAT SHIELD", 40, 458, 24, ScreenPainter.label); text(word, 40, 494, 44, worst > 0.7 ? tint(worst) : ScreenPainter.green)
+        text("WORLD", 728, 458, 24, ScreenPainter.label, anchor: 1); text(body.name.uppercased(), 728, 494, 44, ScreenPainter.white, anchor: 1)
+    }
+
+    /// What Metal and MLX are doing.
+    private mutating func machine(_ s: CockpitState) {
+        let m = s.machine
+        header("MLX TELEMETRY", m.engine.uppercased())
+        func size(_ b: Int) -> String { b >= 1 << 30 ? String(format: "%.2f GB", Double(b) / 1_073_741_824) : String(format: "%.0f MB", Double(b) / 1_048_576) }
+        func some(_ v: Double, _ f: String) -> String { v > 0 ? String(format: f, v) : "−" }
+        let left_ = [("PICTURES", some(m.framesPerSecond, "%.0f FPS")), ("GPU FRAME", some(m.frame, "%.1f ms")), ("MLX STEP", some(m.step, "%.2f ms")), ("SOLVER", some(m.solver, "%.1f ms"))]
+        let right = [("PARTICLES", m.particles.formatted()), ("BODIES", "\(m.bodies)"), ("METAL", size(m.metal)), ("MLX", size(m.mlx))]
+        for (i, v) in left_.enumerated() { let y = Float(68 + i * 54); row(v.0, v.1, 24, y, 346); line([24, y + 40], [370, y + 40], ScreenPainter.dim, 1, 0.35) }
+        for (i, v) in right.enumerated() { let y = Float(68 + i * 54); row(v.0, v.1, 398, y, 346); line([398, y + 40], [744, y + 40], ScreenPainter.dim, 1, 0.35) }
+        // GPU time of the last frames under the 16.7 ms of a picture.
+        let x: Float = 24, y: Float = 318, w: Float = 720, h: Float = 200, most: Float = 20
+        fill(x, y, w, h, SIMD3(0.012, 0.036, 0.052)); frame(x, y, w, h, ScreenPainter.dim, 0.6)
+        let limit = y + h * (1 - 16.7 / most); line([x, limit], [x + w, limit], ScreenPainter.amber, 2, 0.8); text("16.7 ms", x + w - 8, limit + 5, 19, ScreenPainter.amber, anchor: 1)
+        let n = max(m.history.count, 1), wide = w / Float(max(n, 48))
+        for (i, v) in m.history.enumerated() { let k = h * min(v / most, 1); fill(x + Float(i) * wide + 1.5, y + h - k, max(wide - 3, 1), k, v > 16.7 ? ScreenPainter.red : ScreenPainter.cyan, 0.80) }
+        text("GPU TIME OF EACH READING", x, y + h + 12, 19, ScreenPainter.label)
+        if m.trips > 0 { text("\(m.trips.formatted()) TRIPS A SEARCH", x + w, y + h + 12, 19, ScreenPainter.label, anchor: 1) }
+    }
+
     private mutating func drive(_ s: CockpitState) {
         header("PROPULSION", s.throttle > 0.005 ? "DRIVE ON" : "DRIVE READY")
-        func bar(_ name: String, _ share: Double, _ value: String, _ x: Float, _ c: SIMD3<Float>) {
-            let top: Float = 96, high: Float = 290, f = Float(share.clamped(0, 1))
-            text(name, x + 34, 64, 23, ScreenPainter.label, anchor: 0.5); frame(x, top, 68, high, ScreenPainter.dim, 0.7); fill(x + 5, top + 5 + (high - 10) * (1 - f), 58, (high - 10) * f, c, 0.85)
-            for k in 1..<10 { line([x + 68, top + high * Float(k) / 10], [x + (k == 5 ? 84 : 77), top + high * Float(k) / 10], ScreenPainter.dim, 1.5) }
-            text(value, x + 34, 396, 29, c, anchor: 0.5)
-        }
+        func bar(_ name: String, _ share: Double, _ value: String, _ x: Float, _ c: SIMD3<Float>) { gauge(name, share, value, x, c) }
         let hot = s.heatLoad > 0.9 ? ScreenPainter.red : s.heatLoad > 0.7 ? ScreenPainter.amber : ScreenPainter.green
         bar("THRUST", s.throttle, String(format: "%.0f%%", s.throttle * 100), 40, ScreenPainter.cyan); bar("FUEL", s.propellant, String(format: "%.0f%%", s.propellant * 100), 158, ScreenPainter.green)
         bar("HEAT", s.heatLoad, String(format: "%.0f%%", s.heatLoad * 100), 276, hot); bar("TEMP", s.temperature / max(s.temperatureLimit, 1), String(format: "%.0f K", s.temperature), 394, hot)

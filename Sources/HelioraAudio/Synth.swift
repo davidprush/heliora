@@ -14,8 +14,10 @@ public struct SoundLevels: Hashable, Sendable {
     /// Push of the air on the hull, 0 to 1, and the glow of entry, 0 to 1. Both are zero without air.
     public var wind: Float = 0
     public var entry: Float = 0
-    public init(throttle: Float = 0, thrusters: Float = 0, proximity: Float = 0, heat: Float = 0, servo: Float = 0, wind: Float = 0, entry: Float = 0) {
-        self.throttle = throttle; self.thrusters = thrusters; self.proximity = proximity; self.heat = heat; self.servo = servo; self.wind = wind; self.entry = entry
+    /// Shudder close to the speed of sound, 0 to 1.
+    public var buffet: Float = 0
+    public init(throttle: Float = 0, thrusters: Float = 0, proximity: Float = 0, heat: Float = 0, servo: Float = 0, wind: Float = 0, entry: Float = 0, buffet: Float = 0) {
+        self.throttle = throttle; self.thrusters = thrusters; self.proximity = proximity; self.heat = heat; self.servo = servo; self.wind = wind; self.entry = entry; self.buffet = buffet
     }
 }
 
@@ -120,7 +122,7 @@ public final class CabinVoice: Voice {
 
 public enum Chime: String, CaseIterable, Sendable {
     case targetLock, nodePlanned, burnStart, burnComplete, sphereChange, arrival, warning, click
-    case heatWarning, heatCritical, heatShutdown, heatRestored, hullAlert, sealed, repaired, contact, contactLock, contactLost, targetDown, refused
+    case heatWarning, heatCritical, heatShutdown, heatRestored, hullAlert, sealed, repaired, contact, contactLock, contactLost, targetDown, refused, page
     /// Notes as frequency, start time and length.
     var notes: [(pitch: Float, start: Float, length: Float)] {
         switch self {
@@ -146,6 +148,8 @@ public enum Chime: String, CaseIterable, Sendable {
         case .contactLock: [(1318.5, 0, 0.09), (1318.5, 0.11, 0.09), (1760, 0.22, 0.36)]
         case .contactLost: [(880, 0, 0.20), (659.3, 0.16, 0.42)]
         case .targetDown: [(440, 0, 0.24), (554.4, 0.12, 0.26), (659.3, 0.24, 0.30), (880, 0.36, 0.80)]
+        // A screen that turns its page: two short, quiet steps up.
+        case .page: [(1174.7, 0, 0.05), (1568, 0.045, 0.09)]
         case .refused: [(207.7, 0, 0.10), (196, 0.12, 0.18)]
         }
     }
@@ -174,17 +178,20 @@ public final class ServoVoice: Voice {
 
 /// Air that streams past the hull: a broad rush with slow gusts and a whistle at the edges.
 public final class WindVoice: Voice {
-    private var noise = NoiseSource(seed: 1201), rush = Filter(), whistle = Filter(), level: Float = 0, clock: Float = 0
+    private var noise = NoiseSource(seed: 1201), rush = Filter(), whistle = Filter(), level: Float = 0, clock: Float = 0, thump = Filter(), shudder: Float = 0, beat: Float = 0
     public init() {}
     public func render(into out: UnsafeMutableBufferPointer<Float>, sampleRate: Float, levels: SoundLevels) {
         let target = min(1, max(0, levels.wind)), glide = 1 - exp(-1 / (0.35 * sampleRate))
         for i in out.indices {
-            level += (target - level) * glide
+            level += (target - level) * glide; shudder += (min(1, max(0, levels.buffet)) - shudder) * glide
             guard level > 1e-5 else { out[i] = 0; continue }
             clock += 1 / sampleRate; if clock > 1000 { clock -= 1000 }
             let gust = 0.80 + 0.12 * sin(clock * 2.3) + 0.08 * sin(clock * 5.9 + 1.3), n = noise.next()
             let broad = rush.step(n, cutoff: (160 + 1500 * level) * gust, rate: sampleRate, resonance: 0.9), high = whistle.step(n, cutoff: 900 + 1900 * level * gust, rate: sampleRate, resonance: 0.18).band
-            out[i] = tanh((broad.low * 1.5 + broad.band * 0.35 + high * 0.10 * level) * gust) * level * 0.62
+            // Near the speed of sound the shock dances over the hull and beats on it.
+            beat += 13.5 / sampleRate; if beat >= 1 { beat -= 1 }
+            let drum = thump.step(n, cutoff: 70, rate: sampleRate, resonance: 0.5).low * (0.6 + 0.4 * sin(2 * .pi * beat)) * shudder * 2.6
+            out[i] = tanh((broad.low * 1.5 + broad.band * 0.35 + high * 0.10 * level) * gust + drum) * level * 0.62
         }
     }
 }

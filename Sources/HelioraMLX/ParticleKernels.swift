@@ -104,6 +104,31 @@ enum ParticleKernels {
             for (int k = 0; k < 5; k++) E -= (E - e * sin(E) - m) / (1 - e * cos(E));
             p.xyz = (cos(E) - e) * v.xyz + sin(E) * Q.xyz; p.w = m;
             """
+        case .fountain: """
+            float4 o = float4(origins[4 * i], origins[4 * i + 1], origins[4 * i + 2], origins[4 * i + 3]); float life = box.y * (0.45f + 0.55f * seed.x), age = p.w + dt / life; float3 x = p.xyz, u = v.xyz; bool waits = false;
+            if (age < 1 && dot(x, x) < box.x * box.x) age = 1;
+            if (age >= 1) {
+                if (seed.w < level_) {
+                    float late = fmod(age - 1, 1.0f), t = late * life, speed = o.w * (1 - box.z * seed.y), fall = rate / (box.x * box.x); float3 up = o.xyz / length(o.xyz);
+                    u = up * speed + (g - up * dot(g, up)) * (stir * speed); x = o.xyz + u * t - up * (0.5f * fall * t * t); u -= up * (fall * t); age = late;
+                    if (dot(x, up) < box.x) { x = o.xyz; u += up * (fall * t); age = 0; }
+                } else { p.w = 1.5f; waits = true; }
+            }
+            if (!waits) { float r2 = dot(x, x), pull = rate / (r2 * sqrt(r2)); u -= x * (pull * dt); x += u * dt; p = float4(x, age); v = float4(u, 0); }
+            """
+        case .kickup: """
+            float life = box.z * (0.25f + 0.75f * seed.x); bool waits = false; p.xy -= way.xy; p.w += dt / life;
+            if (p.w >= 1) {
+                if (seed.w < level_) {
+                    float late = fmod(p.w - 1, 1.0f), a = (g.x + 1) * 3.1415927f, r = box.y * (0.35f + 0.65f * fabs(g.y)), speed = stir * (0.30f + 0.70f * seed.z), c = cos(a), s = sin(a);
+                    v = float4(c * speed, s * speed, speed * (0.05f + 0.30f * seed.y * seed.y), 0); p = float4(c * r, s * r, 0.05f, late);
+                } else { p.w = 1.5f; waits = true; }
+            }
+            if (!waits) {
+                float rub = max(1 - box.x * (0.4f + seed.y) * dt, 0.0f); v.xy *= rub; v.z = v.z * rub - rate * dt; p.xyz += v.xyz * dt;
+                if (p.z < 0) { p.z = 0; v.xy *= 0.6f; v.z *= -0.25f; }
+            }
+            """
         }
     }
 }

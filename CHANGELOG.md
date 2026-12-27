@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.10.0 Living Solar System & Deep Space Photorealism (build 12)
+
+Orbital stations across the inner and outer system, real-time solar CMEs, multi-hop MLX mission planning with one-click autopilot execution, a visible 3D articulated surface rover with deployable science beacons, and a curated Showcase Director menu. Earlier flight recordings continue to replay identically.
+
+### Added
+
+- **2549 Orbital Stations, Precision Docking & Ambient Traffic:** Four new procedural 3D orbital stations (`Phobos Tether Anchor`, `Ceres Belt Station`, `Europa Iceport`, `Titan Skyhook`) joining `Meridian Orbital Dock`, `Selene Gateway`, and `Ares Spire` with rotating centrifuge rings, solar arrays, lit habitat windows, docking collars, and navigation strobes. Added ambient non-combat civilian solar-system traffic on Keplerian arcs with subtle cyan ion-drive plumes and optional transponder markers.
+- **Real-Time Eclipses, Solar CMEs & Optical Effects:** Volumetric magnetic coronal filaments and animated CME shock-arch eruptions near Sol, solar-storm aurora intensification and radiation dose readouts, chromatic-safe optical solar bloom halation, and optional cockpit canopy glass frost (cryogenic landings) and thermal micro-reflections (atmospheric entry).
+- **MLX Multi-Hop Interplanetary Mission Planner & Autopilot Execution:** New `Multi-Hop` planner tab computing multi-leg interplanetary itineraries (`Earth → Mars → Jupiter → Saturn`, `Earth → Venus → Jupiter`, `Earth → Mars → Ceres`, `Earth → Jupiter → Saturn`) on MLX GPU (with deterministic Swift CPU fallback), showing Δv/flight-time trade-offs, gravity-assist savings, fuel budget, and one-click Autopilot Burn Execution (`Attitude Slew → Countdown → Main Engine Burn → Coast Warp → Orbital Insertion`) with instant manual override.
+- **Visible 3D Articulated Surface Rover & Science Beacons:** Procedural 6-wheel articulated surface rover rendered beside the landed ship with terrain-following suspension pitch/roll, rear-wheel regolith dust particles, night-side headlights, and toggleable Third-Person Chase / First-Person Mast cameras. One-click deployable 3D surface science beacons log local gravity, atmospheric pressure, temperature, solar elevation, and geology into the Mission Log.
+- **One-Click Showcase / Grand Tour Director Mode:** Curated six-preset Showcase menu (`2549 Grand Tour`, `Saturn Ring Eclipse`, `Earth Re-entry & Aurora`, `Jupiter–Io Shadow Transit`, `Orbital Station Docking`, `Mars Surface Rover`) with smooth camera motion, concise blurred-glass caption cards, and instant manual flight takeover on any input.
+
+## 1.9.0 Atmospheric Entry, Dynamic Worlds & Blurred-Glass Cockpit (build 11)
+
+Falling into air, moons that erupt, and a flight deck you can work with. Flight has not changed: recordings from 1.3.0 to 1.8.0 replay to the same state.
+
+### Added
+
+- Entries at Earth, Mars, Titan and Venus as presets, flown with the real pull, drag and heating of each world. A card shows Mach number, dynamic pressure, heat flow, heat shield, the gas behind the shock, braking and height.
+- A shock layer whose shape follows the Mach number, plasma in the colours of each world's air, a trail, and dust, sand or spray under the lift engines on landing.
+- Auroras that answer to the solar wind. The wind turns with the Sun and brings fast streams and storms; the figures are shown beside the lights.
+- 24,576 grains of ash and ice over the vents of Io and Enceladus, each on its own path under the moon's pull. New presets for the plumes, the auroras, and the coma and tails of 67P.
+- Aerobraking in the Maneuver Planner: 12,288 arrivals at Mars, Earth, Venus or Titan solved together on the graphics chip, with the safe corridor, the band of air, the low and high points, the later passes and the speed saved. One press flies the arrival.
+- Live Sweep over two passes, with a preview of the neighbouring paths around the best trip.
+- Five pages for the three screens of the flight deck: Orbit, Attitude, Propulsion, Thermal-Atmo and MLX Telemetry. Click a screen, or press `[`, `=` and `]`.
+- The view from the pilot's seat gives a little under thrust, braking and rough air. Settings can switch it off, and it stays off when macOS reduces motion.
+- Local gravity, temperature, pressure and height of the Sun wherever the ship stands, and walks on foot or by rover around it and at the named places.
+
+### Changed
+
+- Panels, drawers and controls are native blurred glass, tinted so that small text stays readable over the Sun and over black space.
+- Sound is off until you switch it on, with the speaker button, the `` ` `` key or Settings. All of it is worked out live; there are no recordings in the app.
+- Presets are sorted into Sky, Orbits and Flights.
+- Narrow windows show the scene buttons as icons, so they never cover the page names.
+
 ## 1.8.0 Metal & MLX Volumetric Showcase (build 10)
 
 Clouds, ring ice and launch windows are now worked out live on the graphics chip. Flight has not changed: recordings from 1.3.0 to 1.7.0 replay to the same state.

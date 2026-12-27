@@ -8,7 +8,7 @@ public final class ParticleDesk: @unchecked Sendable {
 
     private let lock = NSLock(), line = DispatchQueue(label: "heliora.particles", qos: .userInteractive)
     private var engineNow: any ParticleEngine
-    private var frames: [ParticleKind: ParticleFrame] = [:], started: Set<ParticleKind> = [], isBusy = false, loads: [ParticleKind: Double] = [:], recent: [ParticleKind: Date] = [:], count = 0
+    private var frames: [ParticleKind: ParticleFrame] = [:], started: Set<ParticleKind> = [], busy: Set<ParticleKind> = [], loads: [ParticleKind: Double] = [:], recent: [ParticleKind: Date] = [:], count = 0
     /// Waits for each step.
     public var waits: Bool
     /// Steps run while the picture is drawn, as in the live app, and show one frame later. Unlike there, no step is ever left out. For measurements.
@@ -35,8 +35,8 @@ public final class ParticleDesk: @unchecked Sendable {
     @discardableResult public func advance(_ kind: ParticleKind, _ laws: [ParticleLaw], start: @escaping @Sendable () -> ParticleState) -> ParticleFrame? {
         lock.lock()
         let engine = engineNow, isNew = started.insert(kind).inserted, mine = version
-        if !waits, isBusy, !isNew { let f = frames[kind]; lock.unlock(); return f }
-        if !waits { isBusy = true }
+        if !waits, busy.contains(kind), !isNew { let f = frames[kind]; lock.unlock(); return f }
+        if !waits { busy.insert(kind) }
         lock.unlock()
         let work = { [self] in
             let began = DispatchTime.now().uptimeNanoseconds
@@ -48,7 +48,7 @@ public final class ParticleDesk: @unchecked Sendable {
             let ms = Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6 / Double(max(1, laws.count))
             lock.lock()
             if let last, mine == version { frames[kind] = last; count += laws.count; recent[kind] = Date(); if !isNew || waits { loads[kind] = (loads[kind] ?? ms) * 0.9 + ms * 0.1 } }
-            if !waits { isBusy = false }
+            if !waits { busy.remove(kind) }
             lock.unlock()
         }
         if waits, runsAhead, !isNew { line.sync {}; let f = frame(kind); line.async(execute: work); return f }

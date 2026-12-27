@@ -36,6 +36,8 @@ fragment float4 cabinFragment(CabinOut in [[stage_in]], constant Frame &frame [[
     color += albedo * frame.planetColor.rgb * (0.5 + 0.5 * dot(n, below)) * frame.planetLight.w * in.occlusion + albedo * frame.shipSky.rgb * (0.6 + 0.4 * n.z) * in.occlusion;
     // The light that lies on the console brightens the parts around it.
     color += albedo * frame.shipSun.rgb * c.sun.w * saturate(L.z * 0.5 + 0.35) * 0.05 * in.occlusion; float3 screens = screenGlow(c, p, n); color += (albedo + f0 * 0.25) * screens; float edge = pow(1 - saturate(dot(n, v)), 4.0); color += f0 * edge * (frame.shipSky.rgb + screens * 0.5);
+    // The fire of an entry lights the deck through the canopy, and it flickers.
+    if (frame.flow.w > 0) { float t = frame.sun.w, burn = frame.flow.w * (0.82 + 0.12 * sin(t * 23.0) + 0.08 * sin(t * 41.0 + 1.3)); color += (albedo * (0.35 + 0.65 * saturate(n.z * 0.4 + n.x * 0.7)) + f0 * edge * 0.6) * float3(1.35, 0.62, 0.40) * burn * 0.85 * in.occlusion; }
     color += albedo * float3(0.030, 0.034, 0.042) * in.occlusion; return float4(color + glow, 1);
 }
 
@@ -63,6 +65,12 @@ fragment float4 canopyFragment(CabinOut in [[stage_in]], constant Frame &frame [
     // Fine scratches and dust light up around the Sun and in the light of a bright world.
     float toSun = saturate(dot(d, c.sun.xyz)), scratch = pow(saturate(noise(noiseMap, p * float3(18, 55, 21)).w * 1.6 + 0.1), 3.0) + 0.6 * pow(saturate(noise(noiseMap, p * float3(70, 24, 40) + 3).w * 1.7), 4.0); float seen = saturate(c.sun.x * 2 + 0.4);
     color += frame.shipSun.rgb * c.sun.w * seen * (pow(toSun, 24.0) * (0.010 + 0.16 * scratch) + pow(toSun, 3.0) * 0.006 * scratch); color += frame.planetColor.rgb * frame.planetLight.w * scratch * 0.0012;
+    // Shocked gas streams over the panes from below the nose, with hot threads in it. The glass itself warms at its lower edge.
+    if (frame.flow.w > 0) {
+        float3 flow = float3(dot(axes[0], frame.flow.xyz), dot(axes[1], frame.flow.xyz), dot(axes[2], frame.flow.xyz)) / max(length(frame.flow.xyz), 1e-4); float t = frame.sun.w, face = saturate(dot(d, flow)), low = saturate(0.55 - d.z * 1.1);
+        float3 stream = d * 3.0 + flow * (t * 3.4); float torn = noise(noiseMap, stream * float3(0.8, 2.2, 1.5)).w, strand = pow(saturate(noise(noiseMap, d * float3(3, 13, 4) + flow * (t * 7.0)).w * 1.5 + 0.12), 3.0);
+        float veil = frame.flow.w * frame.flow.w * (0.20 + 0.80 * pow(face, 1.6)) * (0.35 + 0.65 * low) * saturate(0.32 + 1.5 * torn); color += float3(1.25, 0.46, 0.30) * veil * 0.24 + float3(1.3, 0.95, 0.85) * strand * veil * 0.42 + float3(1.2, 0.30, 0.08) * frame.flow.w * f * 0.30;
+    }
     return float4(color, saturate(0.02 + f * 0.25));
 }
 

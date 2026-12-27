@@ -92,6 +92,26 @@ public enum Traffic {
         ]
     }
 
+    /// Non-combat civilian solar-system traffic (shuttles, freighters, tankers and relays) on Keplerian arcs.
+    public static let civilian: [Contact] = {
+        let au = Astro.au
+        func make(_ n: UInt64, _ name: String, _ kind: ContactKind, _ body: BodyID, _ a: Double, _ e: Double, _ inc: Double, _ phase: Double) -> Contact {
+            return Contact(id: UUID(seed: 0xC1F1_0000 + n), name: name, kind: kind, allegiance: .neutral, reference: body, epoch: .campaignStart, local: circular(body, radius: a, angle: phase, tilt: inc.radians), crossSection: 1400, emission: 2.8e8, hasTransponder: true, radius: 0.09)
+        }
+        return [
+            make(1, "Shuttle Kestrel", .freighter, .earth, 7120, 0.008, 31.5, 0.14),
+            make(2, "Liner Solace", .freighter, .earth, 8450, 0.015, 28.0, 1.92),
+            make(3, "Ferry Selene-4", .freighter, .moon, 1980, 0.020, 22.0, 0.65),
+            make(4, "Phobos Packet", .freighter, .mars, 4120, 0.018, 20.5, 1.10),
+            make(5, "Belt Hauler Vesta", .freighter, .ceres, 720, 0.025, 14.0, 0.85),
+            make(6, "Ice Tanker Europa-9", .freighter, .europa, 1920, 0.014, 16.0, 2.15),
+            make(7, "Cassini Relay", .beacon, .saturn, 1_480_000, 0.04, 4.2, 0.35),
+            make(8, "Titan Clipper", .freighter, .titan, 3150, 0.018, 24.0, 1.48),
+            make(9, "Corrigan Bay", .freighter, .sol, 1.18 * au, 0.05, 3.1, 0.28),
+            make(10, "Enceladus Run", .freighter, .sol, 1.62 * au, 0.07, 2.4, 1.32)
+        ]
+    }()
+
     /// A practice drone a set distance ahead on the ship's own orbit.
     public static func drone(number: Int, ship: StateVector, reference: BodyID, at time: SimulationTime, ahead: Double = 320) -> Contact {
         let mu = Catalog.body(reference).mu

@@ -54,7 +54,7 @@ public struct Telemetry {
     var warp = 1.0, requestedWarp = 1.0
     var hold = AttitudeHold.stabilize
     var paused = false
-    var surface = SurfaceState(), readings = SurfaceReadings()
+    var surface = SurfaceState(), readings = SurfaceReadings(), entry = EntryReadout(), station: SurfaceStation?
     var attitude = simd_quatd.identity, radialUp = Vec3(0, 0, 1), prograde = Vec3(1, 0, 0), normal = Vec3(0, 0, 1), targetDirection = Vec3(1, 0, 0)
     var node: (time: Double, deltaV: Double, burn: Double, armed: Bool)?
     var transfer: (target: BodyID, phase: AutopilotPhase, remaining: Double, progress: Double)?
@@ -95,7 +95,7 @@ public struct Telemetry {
         let rel = s.ephemeris[s.target] - s.shipState
         targetRange = rel.position.length; targetClosing = -rel.position.normalizedOrZero.dot(rel.velocity)
         warp = s.effectiveWarp; requestedWarp = s.requestedWarp; hold = s.hold; paused = s.isPaused; surface = s.surface; readings = s.readings
-        attitude = s.ship.attitude
+        attitude = s.ship.attitude; entry = EntryReadout(s); if readings.isLanded { station = SurfaceStation(reference, at: readings.point.direction, time: s.time, sky: s.ephemeris) }
         let f = ManeuverNode.frame(s.ship.local)
         radialUp = s.ship.local.position.normalizedOrZero; prograde = f.prograde; normal = f.normal; targetDirection = rel.position.normalizedOrZero
         let ship = s.shipState.position, sky = s.ephemeris
@@ -130,7 +130,7 @@ public final class LabelStore: ObservableObject { @Published public var labels: 
 public final class AppModel: ObservableObject {
     @Published public var tab = AppTab.flight { didSet { if tab != oldValue { input.release(); leaveDeck() } } }
     @Published public var settings: AppSettings { didSet { applySettings(old: oldValue) } }
-    @Published public var flightCamera = CameraRig.flight(.chase)
+    @Published public var flightCamera = CameraRig.flight(.chase) { didSet { if flightCamera.preset != oldValue.preset, flightCamera.preset != .surface { excursion = nil } } }
     @Published public var orreryCamera = CameraRig.orrery
     @Published public var focus = BodyID.sol
     @Published public var selected = BodyID.earth { didSet { if selected != oldValue { pickedPoint = nil } } }
@@ -179,6 +179,17 @@ public final class AppModel: ObservableObject {
     @Published var closedReport: SimulationTime?
     /// Arrows of the burn as they stand on the screen, and the one that is held.
     public internal(set) var screenHandles: [ScreenHandle] = []
+    /// A walk or a drive outside, the place it began at and the width of the view.
+    @Published public internal(set) var outsidePlace: String?
+    /// Active one-click Showcase / Grand Tour preset (nil when in free flight).
+    @Published public var activeShowcasePreset: ShowcasePreset?
+    /// MLX Multi-Hop interplanetary mission planner state.
+    @Published public var multiHopPreset: MultiHopPreset = .grandOuterTour
+    @Published public var multiHopPreference: MultiHopPreference = .balanced
+    @Published public var multiHopItinerary: MultiHopItinerary?
+    @Published public var autopilotStage: AutopilotStage = .idle
+    var excursion: Excursion? { didSet { if excursion?.mode != oldValue?.mode { objectWillChange.send() } } }
+    var outsideField = 58.0
     var heldHandle: NodeHandle?, mapPose: CameraPose?, mapAspect = 1.6
 
     public let telemetry = TelemetryStore(), flightLabels = LabelStore(), orreryLabels = LabelStore(), telescopeLabels = LabelStore(), mapLabels = LabelStore()
@@ -186,6 +197,8 @@ public final class AppModel: ObservableObject {
     /// Readings of the graphics chip, and the live search for launch windows.
     public let machine = MachineStore()
     public let sweep: SweepDesk
+    /// Arrivals that brake in the air.
+    public let aero: AeroDesk
     public let simulation: Simulation
     /// The ship and clock of tours and presets. The crew's own flight waits untouched.
     public let stage = Simulation()
@@ -216,6 +229,7 @@ public final class AppModel: ObservableObject {
 
     public init(still: Bool = false, quiet: Bool = false, settings: AppSettings? = nil) {
         isStill = still; isQuiet = quiet
+        if still { StillGlass.shared.isOn = true }
         let settings = settings ?? (still || quiet ? AppSettings() : .load())
         self.settings = settings
         simulation = Simulation()
@@ -224,7 +238,7 @@ public final class AppModel: ObservableObject {
         let compute = ComputeBackends.make(wanted)
         scenes = SceneBuilder(compute: compute)
         scenes.particles.engine = ComputeBackends.particles(wanted); scenes.particles.waits = still
-        sweep = SweepDesk(ComputeBackends.sweeper(wanted))
+        sweep = SweepDesk(ComputeBackends.sweeper(wanted)); aero = AeroDesk(ComputeBackends.aerobraker(wanted))
         computeName = compute.name
         do { renderer = try Renderer() } catch { problem = "\(error)" }
         sound.settings = settings.audio
@@ -261,15 +275,14 @@ public final class AppModel: ObservableObject {
             guard let self, [.flight, .orrery, .planner].contains(self.tab) else { return false }
             return !(NSApp.keyWindow?.firstResponder is NSText)
         }
-        input.isInScene = { [weak self] in self.map { $0.deck != .flight && $0.tab == .flight } ?? false }
+        input.isInScene = { [weak self] in self.map { ($0.deck != .flight || $0.isOutside) && $0.tab == .flight } ?? false }
         input.onAction = { [weak self] in self?.perform($0, from: $1) }
         input.onControllerChange = { [weak self] name in self?.controllerName = name; if let name { self?.show("\(name) connected") } }
         input.start()
         controllerName = input.controllerName
-        if !isQuiet { sound.start() }
+        applySound()
         // The dates behind the tour and the presets take a moment to find, so that is done early.
         DispatchQueue.global(qos: .utility).async { _ = ShowcaseTour.standard; for p in ExplorationPreset.allCases { _ = p.date } }
-        soundStatus = sound.status
         // Keeps the flight going on pages without a 3D view.
         fallback = Timer.scheduledTimer(withTimeInterval: 1 / 30, repeats: true) { [weak self] _ in
             guard let self else { return }
@@ -297,13 +310,13 @@ public final class AppModel: ObservableObject {
     private func applySettings(old: AppSettings) {
         if settings.forces != old.forces, simulation.perturbations != settings.forces { simulation.issue(.perturbations(settings.forces)) }
         guard !isStill else { return }
-        sound.settings = settings.audio
+        sound.settings = settings.audio; if settings.audio.isOn != old.audio.isOn { applySound() }
         input.settings = settings.controls
         if settings.appearance != old.appearance { NSApp.appearance = settings.appearance.appearance }
         if settings.graphics.compute != old.graphics.compute {
             scenes.compute = ComputeBackends.make(settings.graphics.compute)
             computeName = scenes.compute.name
-            scenes.particles.engine = ComputeBackends.particles(settings.graphics.compute); sweep.solver = ComputeBackends.sweeper(settings.graphics.compute)
+            scenes.particles.engine = ComputeBackends.particles(settings.graphics.compute); sweep.solver = ComputeBackends.sweeper(settings.graphics.compute); aero.solver = ComputeBackends.aerobraker(settings.graphics.compute); if tab == .planner, plannerMode == .aerobrake { brakeAgain() }
         }
         if !isQuiet { settings.save() }
     }
@@ -317,6 +330,9 @@ public final class AppModel: ObservableObject {
         return o
     }
 
+    /// On foot the marks of the flight path would only be in the way.
+    var outsideOptions: RenderOptions { var o = options; if isOutside { o.showNavigation = false; o.showTrajectory = false; o.showOrbits = false; o.showMarkers = false; o.showStations = false }; return o }
+
     func tick(_ dt: Double) {
         lastTick = CACurrentMediaTime()
         tickedByFrame = true
@@ -325,16 +341,42 @@ public final class AppModel: ObservableObject {
         if dt > 0 { machine.pace = machine.pace == 0 ? 1 / dt : 1 / (0.95 / machine.pace + 0.05 * dt) }
         // Stick and keys go through the same queue as every other command. Only changes are sent.
         let simulation = active, isWatching = simulation === stage && deck.preset?.stage != .surface
-        let demand = simulation.isPaused || isWatching ? FlightInput() : frame.flight
+        let demand = simulation.isPaused || isWatching || isOutside ? FlightInput() : frame.flight
         if demand != simulation.input { simulation.submit(.steer(demand), from: input.source) }
-        if frame.throttleRate != 0, !isWatching, simulation.transfer == nil, !simulation.isPaused { simulation.submit(.throttle(simulation.ship.throttle + frame.throttleRate * step), from: input.source) }
-        if frame.cameraYaw != 0 || frame.cameraPitch != 0 { if deck == .flight { flightCamera.yaw += frame.cameraYaw * step; flightCamera.pitch = (flightCamera.pitch + frame.cameraPitch * step).clamped(-1.5, 1.5) } else { dragDeck(-frame.cameraYaw * step / 0.006, frame.cameraPitch * step / 0.006) } }
+        if isOutside, tab == .flight { let k = frame.flight, flip: Double = settings.controls.invertPitch ? -1 : 1; stepOutside(step, forward: k.rotation.y * flip + k.translation.x, right: -k.translation.y, turn: k.rotation.x - k.rotation.z, fast: frame.throttleRate > 0); excursion?.turn(-frame.cameraYaw * step, -frame.cameraPitch * step) }
+        if frame.throttleRate != 0, !isWatching, !isOutside, simulation.transfer == nil, !simulation.isPaused { simulation.submit(.throttle(simulation.ship.throttle + frame.throttleRate * step), from: input.source) }
+        if !isOutside, frame.cameraYaw != 0 || frame.cameraPitch != 0 { if deck == .flight { flightCamera.yaw += frame.cameraYaw * step; flightCamera.pitch = (flightCamera.pitch + frame.cameraPitch * step).clamped(-1.5, 1.5) } else { dragDeck(-frame.cameraYaw * step / 0.006, frame.cameraPitch * step / 0.006) } }
+        // Instant manual takeover from Showcase Director or Autopilot on any flight input.
+        let manualInput = frame.flight != FlightInput() || abs(frame.throttleRate) > 1e-4
+        if manualInput {
+            if activeShowcasePreset != nil { takeoverFromShowcase() }
+            if simulation.autopilot.stage.isActive { overrideAutopilot() }
+        }
+        // Smooth orbital camera pan while a curated Showcase preset is running.
+        if activeShowcasePreset != nil, deck == .flight {
+            flightCamera.yaw += 0.10 * step
+        }
+        // Drive deployed 3D surface rover when landed.
+        if simulation.surface.isLanded, simulation.rover.isDeployed, tab == .flight {
+            let k = frame.flight
+            let rThrottle = k.translation.x + k.rotation.y
+            let rSteer = k.rotation.z - k.translation.y
+            simulation.stepRover(throttle: rThrottle, steer: rSteer, seconds: step)
+        }
+        // Advance one-click Autopilot Burn Execution state machine.
+        if simulation.autopilot.stage.isActive, simulation !== stage {
+            let out = simulation.autopilot.step(realSeconds: step, alignmentDegrees: 1.5)
+            simulation.issue(.throttle(out.throttle))
+            if out.warp > 1 { simulation.issue(.warp(out.warp)) }
+            if autopilotStage != simulation.autopilot.stage { autopilotStage = simulation.autopilot.stage }
+        }
         if simulation === stage { advanceStage(step) } else { simulation.step(realSeconds: step) }
         for event in simulation.drainEvents() {
             if let c = Soundscape.chime(for: event) { sound.play(c) }
             if let e = Soundscape.effect(for: event) { sound.play(e) }
             if let text = message(event) { show(text) }
         }
+        updateCabin(step)
         updateSound()
         sampled += step
         if sampled >= 0.1 {
@@ -351,13 +393,13 @@ public final class AppModel: ObservableObject {
         let use = min(1, s.rcsActivity.length + s.rotationActivity.length * 0.6)
         let near = Catalog.body(s.ship.reference).radius / max(1, s.ship.local.position.length)
         let air = Soundscape.air(pressure: s.isPaused ? 0 : s.readings.dynamicPressure, heating: s.isPaused ? 0 : s.readings.heating)
-        sound.update(SoundLevels(throttle: Float(s.isPaused ? 0 : s.driveThrottle), thrusters: Float(s.isPaused ? 0 : use), proximity: Float(pow(near, 2)), heat: Float(s.radiatorLoad), servo: s.systems.thermal.isMoving && !s.isPaused ? 1 : 0, wind: air.wind, entry: air.entry),
+        sound.update(SoundLevels(throttle: Float(s.isPaused ? 0 : s.driveThrottle), thrusters: Float(s.isPaused ? 0 : use), proximity: Float(pow(near, 2)), heat: Float(s.radiatorLoad), servo: s.systems.thermal.isMoving && !s.isPaused ? 1 : 0, wind: air.wind, entry: air.entry, buffet: s.isPaused ? 0 : Float(CabinMotion.buffet(s))),
                      engineDirection: local(nozzle.normalizedOrZero), engineDistance: nozzle.length * 1000, thrusterDirection: local(s.ship.forward))
     }
 
     func flightScene(_ size: SIMD2<Float>, _ dt: Double, points: CGSize? = nil) -> RenderScene? {
         if !isStill { tick(dt); framesDrawn += 1 }
-        let scene = deck != .flight ? stageScene(size, points: points) : scenes.flight(simulation, rig: fitted(flightCamera, points), pose: stillPose, size: size, options: options, clock: isStill ? stillClock : clock)
+        let scene = deck != .flight ? stageScene(size, points: points) : scenes.flight(simulation, rig: fitted(flightCamera, points), pose: stillPose ?? outsidePose, size: size, options: outsideOptions, clock: isStill ? stillClock : clock)
         if deck == .flight, flightCamera.preset == .map { keepHandles(scene, size) }
         publish(scene.labels, to: flightLabels)
         return scene
@@ -365,7 +407,7 @@ public final class AppModel: ObservableObject {
 
     func orreryScene(_ size: SIMD2<Float>, _ dt: Double, plan: Bool) -> RenderScene? {
         if !isStill { tick(dt); framesDrawn += 1 }
-        let scene = scenes.orrery(simulation, rig: orreryCamera, focus: focus, plan: plan && plannerMode == .transfer ? planner.plan : nil, voyage: plan ? shownVoyage : nil, size: size, options: options, clock: isStill ? stillClock : clock)
+        let scene = scenes.orrery(simulation, rig: orreryCamera, focus: focus, plan: plan && plannerMode == .transfer ? planner.plan : nil, voyage: plan ? shownVoyage : nil, nearby: plan && plannerMode == .sweep ? sweep.nearby : [], size: size, options: options, clock: isStill ? stillClock : clock)
         publish(scene.labels, to: orreryLabels)
         return scene
     }
@@ -530,6 +572,25 @@ public final class AppModel: ObservableObject {
     }
 
     public func perform(_ action: ControlAction, from source: CommandSource = .player) {
+        switch action {
+        case .mute: toggleSound(); return
+        case .pagePort: cyclePage(0); return
+        case .pageMiddle: cyclePage(1); return
+        case .pageStarboard: cyclePage(2); return
+        case .outside:
+            if isOutside { goInside() } else if deck == .flight, tab == .flight { goOutside(at: showsSurface ? Landmark.on(simulation.ship.reference).first { $0.id == pickedPlace } : nil) }
+            return
+        default: break
+        }
+        if isOutside, tab == .flight {
+            switch action {
+            case .leaveScene: goInside(); return
+            case .toggleSAS: jumpOutside(); return
+            case .cycleCamera: chooseOutside(excursion?.mode == .walk ? .rover : .walk); return
+            case .pause, .warpUp, .warpDown, .machine, .showcase: break
+            default: return
+            }
+        }
         if performOnDeck(action) { return }
         let simulation = active
         // Free Flight has no contacts, weapons or radiator orders, so those keys rest.
@@ -570,7 +631,7 @@ public final class AppModel: ObservableObject {
         case .takeOff: if order(.takeOff) { sound.play(.click) }
         case .ascend: if order(.ascend) { sound.play(.click) }
         case .machine: toggleMachine()
-        case .showcase, .nextStop, .previousStop, .leaveScene: break
+        case .showcase, .nextStop, .previousStop, .leaveScene, .mute, .pagePort, .pageMiddle, .pageStarboard, .outside: break
         }
         refresh()
     }
@@ -662,6 +723,185 @@ public final class AppModel: ObservableObject {
         order(.place(id, altitude: id == .sol ? r * 12 : max(r * 1.4, 30)))
         flightCamera = .flight(.planet)
         show("Placed in orbit around \(id.name)")
+        refresh()
+    }
+}
+
+
+// MARK: - Heliora 1.10.0 Living Solar System Actions
+
+extension AppModel {
+    /// Solves the selected multi-hop interplanetary itinerary via MLX GPU (or deterministic CPU fallback).
+    public func solveMultiHop() {
+        let solver = ComputeBackends.multiHop(settings.graphics.compute)
+        let req = MultiHopRequest(preset: multiHopPreset, epoch: simulation.time, preference: multiHopPreference, shipDeltaVCapacity: max(simulation.deltaVRemaining, 45.0))
+        if let result = try? solver.solve(req) {
+            multiHopItinerary = result
+        }
+    }
+
+    /// Starts one-click Autopilot Burn Execution for the current multi-hop itinerary (or active transfer plan).
+    public func executeMultiHopAutopilot() {
+        if multiHopItinerary == nil { solveMultiHop() }
+        guard let plan = multiHopItinerary, let firstLeg = plan.legs.first else { return }
+        simulation.issue(.target(firstLeg.destination))
+        simulation.autopilot.start(destination: firstLeg.destination, deltaV: firstLeg.departureDeltaV, legIndex: 0, totalLegs: plan.legs.count)
+        autopilotStage = simulation.autopilot.stage
+        simulation.logMission(title: "Autopilot Engaged: \(plan.preset.shortTitle)", detail: String(format: "Total Δv %.1f km/s over %.0f days (%@)", plan.totalDeltaV, plan.totalDays, plan.solver), category: .navigation)
+        tab = .flight
+        show("Autopilot engaged: \(plan.preset.shortTitle)")
+        refresh()
+    }
+
+    public func overrideAutopilot() {
+        simulation.autopilot.overrideManual()
+        simulation.issue(.throttle(0))
+        simulation.issue(.warp(1))
+        autopilotStage = simulation.autopilot.stage
+        show("Autopilot overridden — manual control active")
+        refresh()
+    }
+
+    public func dismissAutopilot() {
+        simulation.autopilot.reset()
+        autopilotStage = .idle
+        refresh()
+    }
+
+    public func toggleSurfaceRover() {
+        guard simulation.surface.isLanded else { return }
+        if simulation.rover.isDeployed {
+            simulation.stowRover()
+        } else {
+            simulation.deployRover()
+            flightCamera = .flight(.surface)
+        }
+        refresh()
+    }
+
+    public func toggleRoverCamera() {
+        simulation.toggleRoverCamera()
+        flightCamera = .flight(.surface)
+        refresh()
+    }
+
+    public func toggleRoverHeadlights() {
+        simulation.toggleRoverHeadlights()
+        refresh()
+    }
+
+    public func deploySurfaceBeacon() {
+        if let b = simulation.deployScienceBeacon() {
+            show("Deployed \(b.label)")
+            refresh()
+        }
+    }
+
+    /// Launches one of the 6 curated one-click Showcase / Grand Tour presets.
+    public func launchShowcasePreset(_ preset: ShowcasePreset) {
+        tab = .flight
+        activeShowcasePreset = preset
+        switch preset {
+        case .grandTour:
+            startShowcase()
+            return
+        case .saturnRingEclipse:
+            if deck != .flight { returnToFlight() }
+            activeShowcasePreset = preset
+            simulation.place(at: .saturn, altitude: 175_000)
+            // Position on Saturn's elevated high-phase antisolar/terminator quadrant so Saturn's dark umbra
+            // and amber penumbra band cut unmistakably across the sunlit ice rings.
+            let satBody = Catalog.body(.saturn)
+            let satPos = simulation.ephemeris[.saturn].position
+            let sunDir = (-satPos).normalizedOrZero
+            let pole = satBody.pole
+            let antiSun = (-sunDir - pole * (-sunDir).dot(pole)).normalizedOrZero
+            let side = pole.cross(antiSun).normalizedOrZero
+            let rSat = satBody.radius + 245_000
+            let vantageDir = (antiSun * 0.38 + side * 0.68 + pole * 0.62).normalizedOrZero
+            let vCirc = sqrt(satBody.mu / rSat)
+            let tang = pole.cross(vantageDir).normalizedOrZero
+            var satShip = simulation.ship
+            satShip.local = StateVector(position: vantageDir * rSat, velocity: tang * vCirc)
+            satShip.attitude = .looking(along: tang, up: vantageDir)
+            simulation.restore(SavedFlight(time: simulation.time, ship: satShip, target: .titan))
+            activeShowcasePreset = preset
+            // Offset camera so ISV Meridian sits cleanly to the side, leaving Saturn's dark umbra band across the rings unobstructed.
+            flightCamera = CameraRig(preset: .planet, yaw: 0.72, pitch: -0.10, distance: 145)
+        case .earthReentryAurora:
+            if deck != .flight { returnToFlight() }
+            activeShowcasePreset = preset
+            simulation.place(at: .earth, altitude: 74)
+            simulation.forcedSolarStorm = 1.0
+            // High-latitude (66 deg N) night-side polar entry pass: blazing re-entry plasma sheath
+            // around ISV Meridian directly above Earth's glowing emerald-violet polar aurora curtain.
+            let earth = Catalog.body(.earth)
+            let ePos = simulation.ephemeris[.earth].position
+            let sunDir = (-ePos).normalizedOrZero
+            // Position just south of Earth's northern magnetic aurora oval (~52 deg N) on the night side,
+            // flying poleward at 71.5 km / Mach 24 so the camera looks past ISV Meridian's blazing re-entry plasma
+            // straight across Earth's night-side limb into the emerald-green & cyan polar aurora curtain!
+            let turn = earth.orientation(at: simulation.time)
+            let magAxis = turn.act(Vec3(sin(9.4.radians) * cos(-72.7.radians), sin(9.4.radians) * sin(-72.7.radians), cos(9.4.radians))).normalizedOrZero
+            let magNight = (-sunDir - magAxis * (-sunDir).dot(magAxis)).normalizedOrZero
+            let magEast = magAxis.cross(magNight).normalizedOrZero
+            let magLat = 60.0.radians
+            let upDir = (magAxis * sin(magLat) + magNight * cos(magLat)).normalizedOrZero
+            let poleward = (magAxis - upDir * magAxis.dot(upDir)).normalizedOrZero
+            let fwdDir = (poleward * 0.96 + magEast * 0.24 - upDir * 0.038).normalizedOrZero
+            let rEntry = earth.radius + 73.5
+            var entryShip = simulation.ship
+            entryShip.local = StateVector(position: upDir * rEntry, velocity: fwdDir * 7.98)
+            entryShip.attitude = .looking(along: fwdDir, up: upDir)
+            entryShip.throttle = 0
+            simulation.restore(SavedFlight(time: simulation.time, ship: entryShip, target: .moon))
+            simulation.forcedSolarStorm = 1.0
+            simulation.hold = .prograde
+            for _ in 0..<12 { simulation.step(realSeconds: 1.0 / 60) }
+            activeShowcasePreset = preset
+            flightCamera = CameraRig(preset: .chase, yaw: -0.28, pitch: 0.08, distance: 126)
+        case .jupiterIoShadow:
+            if deck != .flight { returnToFlight() }
+            activeShowcasePreset = preset
+            simulation.place(at: .io, altitude: 1600)
+            simulation.issue(.target(.jupiter))
+            flightCamera = CameraRig(preset: .planet, yaw: 0.65, pitch: 0.18, distance: 120)
+        case .orbitalStationDocking:
+            if deck != .flight { returnToFlight() }
+            activeShowcasePreset = preset
+            simulation.issue(.placeAtStation(.meridianDock, distance: 0.105))
+            showsDocking = true
+            flightCamera = CameraRig(preset: .chase, yaw: 0.40, pitch: 0.16, distance: 74)
+        case .marsSurfaceRover:
+            if deck != .flight { returnToFlight() }
+            activeShowcasePreset = preset
+            let spot = Landmark.on(.mars).first.map { SurfacePoint($0) } ?? SurfacePoint(latitude: -14.6, longitude: -175.4)
+            simulation.setTime(SunClock.time(.mars, spot.direction, sun: 28, evening: false))
+            simulation.issue(.placeOnGround(.mars, spot, heading: 0.4))
+            for _ in 0..<4 { simulation.advance(by: 1.0 / 60) }
+            simulation.deployRover()
+            // Angle rover back toward the landed ISV Meridian so rover, beacon and ship all appear together.
+            simulation.rover.eastMeters = 24.0
+            simulation.rover.northMeters = 18.0
+            simulation.rover.heading = atan2(-24.0, -18.0) + 0.16
+            simulation.rover.speed = 3.8
+            simulation.rover.dustIntensity = 0.68
+            simulation.syncRoverSuspension()
+            if simulation.beacons.filter({ $0.body == .mars }).isEmpty {
+                simulation.deployScienceBeacon(label: "Mars Beacon 01")
+            }
+            showsSurface = true
+            flightCamera = .flight(.surface)
+        }
+        refresh()
+    }
+
+    /// Instant manual takeover from Showcase Director mode, keeping the ship right where it is.
+    public func takeoverFromShowcase() {
+        if deck == .showcase { returnToFlight() }
+        activeShowcasePreset = nil
+        simulation.forcedSolarStorm = 0
+        show("Manual flight control active")
         refresh()
     }
 }

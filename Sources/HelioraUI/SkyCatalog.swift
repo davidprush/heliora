@@ -98,8 +98,8 @@ struct CatalogDrawer: View {
                     Button { model.pick(.deep(o.id)) } label: {
                         HStack(spacing: 0) {
                             Text(o.title.isEmpty ? "\(o.id), \(o.constellation)" : o.title).fontWeight(on ? .semibold : .regular).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, alignment: .leading)
-                            Text(String(format: "%.1f", o.magnitude)).monospacedDigit().foregroundStyle(.white.opacity(0.72)).frame(width: 30, alignment: .trailing)
-                            Text(o.major >= 120 ? String(format: "%.1f°", o.major / 60) : String(format: o.major < 10 ? "%.1f′" : "%.0f′", o.major)).monospacedDigit().foregroundStyle(.white.opacity(0.72)).frame(width: 45, alignment: .trailing)
+                            Text(String(format: "%.1f", o.magnitude)).monospacedDigit().foregroundStyle(.primary.opacity(0.72)).frame(width: 30, alignment: .trailing)
+                            Text(o.major >= 120 ? String(format: "%.1f°", o.major / 60) : String(format: o.major < 10 ? "%.1f′" : "%.0f′", o.major)).monospacedDigit().foregroundStyle(.primary.opacity(0.72)).frame(width: 45, alignment: .trailing)
                         }
                         .font(.system(size: 11)).padding(.horizontal, 5).padding(.vertical, 2.1)
                         .background(RoundedRectangle(cornerRadius: 5).fill(on ? Theme.accent.opacity(0.42) : .clear)).contentShape(Rectangle())
@@ -130,8 +130,8 @@ struct CatalogDrawer: View {
             HStack(spacing: 0) {
                 Circle().fill(dot(o)).frame(width: 6, height: 6).padding(.trailing, 6).padding(.leading, inset)
                 Text(o.name).fontWeight(on ? .semibold : .regular).lineLimit(1).minimumScaleFactor(0.85).frame(maxWidth: .infinity, alignment: .leading)
-                Text(Readout.distance(seen.range)).monospacedDigit().foregroundStyle(.white.opacity(here ? 0.95 : 0.72)).lineLimit(1).minimumScaleFactor(0.85).frame(width: 69, alignment: .trailing)
-                Text(Readout.phase(seen.phase)).monospacedDigit().foregroundStyle(.white.opacity(0.72)).lineLimit(1).frame(width: 45, alignment: .trailing)
+                Text(Readout.distance(seen.range)).monospacedDigit().foregroundStyle(.primary.opacity(here ? 0.95 : 0.72)).lineLimit(1).minimumScaleFactor(0.85).frame(width: 69, alignment: .trailing)
+                Text(Readout.phase(seen.phase)).monospacedDigit().foregroundStyle(.primary.opacity(0.72)).lineLimit(1).frame(width: 45, alignment: .trailing)
             }
             .font(.system(size: 11)).padding(.horizontal, 5).padding(.vertical, 2.1)
             .background(RoundedRectangle(cornerRadius: 5).fill(on ? Theme.accent.opacity(0.42) : .clear)).contentShape(Rectangle())
@@ -242,7 +242,7 @@ struct TelescopeCard: View {
     private func cell(_ name: String, _ value: String, tint: Color? = nil) -> some View {
         VStack(alignment: .leading, spacing: 0.5) {
             Text(name).font(.system(size: 10)).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 12.5, weight: .semibold)).monospacedDigit().foregroundStyle(tint ?? .white).lineLimit(1).minimumScaleFactor(0.75)
+            Text(value).font(.system(size: 12.5, weight: .semibold)).monospacedDigit().foregroundStyle(tint ?? .primary).lineLimit(1).minimumScaleFactor(0.75)
         }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
     }
 }
@@ -253,7 +253,7 @@ struct HUDChip: View {
     var body: some View {
         Button(action: action) {
             Text(text).font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize().padding(.horizontal, 8).padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 6).fill(on ? Theme.accent : .white.opacity(0.08))).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(on ? 0 : 0.14))).contentShape(Rectangle())
+                .background(RoundedRectangle(cornerRadius: 6).fill(on ? Theme.accent : .primary.opacity(0.08))).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(on ? 0 : 0.14))).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
 }

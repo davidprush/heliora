@@ -27,23 +27,27 @@ public struct GraphicsSettings: Codable, Hashable {
     public var showFlightDeck = true
     /// The panel with the readings of Metal and MLX.
     public var showMachine = false
+    /// The pilot's head gives a little under load.
+    public var cabinMotion = true
+    public var showTrafficTransponders = true
+    public var showCanopyEffects = true
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case resolutionScale, atmosphere, bloom, samples, frameCap, compute, showEffects, showParticles, showFlightDeck, showMachine }
+    private enum CodingKeys: String, CodingKey { case resolutionScale, atmosphere, bloom, samples, frameCap, compute, showEffects, showParticles, showFlightDeck, showMachine, cabinMotion, showTrafficTransponders, showCanopyEffects }
     /// Settings saved by an earlier version lack the newer keys, which then keep their defaults.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         resolutionScale = try c.decode(Double.self, forKey: .resolutionScale); atmosphere = try c.decode(AtmosphereQuality.self, forKey: .atmosphere)
         bloom = try c.decode(Double.self, forKey: .bloom); samples = try c.decode(Int.self, forKey: .samples); frameCap = try c.decode(Int.self, forKey: .frameCap)
         compute = try c.decode(ComputePreference.self, forKey: .compute); showEffects = try c.decodeIfPresent(Bool.self, forKey: .showEffects) ?? true
-        showParticles = try c.decodeIfPresent(Bool.self, forKey: .showParticles) ?? true; showFlightDeck = try c.decodeIfPresent(Bool.self, forKey: .showFlightDeck) ?? true; showMachine = try c.decodeIfPresent(Bool.self, forKey: .showMachine) ?? false
+        showParticles = try c.decodeIfPresent(Bool.self, forKey: .showParticles) ?? true; showFlightDeck = try c.decodeIfPresent(Bool.self, forKey: .showFlightDeck) ?? true; showMachine = try c.decodeIfPresent(Bool.self, forKey: .showMachine) ?? false; cabinMotion = try c.decodeIfPresent(Bool.self, forKey: .cabinMotion) ?? true; showTrafficTransponders = try c.decodeIfPresent(Bool.self, forKey: .showTrafficTransponders) ?? true; showCanopyEffects = try c.decodeIfPresent(Bool.self, forKey: .showCanopyEffects) ?? true
     }
 
     public func options(showOrbits: Bool, showTrajectory: Bool, showMarkers: Bool) -> RenderOptions {
         var o = RenderOptions()
         o.atmosphereSteps = atmosphere.steps
         o.bloom = bloom; o.samples = samples; o.showEffects = showEffects; o.showParticles = showParticles; o.showFlightDeck = showFlightDeck
-        o.showOrbits = showOrbits; o.showTrajectory = showTrajectory; o.showMarkers = showMarkers
+        o.showOrbits = showOrbits; o.showTrajectory = showTrajectory; o.showMarkers = showMarkers; o.showTrafficTransponders = showTrafficTransponders; o.showCanopyEffects = showCanopyEffects
         return o
     }
 }
@@ -65,9 +69,11 @@ public struct AppSettings: Codable, Hashable {
     public var sky = SkyOverlays()
     /// The small forces on the crew's own flight: the bulge of the planets is on from the start, sunlight is a choice.
     public var forces = Perturbations.standard
+    /// Pages on the port, middle and starboard screens of the flight deck.
+    public var cockpitPages = CockpitPage.standard
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case appearance, audio, controls, graphics, showOrbits, showTrajectory, showMarkers, hasMovedToFreeFlight, science, loopsTour, forces, sky }
+    private enum CodingKeys: String, CodingKey { case appearance, audio, controls, graphics, showOrbits, showTrajectory, showMarkers, hasMovedToFreeFlight, science, loopsTour, forces, sky, cockpitPages }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         appearance = try c.decode(AppearanceChoice.self, forKey: .appearance); audio = try c.decode(AudioSettings.self, forKey: .audio)
@@ -77,6 +83,7 @@ public struct AppSettings: Codable, Hashable {
         science = try c.decodeIfPresent(ScienceOverlays.self, forKey: .science) ?? ScienceOverlays(); loopsTour = try c.decodeIfPresent(Bool.self, forKey: .loopsTour) ?? true
         sky = try c.decodeIfPresent(SkyOverlays.self, forKey: .sky) ?? SkyOverlays()
         let f = try c.decodeIfPresent(Perturbations.self, forKey: .forces) ?? .standard; forces = f.isValid ? f : .standard
+        let p = (try? c.decodeIfPresent([CockpitPage].self, forKey: .cockpitPages)) ?? CockpitPage.standard; cockpitPages = p.count == 3 && Set(p).count == 3 ? p : CockpitPage.standard
     }
 
     private static let key = "heliora.settings.v1"

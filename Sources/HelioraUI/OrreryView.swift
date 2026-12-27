@@ -34,7 +34,7 @@ private struct OrreryHUD: View {
                     ActionButton("Sun view") { model.focus = .sol; model.orreryCamera = .orrery }
                     ActionButton("Inner planets") { model.focus = .sol; model.orreryCamera.distance = 58 }
                     ActionButton("Focus \(model.selected.name)") { model.focus = model.selected; model.orreryCamera.distance = 14 }
-                }.fixedSize().background(RoundedRectangle(cornerRadius: 9).fill(.black.opacity(0.62)).padding(-3)).coversLabels().environment(\.colorScheme, .dark)
+                }.fixedSize().padding(4).glass(11).coversLabels()
             }
             Spacer()
             HStack(alignment: .bottom) {
@@ -51,7 +51,6 @@ private struct OrreryHUD: View {
                 if t.rules.hasSystems { contacts(t) }
             }
         }
-        .environment(\.colorScheme, .dark)
     }
 
     /// The next few events, each one press away.

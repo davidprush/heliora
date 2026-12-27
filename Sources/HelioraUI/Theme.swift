@@ -11,10 +11,14 @@ public enum AppearanceChoice: String, CaseIterable, Codable, Identifiable {
 
 enum Theme {
     static let accent = Color(red: 0.04, green: 0.52, blue: 1.0)
-    static let gold = Color(red: 1.0, green: 0.78, blue: 0.40)
-    static let ice = Color(red: 0.56, green: 0.82, blue: 1.0)
-    static let green = Color(red: 0.36, green: 0.86, blue: 0.62)
-    static let red = Color(red: 1.0, green: 0.42, blue: 0.36)
+    /// Each signal colour has a darker shade for light glass, so that it stays readable there.
+    static let gold = pair([1.0, 0.78, 0.40], [0.58, 0.34, 0.0])
+    static let ice = pair([0.56, 0.82, 1.0], [0.0, 0.36, 0.68])
+    static let green = pair([0.36, 0.86, 0.62], [0.0, 0.43, 0.25])
+    static let red = pair([1.0, 0.42, 0.36], [0.78, 0.10, 0.08])
+    private static func pair(_ dark: SIMD3<Double>, _ light: SIMD3<Double>) -> Color {
+        Color(nsColor: NSColor(name: nil) { let c = $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light; return NSColor(srgbRed: c.x, green: c.y, blue: c.z, alpha: 1) })
+    }
 
     static func tint(_ s: ColorScheme) -> Color { s == .dark ? Color(red: 0.016, green: 0.028, blue: 0.060).opacity(0.62) : Color(red: 0.93, green: 0.95, blue: 0.985).opacity(0.52) }
     static func card(_ s: ColorScheme) -> Color { s == .dark ? Color(red: 0.045, green: 0.075, blue: 0.135).opacity(0.62) : .white.opacity(0.70) }
@@ -40,18 +44,17 @@ struct WindowBackdrop: NSViewRepresentable {
 struct CardStyle: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     var padding: CGFloat = 14
-    var overScene = false
     func body(content: Content) -> some View {
         content.padding(padding)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(overScene ? Color(red: 0.012, green: 0.025, blue: 0.055).opacity(0.95) : Theme.card(scheme)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(overScene ? Color(red: 0.45, green: 0.66, blue: 0.95).opacity(0.30) : Theme.border(scheme), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card(scheme)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.border(scheme), lineWidth: 1))
     }
 }
 
 extension View {
     func card(padding: CGFloat = 14) -> some View { modifier(CardStyle(padding: padding)) }
-    /// Cards above the 3D view stay dark in both themes, because space is dark in both.
-    func hudCard(padding: CGFloat = 12) -> some View { modifier(CardStyle(padding: padding, overScene: true)).coversLabels().environment(\.colorScheme, .dark) }
+    /// Cards above the 3D view are frosted glass and follow the light or dark setting.
+    func hudCard(padding: CGFloat = 12) -> some View { self.padding(padding).background(GlassFill()).coversLabels() }
     func fillFrame(_ alignment: Alignment = .topLeading) -> some View { frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment) }
 }
 

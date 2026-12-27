@@ -32,7 +32,7 @@ public final class MachineStore: ObservableObject {
 
 extension AppModel {
     /// The panel shows by itself in the four scenes about the machine. Everywhere else it is a choice.
-    public var showsMachine: Bool { deck.preset?.isShowpiece == true && tab == .flight ? !run.hidesMachine : settings.graphics.showMachine }
+    public var showsMachine: Bool { deck.preset?.isShowpiece == true && tab == .flight ? run.hidesMachine == (deck.preset?.isEntry == true) : settings.graphics.showMachine }
     public func toggleMachine() {
         sound.play(.click)
         if deck.preset?.isShowpiece == true, tab == .flight { run.hidesMachine.toggle(); objectWillChange.send() } else { settings.graphics.showMachine.toggle() }
@@ -49,7 +49,7 @@ extension AppModel {
         return out.isEmpty ? nil : out.joined(separator: " | ")
     }
     func refreshMachine() {
-        let shows = showsMachine
+        let shows = showsMachine || showsMachinePage
         if let c = renderer?.passClock, c.isOn != shows { c.isOn = shows; c.reset() }
         guard shows, let renderer else { return }
         var m = MachineReadings()
@@ -61,12 +61,16 @@ extension AppModel {
         m.bodies = renderer.drawn.bodies
         m.app = MachineStore.footprint(); m.metal = renderer.device.currentAllocatedSize; m.mlx = ComputeBackends.memory(usesGPU: e.usesGPU)
         machine.now = m
+        if showsMachinePage { fillDeckMachine(m) }
     }
     /// Plays the scene for some frames at full size and fills the panel with what they took. For pictures without a window.
     public func measureMachine(frames: Int = 90, width: Int = 2560, height: Int = 1600) throws {
         guard let renderer else { return }
-        renderer.passClock?.isOn = true; renderer.passClock?.reset()
-        let s = try renderer.benchmark(name: "", width: width, height: height, frames: frames) { i in playDeck(1.0 / 60); return deckScene([Float(width), Float(height)], clock: 40 + Double(i) / 60) }
+        renderer.passClock?.isOn = true
+        // The first pictures of a scene include making its programs, so they are left out of the readings.
+        if showsMachinePage { _ = try renderer.benchmark(name: "", width: width, height: height, frames: 40) { i in deckScene([Float(width), Float(height)], clock: 39 + Double(i) / 60) }; scenes.deckMachine.history = [] }
+        renderer.passClock?.reset()
+        let s = try renderer.benchmark(name: "", width: width, height: height, frames: showsMachinePage ? max(frames, 110) : frames) { i in playDeck(1.0 / 60); updateCabin(1.0 / 60); if showsMachinePage, i % 2 == 0 { refreshMachine() }; return deckScene([Float(width), Float(height)], clock: 40 + Double(i) / 60) }
         machine.pace = min(s.framesPerSecond, Double(settings.graphics.frameCap))
         refreshMachine(); refresh()
     }

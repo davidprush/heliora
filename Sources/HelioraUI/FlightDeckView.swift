@@ -12,6 +12,7 @@ struct FlightDeckView: View {
             Color.black.opacity(model.curtain).allowsHitTesting(false)
             GeometryReader { g in
                 switch model.deck {
+                case .flight where model.isOutside: OutsideHUD(model: model, store: model.telemetry).padding(12)
                 case .flight: FlightHUD(model: model, store: model.telemetry, height: g.size.height).padding(12)
                 case .showcase: TourHUD(model: model, store: model.explore, height: g.size.height).padding(12)
                 case .preset(let p): PresetHUD(model: model, store: model.explore, preset: p, height: g.size.height).padding(12)
@@ -68,7 +69,7 @@ struct FlightHUD: View {
                 if model.showsDocking { DockingPanel(model: model, store: store); Spacer(minLength: 0); FlightStrip(t: t) } else if model.showsProbes { ProbePanel(model: model, store: store); Spacer(minLength: 0) } else if model.showsScience { SciencePanel(model: model, store: model.explore); Spacer(minLength: 0) } else if model.showsSurface { SurfacePanel(model: model, t: t) } else if model.showsCatalog { CatalogDrawer(model: model, t: t); FlightStrip(t: t) } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Caption("6-DOF navball")
-                    Navball(t: t).frame(width: 150, height: 150).frame(maxWidth: .infinity)
+                    Navball(t: t).environment(\.colorScheme, .dark).frame(width: 150, height: 150).frame(maxWidth: .infinity)
                     Text(t.hold == .free ? "Free attitude" : "Holding \(t.hold.title)").font(.system(size: 11)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 }
                 .frame(width: 180).hudCard()
@@ -83,8 +84,10 @@ struct FlightHUD: View {
                     }
                     Button { model.toggleMachine() } label: { pill("GPU", on: model.showsMachine) }.buttonStyle(.plain).help("Metal and MLX readings (\\ key)")
                 }
-                Text(t.time + (t.paused ? " · Paused" : "") + (t.sunlight.share < 0.999 && t.shadedBy != nil ? " · In the shadow of \(t.shadedBy!.name)" : "")).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.88)).shadow(color: .black, radius: 3).coversLabels()
+                Text(t.time + (t.paused ? " · Paused" : "") + (t.sunlight.share < 0.999 && t.shadedBy != nil ? " · In the shadow of \(t.shadedBy!.name)" : "")).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.primary).padding(.horizontal, 11).padding(.vertical, 4).glass().coversLabels()
                 if let a = t.advice, a.action != .hold { advice(a) }
+                AutopilotBanner(model: model)
+                ShowcaseDirectorBanner(model: model)
                 if model.showsMachine { MachinePanel(store: model.machine) { model.toggleMachine() }.frame(width: 238).hudCard().frame(maxWidth: .infinity, alignment: .trailing) }
                 Spacer(minLength: 0)
                 if model.science.scale { ScaleReader(store: model.explore, height: height).frame(maxWidth: 536, alignment: .leading) }
@@ -100,12 +103,11 @@ struct FlightHUD: View {
                 if t.transfer == nil, t.readings.regime == .space, t.node == nil || t.rules.hasSystems, model.simulation.docking == nil, !model.showsVoyage { orbitCard(t) }
             }.frame(width: 248)
         }
-        .environment(\.colorScheme, .dark)
     }
 
     private func pill(_ text: String, on: Bool, wide: Bool = false) -> some View {
-        Text(text).font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize().padding(.horizontal, wide ? 4 : 9).padding(.vertical, 5).frame(maxWidth: wide ? .infinity : nil).foregroundStyle(on ? .white : .white.opacity(0.75))
-            .background(Capsule().fill(on ? Theme.accent : Color.black.opacity(0.55))).overlay(Capsule().strokeBorder(.white.opacity(on ? 0 : 0.18))).contentShape(Capsule()).coversLabels()
+        Text(text).font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize().padding(.horizontal, wide ? 4 : 9).padding(.vertical, 5).frame(maxWidth: wide ? .infinity : nil).foregroundStyle(on ? .white : .primary)
+            .background { if on { Capsule().fill(Theme.accent) } else { GlassFill(radius: 11.5) } }.contentShape(Capsule()).coversLabels()
     }
 
     private func shipCard(_ t: Telemetry) -> some View {
@@ -162,7 +164,7 @@ struct FlightHUD: View {
     }
 
     static func color(_ c: ContactLine) -> Color {
-        if c.isDisabled { return .white.opacity(0.45) }
+        if c.isDisabled { return .primary.opacity(0.45) }
         switch c.side {
         case .crew: return Theme.green
         case .neutral: return Theme.ice
@@ -294,11 +296,11 @@ struct FlightHUD: View {
 
     private func chip(_ text: String, on: Bool) -> some View {
         Text(text).font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize().padding(.horizontal, 7).padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 6).fill(on ? Theme.accent : .white.opacity(0.08))).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(on ? 0 : 0.14))).contentShape(Rectangle())
+            .background(RoundedRectangle(cornerRadius: 6).fill(on ? Theme.accent : .primary.opacity(0.08))).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(on ? 0 : 0.16))).contentShape(Rectangle())
     }
     private func keys(_ names: [String], _ what: String) -> some View {
         HStack(spacing: 2) {
-            ForEach(names, id: \.self) { Text($0).font(.system(size: 9.5, weight: .bold)).frame(minWidth: 15, minHeight: 15).background(RoundedRectangle(cornerRadius: 3.5).fill(.white.opacity(0.13))) }
+            ForEach(names, id: \.self) { Text($0).font(.system(size: 9.5, weight: .bold)).frame(minWidth: 15, minHeight: 15).background(RoundedRectangle(cornerRadius: 3.5).fill(.primary.opacity(0.13))) }
             Text(what).font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize().padding(.trailing, 4)
         }
     }

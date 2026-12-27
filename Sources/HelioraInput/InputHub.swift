@@ -78,7 +78,7 @@ public final class InputHub {
         }
         bind(g.leftShoulder, .warpDown); bind(g.rightShoulder, .warpUp)
         bind(g.dpad.right, .nextTarget, held: .nextContact); bind(g.dpad.left, .previousTarget, held: .toggleRadar); bind(g.dpad.up, .prograde, held: .toggleRadiators); bind(g.dpad.down, .retrograde, held: .fire)
-        bind(g.buttonA, .toggleSAS); bind(g.buttonB, .cutThrottle); bind(g.buttonX, .executeNode); bind(g.buttonY, .cycleCamera)
+        bind(g.buttonA, .toggleSAS, held: .outside); bind(g.buttonB, .cutThrottle, held: .pageStarboard); bind(g.buttonX, .executeNode, held: .pagePort); bind(g.buttonY, .cycleCamera, held: .pageMiddle)
         bind(g.buttonMenu, .pause); bind(g.rightThumbstickButton, .faceTarget, held: .faceContact); bind(g.buttonOptions, .takeAdvice)
     }
 

@@ -2,17 +2,24 @@
 
 A native Solar System flight simulator for Apple Silicon Macs, set in the year 2549 and written in Swift, SwiftUI and Metal.
 
-![ISV Meridian among the ice of Saturn's rings](docs/screenshots/v180/v180-20-saturn-ring-skim.png)
+![ISV Meridian falls into the Earth's air](docs/screenshots/v190/v190-40-earth-entry.png)
 
+- **Dock across the system.** Seven procedural 2549 orbital stations orbit Earth, the Moon, Mars, Phobos, Ceres, Europa and Titan with rotating centrifuge rings, docking collars and ambient civilian traffic on Keplerian arcs.
+- **Plan multi-hop missions on MLX.** Solve multi-leg interplanetary itineraries with gravity-assist savings, fuel budgets and one-click autopilot burn execution with instant manual override.
+- **Drive the 3D surface rover.** Deploy a visible 6-wheel articulated rover beside the landed ship with terrain-following suspension, dust plumes, headlights, chase/mast cameras and deployable science beacons.
+- **Launch curated showcases.** Pick any of six one-click Showcase Director presets (*2549 Grand Tour*, *Saturn Ring Eclipse*, *Earth Re-entry & Aurora*, *Jupiter–Io Shadow Transit*, *Orbital Station Docking*, *Mars Surface Rover*) with instant manual takeover.
 - **Take the tour.** One click starts an eleven-minute guided flight from Sol to Pluto, with captions and live figures.
 - **Look up.** 15,341 real stars at their places, brightness and colour, the Milky Way with its dark rift, and all 88 constellations.
 - **Turn the telescope to deep space.** 43 galaxies, nebulae and star clusters, from Andromeda to the Orion Nebula, each with its position, size, brightness and distance.
-- **Open a scene.** Seventeen presets show an eclipse, Saturn's ring shadow, a Mars transfer window, a solar sail, Andromeda by telescope and more.
+- **Open a scene.** Twenty-four presets show an eclipse, Saturn's ring shadow, a Mars transfer window, a solar sail, Andromeda by telescope and more.
 - **See the science.** Overlays draw orbits, shadow cones, Lagrange points, scale and small forces over the view, in light or dark.
 - **Fly ISV Meridian.** Six degrees of freedom, real gravity, a fusion torch with a 1,497 km/s budget, and radiators that glow as they load up.
 - **See light behave.** Brushed titanium and dark heat tiles pick up earthshine, the ochre of Mars and the amber of Jupiter. Shadows sharpen near what casts them, and the torch stands in shock diamonds.
 - **Dive through clouds.** Cumulus has real depth. Light is followed into it step by step, so clouds shade themselves and shine at their edges, and you can fly in at the top and out underneath.
-- **Sit on the flight deck.** The cockpit camera shows a modelled canopy with glass that reflects, and three live screens: attitude, orbit, and drive with heat.
+- **Fall from orbit.** Entries at Earth, Mars, Titan and Venus show the shock, the plasma and the heat, with Mach number and dynamic pressure beside them.
+- **Brake in the air.** The planner solves 12,288 arrivals at once and shows the safe corridor. One press flies the one you pick.
+- **Sit on the flight deck.** The cockpit camera shows a modelled canopy with glass that reflects, and three live screens. Click one to turn its page: orbit, attitude, propulsion, heat and air, or MLX readings.
+- **Step outside.** Walk or drive over the ground where you have landed, with local gravity, temperature, pressure and height of the Sun.
 - **Search a whole launch window.** Live Sweep tries thousands of departure and arrival dates together, and the plot follows your sliders.
 - **Watch the machine work.** A panel shows frame time, each Metal pass, MLX particles and sweeps, and memory in use.
 - **Land.** Stand on the Moon, Mars, Earth or any world with solid ground. Heights for those three come from NASA and NOAA surveys, and 74 landmarks are a click away.
@@ -23,7 +30,7 @@ A native Solar System flight simulator for Apple Silicon Macs, set in the year 2
 - **Look closer.** A one-metre telescope shows the target live, with its light time, apparent width and phase angle.
 - **Find the next event.** Eclipses, transits, oppositions and perihelia are predicted. Jump to one, or let Heliora fly you to a good seat.
 - **Chase a comet.** Halley, Encke and 67P grow a blue ion tail and a curved dust tail as they near the Sun.
-- **See the quiet things.** Ice jets on Enceladus and Europa, and auroras on five planets.
+- **See worlds at work.** Io throws ash 300 km high, Enceladus sprays ice, and auroras on five planets answer to the solar wind.
 - **Plan like a navigator.** Read a porkchop plot, click a date, and the ship flies that Lambert transfer. Or pull a burn into shape with arrows on the map.
 - **Borrow speed from a planet.** Six gravity-assist routes can be planned and flown, with what each one saves.
 - **Compare.** A slow Hohmann transfer and the fusion torch, side by side.
@@ -33,9 +40,19 @@ A native Solar System flight simulator for Apple Silicon Macs, set in the year 2
 - **Send a probe.** Release up to eight. Each flies its own path and reports back.
 - **Skip the waiting.** Time warp runs from 1× to 100,000× and slows by itself near planets and burns.
 - **An Earth worth visiting.** NASA imagery, crisp coastlines, city lights at night and a thin blue atmosphere on the limb.
-- **Sound made live.** Hear the torch through the hull, or switch to realistic vacuum.
+- **Sound made live, when you want it.** Off until you switch it on. Hear the torch through the hull and the roar of an entry, or choose realistic vacuum.
 - **Keyboard, mouse or controller.** Xbox, PlayStation and MFi controllers connect while you fly.
 - **Private.** No accounts, no network access and no analytics.
+
+| Entry at Titan | On the flight deck during an entry |
+| --- | --- |
+| ![Violet plasma over the haze of Titan](docs/screenshots/v190/v190-04-titan-entry-dark.png) | ![Thermal page in the middle](docs/screenshots/v190/v190-02-earth-entry-cockpit-dark.png) |
+| **Aerobraking at Mars** | **Plumes on Io** |
+| ![The corridor and the orbit after the pass](docs/screenshots/v190/v190-20-planner-aerobrake-orbit-dark.png) | ![Grains over the vents of Io](docs/screenshots/v190/v190-09-io-plumes-dark.png) |
+| **On foot on the Moon** | **Aurora, light mode** |
+| ![The ship from outside](docs/screenshots/v190/v190-17-on-foot-moon-dark.png) | ![Lights over the Earth's night side](docs/screenshots/v190/v190-06-earth-aurora-light.png) |
+
+From 1.8.0:
 
 | Down through the clouds | On the flight deck among the ice |
 | --- | --- |
@@ -119,7 +136,7 @@ From Sim Phase 1:
 | **Catalog** | **Events** |
 | ![Catalog with live distances](docs/screenshots/sim1-08-solar-atlas-catalog.png) | ![Predicted events in light mode](docs/screenshots/sim1-11-solar-atlas-events-light.png) |
 
-Every picture is in [docs/screenshots](docs/screenshots). Those in [v180](docs/screenshots/v180) show this version.
+Every picture is in [docs/screenshots](docs/screenshots). Those in [v190](docs/screenshots/v190) show this version.
 
 ## Install
 
@@ -143,6 +160,9 @@ Requires macOS 15 or later on Apple Silicon.
 | Execute burn | `N` | X |
 | Torch to the target | `T` | |
 | Gear, hover, land | `Y`, `M`, `8` | |
+| Turn the page of a flight deck screen | Click it, or `[` left, `=` middle, `]` right | Hold the left stick in, then X, Y or B |
+| Go outside or back in | `;` | Hold the left stick in, then A |
+| Sound on or off | `` ` `` | |
 | Metal and MLX readings | `⇧⌘G` or the backslash key | |
 | Pause | `P` | Menu |
 | Start or stop the showcase | `⇧⌘S` | |
@@ -156,6 +176,10 @@ To land, open the **Surface** tab on the Flight Deck, pick a place, press **Go t
 For a guided start, press **Showcase** at the top left, or pick a scene from **Presets**. Both leave your flight as it was. **Fly from here** takes the ship to what you are looking at.
 
 To fly a planned trip, open **Maneuver Planner**, choose **Porkchop Plot** or **Gravity Assist**, and press the button that flies it. **Skip ahead** on the Flight Deck passes over the long coasts.
+
+To brake in the air, choose **Aerobraking**, pick a world, an arrival speed and a height inside the green corridor, and press the button that flies it. The ship starts a minute above the air.
+
+To leave the ship, land or choose a named place, then press **Walk outside** or **Take the rover**. Drag to look round.
 
 To shape a burn, choose **Burn Handles**, or **Map** among the Flight Deck cameras, and pull an arrow. Hold `⌥` for fine steps.
 
@@ -202,15 +226,16 @@ scripts/build_dmg.sh
 
 `python3 scripts/make_sky.py` rebuilds the star file from Wikidata. The finished file is in the repository, so a build does not need it.
 
-The script writes `dist/Heliora-1.8.0.dmg` with its checksums.
+The script writes `dist/Heliora-1.9.0.dmg` with its checksums.
 
 | Command | Result |
 | --- | --- |
-| `HelioraApp --capture-screenshots <folder>` | The numbered, `m1-`, `sim1-`, `sim2-`, `v130-`, `v140-`, `v150-`, `v160-`, `v170-` and `v180-` screenshots, 2560×1600. Add `--only v180-` for one set |
+| `HelioraApp --capture-screenshots <folder>` | The numbered, `m1-`, `sim1-`, `sim2-`, `v130-`, `v140-`, `v150-`, `v160-`, `v170-`, `v180-` and `v190-` screenshots, 2560×1600. Add `--only v190-` for one set, or `--window 1180x780` for another size |
 | `HelioraApp --capture-screenshots <folder> --showcase-stop 6` | One stop of the tour. `--leg`, `--share` and `--light` choose the moment and the look |
 | `HelioraApp --render-scenes <folder> --showcase-times 30,120` | The tour's view at those seconds, without panels |
 | `HelioraApp --render-scenes <folder> --only cinema` | The ship, exhaust, entry and planet views of 1.7.0, without panels |
 | `HelioraApp --render-scenes <folder> --only v180-` | The four showcase scenes of 1.8.0 from every seat, without panels |
+| `HelioraApp --render-scenes <folder> --only v190-` | The entries, lights, plumes, tails and landings of 1.9.0, without panels |
 | `HelioraApp --benchmark-metal` | Frame times off screen at 2560×1600. Add `--only Showcase` for part of it |
 | `HelioraApp --verify-recording <file>` | Replays a recorded flight and checks that it ends in the same state |
 | `HelioraApp --self-check` | Opens every page live for a few seconds and reports what it drew |
@@ -236,6 +261,8 @@ Planets follow the Jet Propulsion Laboratory's approximate elements, which are v
 Some things are simplified or invented:
 
 - Stars stand at their J2000 places, and those places do not change with the date. Their own motion up to 2549 is left out: most bright stars would move by less than a tenth of a degree, and Alpha Centauri by about half a degree.
+- The solar wind is made up, with the habits of the real one. Plume grains fly 60 times faster than in life.
+- Surface temperatures come from simple rules for each world, not from weather records. The upper air of Venus is thicker than the real one, so it holds slow arrivals at almost any height.
 - The star list comes from Wikidata. It holds about 98% of the stars to magnitude 7. About forty between magnitudes 4.7 and 6 are missing, most of them doubles, and some variable stars shine at their brightest.
 - The band, bulge, rift and dark clouds of the Milky Way sit at their galactic places. The finer structure is made up.
 - Deep-sky objects have their real place, size, tilt, brightness and distance. The pictures are drawn by shaders to look like each object and are not photographs. In the telescope they are brighter and more colourful than an eye would see.

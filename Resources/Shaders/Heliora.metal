@@ -660,6 +660,44 @@ fragment SurfaceOut coronaFragment(SphereOut in [[stage_in]], constant Frame &fr
         float arc = exp(-pow((r - size) / w, 2.0)) * smoothstep(-0.01, 0.02, l.y), veil = exp(-r / size * 2.2) * step(0.0, l.y) * 0.35;
         color += float3(2.4, 0.62, 0.12) * (arc + veil) * sin(3.14159 * life) * 1.1 * smoothstep(0.985, 1.0, m);
     }
+    // Volumetric magnetic coronal filaments and bold curved CME flux-rope arch + detached bow-shock crescent.
+    float cmePower = max(s.colorB.w, 0.20);
+    float theta = atan2(q.y, q.x);
+    float streamer = pow(saturate(0.5 + 0.5 * sin(theta * 5.0 + rays * 2.2 - time * 0.05)), 3.0) * exp(-x * 1.35);
+    color += float3(1.05, 0.58, 0.22) * streamer * (0.28 + 0.35 * cmePower) * smoothstep(5.2, 1.3, m) * smoothstep(0.98, 1.04, m);
+    // Primary erupting curved magnetic flux-rope arch on the upper-left solar limb (distinctly curved loop + detached shock front).
+    float cmePulse = 0.85 + 0.15 * sin(time * 0.18);
+    float a1 = 0.88;
+    float2 u1 = float2(cos(a1), sin(a1)), v1 = float2(-u1.y, u1.x);
+    float2 l1 = float2(dot(q, v1), dot(q, u1) - 0.94);
+    l1 += 0.025 * float2(fine - 0.5, rays - 0.5);
+    float r1 = length(l1 * float2(0.86, 0.72));
+    float loopSize = 0.68 * cmePulse;
+    float archMask = smoothstep(-0.04, 0.08, l1.y) * smoothstep(0.97, 1.02, m);
+    float loopCore = exp(-pow((r1 - loopSize) / 0.052, 2.0)) * archMask;
+    float loopSheath = exp(-pow((r1 - loopSize) / 0.145, 2.0)) * archMask;
+    float braid = 0.70 + 0.30 * sin(atan2(l1.y, l1.x) * 16.0 - time * 0.7 + fine * 3.0);
+    float cavity = exp(-pow(r1 / (loopSize * 0.82), 2.0)) * archMask * 0.22 * (0.6 + 0.4 * rays);
+    // Detached curved CME bow-shock crescent leading ahead of the flux rope (~1.08 R_sun off the limb).
+    float shockSize = 1.08 * cmePulse;
+    float shockLead = smoothstep(0.18, 0.72, l1.y / max(r1, 1e-3));
+    float shockArc = exp(-pow((r1 - shockSize) / 0.068, 2.0)) * archMask * shockLead;
+    float shockHalo = exp(-pow((r1 - shockSize) / 0.18, 2.0)) * archMask * shockLead * 0.45;
+    float3 cmeCol = float3(3.6, 2.1, 0.85) * loopCore * braid
+                  + float3(2.5, 0.68, 0.18) * loopSheath * (0.75 + 0.45 * fine)
+                  + float3(1.4, 0.34, 0.12) * cavity
+                  + float3(3.2, 1.45, 0.55) * shockArc * (0.8 + 0.4 * fine)
+                  + float3(2.1, 0.42, 0.24) * shockHalo;
+    color += cmeCol * (0.25 + 1.45 * cmePower);
+    // Secondary curved magnetic prominence arch on the lower-left limb.
+    float a2 = 2.45;
+    float2 u2 = float2(cos(a2), sin(a2)), v2 = float2(-u2.y, u2.x);
+    float2 l2 = float2(dot(q, v2), dot(q, u2) - 0.96);
+    float r2 = length(l2 * float2(0.92, 0.78));
+    float archMask2 = smoothstep(-0.02, 0.06, l2.y) * smoothstep(0.97, 1.02, m);
+    float loop2 = exp(-pow((r2 - 0.40) / 0.045, 2.0)) * archMask2;
+    float sheath2 = exp(-pow((r2 - 0.40) / 0.11, 2.0)) * archMask2;
+    color += (float3(3.0, 1.5, 0.55) * loop2 + float3(2.2, 0.55, 0.16) * sheath2 * 0.65) * (0.20 + 1.05 * cmePower);
     color *= s.colorA.w;
     SurfaceOut out; out.color = float4(color, 0); out.depth = saturate(frame.forward.w / max(b * s.center.w * dot(d, frame.forward.xyz), frame.forward.w)); return out;
 }
@@ -713,7 +751,7 @@ fragment SurfaceOut cometFragment(SphereOut in [[stage_in]], constant Frame &fra
             from = to;
         }
         lo = max(lo, 0.0); if (hi <= lo) discard_fragment();
-        const int steps = 8; float dt = (hi - lo) / steps, jitter = hash12(in.position.xy), sum = 0, inner = 0, weight = 0;
+        const int steps = length(h) < coma * 60 ? 22 : 8; float dt = (hi - lo) / steps, jitter = hash12(in.position.xy), sum = 0, inner = 0, weight = 0;     // seen from close by the ray crosses more of the tail
         float3 e = normalize(cross(A, abs(A.z) < 0.9 * len ? float3(0, 0, 1) : float3(1, 0, 0))), k = cross(A / len, e); float skew = dot(A, B) / len2, tight = ions ? 2.308 : 1.875, fade = ions ? 1.1 : 1.7;
         for (int i = 0; i < steps; i++) {
             float t = lo + (i + 0.25 + 0.5 * jitter) * dt; float3 p = d * t - h; float s = dot(p, A) / len2; s = 2 * s / (1 + sqrt(max(1 + 4 * skew * s, 0.0))); if (s <= -0.01) continue;
@@ -738,7 +776,7 @@ fragment SurfaceOut cometFragment(SphereOut in [[stage_in]], constant Frame &fra
 
 // MARK: - Auroras
 
-struct Aurora { float4 center, axis, low, high, shape, sun; };  // w: body radius, angle from the pole, brightness, height, seed
+struct Aurora { float4 center, axis, low, high, shape, sun; };  // w: body radius, angle from the pole, brightness, height; shape: seed, strength of the solar wind from 0 to 1, place of the running fold
 
 vertex SphereOut auroraVertex(uint id [[vertex_id]], uint instance [[instance_id]], constant Frame &frame [[buffer(0)]], constant Aurora *lights [[buffer(1)]]) {
     return sphereQuad(id, instance, frame, lights[instance].center.xyz, lights[instance].center.w * (1 + lights[instance].high.w * 1.05));
@@ -749,29 +787,36 @@ fragment SurfaceOut auroraFragment(SphereOut in [[stage_in]], constant Frame &fr
     constant Aurora &a = lights[in.id]; float3 d = normalize(in.ray), c = a.center.xyz / a.center.w; float b = dot(c, d), H = a.high.w, time = frame.sun.w; float3 p = c - b * d; float m2 = dot(p, p), top = 1 + H, pixel = length(fwidth(d)) * 0.7 * length(c) / max(sin(a.axis.w), 0.05);
     if (m2 >= top * top || (b < 0 && dot(c, c) > top * top)) discard_fragment();
     float wall = m2 < 1 && b > 0 && dot(c, c) > 1 ? -sqrt(1 - m2) : 1e9; float3 A = a.axis.xyz, e = normalize(cross(A, abs(A.z) < 0.9 ? float3(0, 0, 1) : float3(1, 0, 0))), k = cross(A, e), color = 0;
-    float da = dot(d, A), pa = dot(p, A);
-    for (int pole = 0; pole < 2; pole++) {
-        float sign_ = pole ? -1 : 1;
-        // The whole hemisphere is skipped when the ray stays far from its pole.
+    float da = dot(d, A), pa = dot(p, A), drift = time * 0.006, cd = cos(drift), sd = sin(drift);
+    // Skip rays that hit the planet far from either polar oval before testing any sheet.
+    if (wall < 1e8) {
+        float xIn = max(-sqrt(top * top - m2), -b), z0 = da * xIn - pa, z1 = da * wall - pa;
+        if (max(abs(z0), abs(z1)) < cos(min(a.axis.w + 0.17, 1.55))) discard_fragment();
+    }
+    // Both poles share one double cone, so each place where the ray meets it belongs to one pole.
+    {
         for (int sheet = 0; sheet < 3; sheet++) for (int root = 0; root < 2; root++) {
-            float angle = a.axis.w + (sheet - 1) * 0.026, x = 0, az = 0; float3 q = 0; bool found = true;
+            float angle = a.axis.w + (sheet - 1) * 0.026, x = 0, sign_ = 1; float2 ring = 0; float3 q = 0; bool found = true;
             for (int pass = 0; pass < 2 && found; pass++) {
                 float ca = cos(angle), kk = ca * ca, A2 = da * da - kk, B2 = da * pa, C2 = pa * pa - kk * m2, disc = B2 * B2 - A2 * C2; found = disc >= 0 && abs(A2) > 1e-6; if (!found) break;
-                x = (B2 + (root ? 1 : -1) * sqrt(disc)) / A2; q = d * x - p; az = atan2(dot(q, k), dot(q, e));
-                if (pass == 0) { float rough = length(q); if (dot(q, A) * sign_ < -0.05 || rough < 0.8 || rough > 1 + H + 0.25) { found = false; break; } }
-                if (pass == 0) angle += 0.034 * noise(noiseMap, float3(cos(az) * 1.7, sin(az) * 1.7, sheet * 2.3 + a.shape.x + time * 0.006), pixel * 1.7).w + 0.010 * noise(noiseMap, float3(cos(az) * 7, sin(az) * 7, sheet * 1.3 + time * 0.012), pixel * 7).w;
+                x = (B2 + (root ? 1 : -1) * sqrt(disc)) / A2; q = d * x - p;
+                if (pass == 0) { float rough = length_squared(q); if (x <= -b - 0.12 || x > wall + 0.12 || rough < 0.64 || rough > (1.25 + H) * (1.25 + H)) { found = false; break; } sign_ = dot(q, A) < 0 ? -1 : 1; }
+                ring = normalize(float2(dot(q, e), dot(q, k)));
+                if (pass == 0) angle += (0.026 + 0.034 * a.shape.y) * noise(noiseMap, float3(ring * 1.7, sheet * 2.3 + a.shape.x + time * 0.016), pixel * 1.7).w + (sheet == 1 ? (0.006 + 0.020 * a.shape.y) * noise(noiseMap, float3((ring.x * cd + ring.y * sd) * 7, (ring.y * cd - ring.x * sd) * 7, sheet * 1.3 + time * 0.040), pixel * 7).w : 0.0);
             }
             if (!found || dot(q, A) * sign_ <= 0 || x <= -b || x > wall) continue;
-            float r = length(q), h = (r - 1) / H; if (h < 0 || h > 1) continue;
-            float3 out = q / r, flat_ = normalize(A * sign_ - dot(A * sign_, out) * out); float2 ring = float2(cos(az), sin(az));
-            float grain = saturate(0.50 + 0.9 * noise(noiseMap, float3(ring * 21, sheet * 3.7 + time * 0.03), pixel * 21).w + 0.5 * noise(noiseMap, float3(ring * 60, sheet * 5.1 - time * 0.05), pixel * 60).w), patch_ = saturate(0.45 + 1.4 * noise(noiseMap, float3(ring * 1.3, a.shape.x + sheet + time * 0.010), pixel * 1.3).w);
+            float r = length(q), h = (r - 1) / H; if (h < 0.10 || h > 1) continue;
+            float3 out = q / r, flat_ = normalize(A * sign_ - dot(A * sign_, out) * out);
+            float grain = saturate(0.50 + 0.9 * noise(noiseMap, float3(ring * 21, sheet * 3.7 + time * 0.07), pixel * 21).w + (sheet == 1 ? 0.5 * noise(noiseMap, float3(ring * 60, sheet * 5.1 - time * 0.12), pixel * 60).w : 0.0)), patch_ = saturate(0.45 + 1.4 * noise(noiseMap, float3(ring * 1.3, a.shape.x + sheet + time * 0.018), pixel * 1.3).w);
+            // In a gust a bright fold runs along the curtain, away from midnight.
+            float run = a.shape.z + time * 0.05, fold = ring.x * cos(run) + ring.y * sin(run), surge = a.shape.y * pow(max(fold, 0.0), 14.0); patch_ = saturate(patch_ + surge * 0.8) * (1 + surge * 0.9);
             float rise = smoothstep(0.10, 0.20, h) * exp(-(h - 0.18) * mix(9.0, 3.2, grain)), slant = min(1 / max(abs(dot(d, flat_)), 0.10), 5.0), night = mix(1.0, 0.16, smoothstep(-0.12, 0.35, dot(out, a.sun.xyz)));
             color += mix(a.low.rgb, a.high.rgb, smoothstep(0.16, 0.62, h)) * rise * grain * patch_ * slant * night * (sheet == 1 ? 1.0 : 0.55);
         }
     }
     // A soft glow fills the oval between the curtains.
     float shell = 1 + H * 0.2; if (m2 < shell * shell) {
-        float x = -sqrt(shell * shell - m2); if (x > -b) { float3 out = (d * x - p) / shell; float from = acos(clamp(abs(dot(out, A)), 0.0, 1.0)), w = (from - a.axis.w) / 0.060; color += a.low.rgb * exp(-w * w) * 0.12 * mix(1.0, 0.10, smoothstep(-0.12, 0.30, dot(out, a.sun.xyz))); }
+        float x = -sqrt(shell * shell - m2); if (x > -b) { float3 out = (d * x - p) / shell; float from = acos(clamp(abs(dot(out, A)), 0.0, 1.0)), w = (from - a.axis.w) / 0.060; color += a.low.rgb * exp(-w * w) * 0.085 * mix(1.0, 0.10, smoothstep(-0.12, 0.30, dot(out, a.sun.xyz))); }
     }
     float at = wall < 1e8 ? (b + wall) * 0.999 : max(b, 1e-3);
     SurfaceOut out; out.color = float4(color * a.low.w, 0); out.depth = saturate(frame.forward.w / max(at * a.center.w * dot(d, frame.forward.xyz), frame.forward.w)); return out;

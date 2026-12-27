@@ -20,7 +20,7 @@ enum PostEffects {
     static func uniforms(for scene: RenderScene, aspect: Float) -> PostUniforms {
         let f = scene.frame
         var p = PostUniforms()
-        p.info = SIMD4(aspect, f.sun.w.truncatingRemainder(dividingBy: 512), 0, 0)
+        p.info = SIMD4(aspect, f.sun.w.truncatingRemainder(dividingBy: 512), scene.canopyFX.x, scene.canopyFX.y)
         /// Share of the picture from the top left, and the distance along the view. Nil behind the camera.
         func place(_ v: SIMD3<Float>) -> (SIMD2<Float>, Float)? {
             let c = f.viewProjection * SIMD4(v, 1)

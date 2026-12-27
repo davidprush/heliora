@@ -1,17 +1,7 @@
 import HelioraCore
 import SwiftUI
 
-/// Cards over the 3D view that follow the light or dark setting.
-struct SceneCardStyle: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
-    var padding: CGFloat
-    func body(content: Content) -> some View {
-        content.padding(padding)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? Color(red: 0.012, green: 0.025, blue: 0.055).opacity(0.93) : Color(red: 0.965, green: 0.975, blue: 0.99).opacity(0.95)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(scheme == .dark ? Color(red: 0.45, green: 0.66, blue: 0.95).opacity(0.30) : .white.opacity(0.8), lineWidth: 1))
-    }
-}
-extension View { func sceneCard(padding: CGFloat = 11) -> some View { modifier(SceneCardStyle(padding: padding)).coversLabels() } }
+extension View { func sceneCard(padding: CGFloat = 11) -> some View { hudCard(padding: padding) } }
 
 /// Switches for the science overlays, each with its card below.
 struct SciencePanel: View {

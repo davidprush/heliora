@@ -24,13 +24,20 @@ struct PlannerView: View {
             ZStack(alignment: .topLeading) { SceneView(model: model, kind: .planner); PlanSummary(model: model).padding(12) }.labelSpace()
         case .burn:
             ZStack(alignment: .bottom) { SceneView(model: model, kind: .map); StepBar(model: model).padding(12) }
-                .overlay(alignment: .topTrailing) { SceneChip("Face the burn", icon: "scope") { model.faceBurn() }.coversLabels().environment(\.colorScheme, .dark).padding(12) }.labelSpace()
+                .overlay(alignment: .topTrailing) { SceneChip("Face the burn", icon: "scope") { model.faceBurn() }.glass(8).coversLabels().padding(12) }.labelSpace()
         case .porkchop:
             GeometryReader { g in VStack(spacing: 0) { PorkchopView(model: model).padding(.leading, 12).padding(.bottom, 12).frame(height: g.size.height * 0.60); SceneView(model: model, kind: .planner) } }
         case .sweep:
             GeometryReader { g in VStack(spacing: 0) { SweepPage(model: model, desk: model.sweep).padding(.leading, 12).padding(.bottom, 12).frame(height: g.size.height * 0.60); SweepOrrery(model: model, desk: model.sweep).overlay(alignment: .topTrailing) { if model.showsMachine { MachinePanel(store: model.machine) { model.toggleMachine() }.frame(width: 238).hudCard().padding(12) } }.labelSpace() } }
         case .assist:
             ZStack(alignment: .topLeading) { SceneView(model: model, kind: .planner); if let t = model.tour { TourLine(plan: t.plan).padding(12) } }.labelSpace()
+        case .multiHop:
+            ZStack(alignment: .topLeading) { SceneView(model: model, kind: .planner) }.labelSpace()
+        case .aerobrake:
+            GeometryReader { g in VStack(spacing: 0) {
+                ZStack(alignment: .topLeading) { AerobrakeWorld(model: model, desk: model.aero); AerobrakeSeats(model: model, desk: model.aero).padding(12) }.labelSpace()
+                HStack(spacing: 12) { AerobrakeMap(model: model, desk: model.aero); AerobrakeAlong(desk: model.aero).frame(width: 232) }.padding(.leading, 12).padding(.vertical, 12).frame(height: g.size.height * 0.46)
+            } }
         case .compare:
             VStack(spacing: 0) { SceneView(model: model, kind: .planner); if let c = model.desk.comparison { CompareTable(c: c).padding(.leading, 12).padding(.vertical, 12) } }
         case .orbit:
@@ -45,6 +52,8 @@ struct PlannerView: View {
         case .porkchop: PorkchopCard(model: model)
         case .sweep: SweepPageCard(model: model, desk: model.sweep)
         case .assist: AssistCard(model: model)
+        case .multiHop: MultiHopPlannerCard(model: model)
+        case .aerobrake: AerobrakeCard(model: model, desk: model.aero)
         case .compare: CompareCard(model: model)
         case .orbit: ElementsCard(model: model, store: model.telemetry)
         }
@@ -56,6 +65,12 @@ private struct SweepOrrery: View {
     @ObservedObject var model: AppModel
     @ObservedObject var desk: SweepDesk
     var body: some View { SceneView(model: model, kind: .planner) }
+}
+
+/// The profile follows the desk.
+private struct AerobrakeAlong: View {
+    @ObservedObject var desk: AeroDesk
+    var body: some View { if let p = desk.pass { AerobrakeProfile(pass: p) } }
 }
 
 private struct PlanSummary: View {

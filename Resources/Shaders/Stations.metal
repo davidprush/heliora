@@ -45,29 +45,32 @@ fragment float4 structureFragment(StructureOut in [[stage_in]], constant Frame &
         // Solar cells: a dark blue grid with fine silver lines.
         float2 g = fract(uv / 1.6), h = fract(uv / 0.4); float edge = min(min(g.x, 1 - g.x), min(g.y, 1 - g.y)) * 1.6, thin = min(min(h.x, 1 - h.x), min(h.y, 1 - h.y)) * 0.4;
         float wide = 1 - smoothstep(0.03, 0.05 + aa, edge) , small = (1 - smoothstep(0.004, 0.010 + aa, thin)) * saturate(1 - aa * 8);
-        albedo = mix(float3(0.012, 0.022, 0.075) * (0.8 + 0.5 * hash12(floor(uv / 1.6))), float3(0.42, 0.44, 0.48), saturate(wide * saturate(1.2 - aa * 2.0) * 0.8 + small * 0.25)); rough = 0.16; f0 = 0.09;
+        albedo = mix(float3(0.032, 0.068, 0.195) * (0.85 + 0.45 * hash12(floor(uv / 1.6))), float3(0.58, 0.62, 0.68), saturate(wide * saturate(1.2 - aa * 2.0) * 0.85 + small * 0.30)); rough = 0.14; f0 = 0.14;
     } else if (material == 4) { float crease = noise(noiseMap, p * 0.7).w + 0.6 * noise(noiseMap, p * 2.3).w; n = normalize(n + 0.18 * (noise(noiseMap, p * 1.1).xyz)); albedo = float3(0.62, 0.40, 0.12) * (0.75 + 0.5 * crease); rough = 0.36; f0 = 0.55;
     } else if (material == 5) {
         // Lamps keep their colour in the occlusion value: red, green, amber or white.
         float k = in.occlusion; float3 c = k < 0.3 ? float3(1.0, 0.07, 0.04) : k < 0.5 ? float3(0.06, 1.0, 0.22) : k < 0.7 ? float3(1.0, 0.52, 0.10) : float3(0.95, 0.97, 1.0);
         float beat = k < 0.7 ? 0.35 + 0.65 * smoothstep(0.55, 0.95, 0.5 + 0.5 * sin(s.info.y * 2.6 + p.x * 0.4 + p.z * 0.1)) : 1.0;
-        albedo = 0.2; glow = c * 3.4 * beat * s.info.w;
+        albedo = 0.25; glow = c * 4.5 * beat * s.info.w;
     } else {
         // Walls with rows of windows.
         float along = al.x > 0.8 ? reach : p.x, turn = al.x > 0.8 ? around * reach : (reach > 0.5 ? around * reach : p.z); float2 w = float2(along / 1.9, turn / 2.4), wi = floor(w), wf = fract(w); float pick = hash12(wi + 7.7), wa = max(length(fwidth(w)), 1e-4);
-        float pane = smoothstep(0.0, 0.08 + wa, min(wf.x - 0.26, 0.74 - wf.x)) * smoothstep(0.0, 0.08 + wa, min(wf.y - 0.30, 0.70 - wf.y)); float lit = step(0.34, pick), near = saturate(1.3 - wa * 1.2);
-        albedo = mix(float3(0.74, 0.76, 0.79) * (0.92 + 0.16 * grime), float3(0.02), pane * near); rough = mix(0.45, 0.12, pane * near);
-        glow = mix(float3(1.0, 0.74, 0.42), float3(0.70, 0.86, 1.0), step(0.82, pick)) * (mix(0.10 * 0.66, pane * lit, near)) * 1.35 * s.info.w;
+        float pane = smoothstep(0.0, 0.08 + wa, min(wf.x - 0.24, 0.76 - wf.x)) * smoothstep(0.0, 0.08 + wa, min(wf.y - 0.28, 0.72 - wf.y)); float lit = step(0.24, pick), near = saturate(1.35 - wa * 1.15);
+        albedo = mix(float3(0.78, 0.80, 0.83) * (0.92 + 0.16 * grime), float3(0.03), pane * near); rough = mix(0.42, 0.12, pane * near);
+        glow = mix(float3(1.0, 0.78, 0.44), float3(0.72, 0.90, 1.0), step(0.78, pick)) * (mix(0.18 * 0.76, pane * lit, near)) * 2.45 * s.info.w;
     }
     float ao = material == 5 ? 1.0 : in.occlusion, shade = 1; float3 sun = s.sun.xyz; float ndl = saturate(dot(n, sun));
     if (s.info.z > 0.5 && ndl > 0) {
         float sum = 0; for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) sum += shadowMap.sample_compare(shadowSampler, in.shadow.xy + float2(i, j) * 1.1 / 2048, in.shadow.z - 0.0012);
         shade = all(in.shadow.xy > 0) && all(in.shadow.xy < 1) ? sum / 9 : 1;
     }
-    float3 diffuse = albedo * (1 - f0), color = (diffuse * ndl + ggx(n, v, sun, rough, f0) * 3.0) * float3(1, 0.965, 0.91) * 1.18 * shade * s.sun.w;
-    float below = saturate(dot(n, s.planetLight.xyz) * 0.6 + 0.4); color += diffuse * s.planetColor.rgb * s.planetLight.w * below * 0.7 * ao;
-    // A weak light from the viewer keeps the night side readable.
-    float3 fill = normalize(v + frame.up.xyz * 0.9 - frame.right.xyz * 0.5); color += (diffuse * (saturate(dot(n, fill)) * 0.7 + 0.3) * 0.055 + ggx(n, v, fill, rough, f0) * 0.05) * ao;
+    float3 diffuse = albedo * (1 - f0), color = (diffuse * ndl + ggx(n, v, sun, rough, f0) * 3.4) * float3(1, 0.97, 0.92) * 1.38 * shade * s.sun.w;
+    float below = saturate(dot(n, s.planetLight.xyz) * 0.6 + 0.4); color += diffuse * s.planetColor.rgb * s.planetLight.w * below * 0.95 * ao;
+    // Docking floodlight fill and crisp Fresnel rim-light so rotating habitat rings and solar arrays pop against deep space.
+    float3 fill = normalize(v + frame.up.xyz * 0.75 - frame.right.xyz * 0.45);
+    color += (diffuse * (saturate(dot(n, fill)) * 0.72 + 0.28) * 0.16 + ggx(n, v, fill, rough, f0) * 0.14) * ao;
+    float rim = pow(1.0 - saturate(dot(n, v)), 2.8);
+    color += mix(float3(0.76, 0.88, 1.0), albedo, 0.42) * rim * 0.34 * ao;
     return float4(color + glow, 1);
 }
 

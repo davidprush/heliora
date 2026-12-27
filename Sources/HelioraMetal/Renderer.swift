@@ -295,7 +295,7 @@ public final class Renderer {
     private func mesh(_ m: StructureDraw.Mesh) throws -> (MTLBuffer, Int) {
         if let b = meshes[m] { return b }
         let b: (MTLBuffer, Int)
-        switch m { case .station(let id): b = try buffer(StationMesh.build(id)); case .probe: b = try buffer(StationMesh.probe()) }
+        switch m { case .station(let id): b = try buffer(StationMesh.build(id)); case .probe: b = try buffer(StationMesh.probe()); case .rover: b = try buffer(StationMesh.rover()); case .beacon: b = try buffer(StationMesh.beacon()); case .freighter: b = try buffer(StationMesh.freighter()) }
         meshes[m] = b
         return b
     }

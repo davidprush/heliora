@@ -124,7 +124,7 @@ extension SceneBuilder {
             let isNear = p.length < 90
             if isNear {
                 let light = Eclipse.sunlight(at: at, in: eph)
-                scene.structures.append(SceneBuilder.structure(.station(st.id), at: p, attitude: st.attitude(at: sim.time), sun: (-at).normalizedOrZero, share: light.view.share, planet: -local.position, radius: Catalog.body(st.body).radius, tint: BodyAppearance.of(st.body).tint, turn: clock * 0.29, clock: clock, shadow: p.length < 4))
+                scene.structures.append(SceneBuilder.structure(.station(st.id), at: p, attitude: st.attitude(at: sim.time), sun: (-at).normalizedOrZero, share: light.view.share, planet: -local.position, radius: Catalog.body(st.body).radius, tint: BodyAppearance.of(st.body).tint, turn: clock * st.spinRate, clock: clock, shadow: p.length < 4))
             }
             guard chosen || home == st.body else { continue }
             if isMap || (chosen && home == st.body && !sim.isDocked && range > 40) {
@@ -172,6 +172,14 @@ extension SceneBuilder {
         }
     }
 
+    /// Trips that cost nearly as little as the best one, as a faint corridor around it.
+    func addNearby(_ plans: [VoyagePlan], camera: Vec3, scale: Float, to scene: inout RenderScene) {
+        for p in plans { for i in 0..<(p.bodies.count - 1) {
+            guard let l = p.leg(i) else { continue }
+            polyline(l.path(72).map { SceneBuilder.orreryPoint($0) - camera }, alpha: { _ in 0.17 }, color: i % 2 == 0 ? SceneBuilder.voyageColor : [1.15, 0.80, 0.30], width: 1.2, scale: scale, to: &scene)
+        } }
+    }
+
     /// The arcs of a trip in the orrery, with the date at each body on the way.
     func addVoyagePlan(_ plan: VoyagePlan, flown leg: Int?, eph: EphemerisSnapshot, camera: Vec3, aspect: Double, scale: Float, to scene: inout RenderScene) {
         guard plan.kind != .rendezvous else { return }
@@ -194,3 +202,93 @@ extension SceneBuilder {
 struct KeptTrack { var body: BodyID; var turns: Double; var time: SimulationTime; var shape: SIMD4<Double>; var points: [GroundTrack.Point] }
 /// A forecast with what it was made from. The state is the plain two-body one at the node, which is quick to compare.
 struct KeptForecast { var node: ManeuverNode; var state: StateVector; var after: OrbitReport; var propellant: Double; var perturbations: Perturbations; var forecast: NodeForecast }
+
+extension SceneBuilder {
+    // MARK: Civilian Traffic, Surface Rover & Science Beacons (1.10.0)
+
+    func addCivilianTraffic(_ sim: Simulation, camera: Vec3, aspect: Double, isMap: Bool, scale: Float, clock: Double, to scene: inout RenderScene) {
+        let eph = sim.ephemeris
+        for c in Traffic.civilian {
+            let state = c.state(at: sim.time)
+            let at = state.position, p = at - camera
+            let range = (at - sim.shipState.position).length
+            guard c.reference == sim.ship.reference || isMap || range < 350_000 else { continue }
+            if p.length < 28, !isMap {
+                let fwd = state.velocity.normalizedOrZero
+                let up = (at - eph[c.reference].position).normalizedOrZero
+                let q = simd_quatd.looking(along: fwd, up: up)
+                let light = Eclipse.sunlight(at: at, in: eph)
+                scene.structures.append(SceneBuilder.structure(.freighter, at: p, attitude: q, sun: (-at).normalizedOrZero, share: light.view.share, planet: eph[c.reference].position - at, radius: Catalog.body(c.reference).radius, tint: BodyAppearance.of(c.reference).tint, turn: 0, clock: clock, shadow: false))
+                let tail = p - fwd * 0.036
+                scene.sprites.append(SpriteInstance(position: SIMD4(tail.float, 14 * scale), color: SIMD4(0.32, 0.85, 1.85, 1.0)))
+            } else if p.length < 900_000 {
+                scene.sprites.append(SpriteInstance(position: SIMD4(p.float, (isMap ? 7 : 6) * scale), color: SIMD4(0.36, 0.82, 1.35, 1)))
+            }
+            if scene.options.showTrafficTransponders, scene.options.showMarkers, !isCovered(p, eph, camera: camera, except: nil), (isMap || range < 65_000), let s = scene.pose.project(p, aspect: aspect) {
+                scene.labels.append(SceneLabel(id: "civ-\(c.id.uuidString)", text: isMap ? c.name : "\(c.name) · \(Readout.distance(range))", point: s, offset: 0.014, style: .probe, body: nil))
+            }
+        }
+    }
+
+    func addSurfaceRoverAndBeacons(_ sim: Simulation, camera: Vec3, aspect: Double, scale: Float, clock: Double, to scene: inout RenderScene) {
+        guard sim.surface.isLanded else { return }
+        let id = sim.ship.reference, body = Catalog.body(id), eph = sim.ephemeris
+        let bodyPos = eph[id].position
+        if let rp = sim.roverPlacement() {
+            let worldPos = bodyPos + rp.bodyRelativeKm
+            let p = worldPos - camera
+            let sun = (-worldPos).normalizedOrZero
+            let light = Eclipse.sunlight(at: worldPos, in: eph)
+            scene.structures.append(SceneBuilder.structure(.rover, at: p, attitude: rp.attitude, sun: sun, share: light.view.share, planet: -rp.bodyRelativeKm, radius: body.radius, tint: BodyAppearance.of(id).tint, turn: 0, clock: clock, shadow: false))
+            if sim.rover.headlightsOn {
+                let fwd = rp.attitude.act([1, 0, 0]), right = rp.attitude.act([0, -1, 0]), up = rp.attitude.act([0, 0, 1])
+                for s: Double in [-0.85, 0.85] {
+                    let lamp = p + fwd * 0.0024 + right * (s * 0.001) + up * 0.0014
+                    scene.sprites.append(SpriteInstance(position: SIMD4(lamp.float, 11 * scale), color: SIMD4(1.9, 1.8, 1.45, 0.95)))
+                    let beam = p + fwd * 0.0075 + right * (s * 0.0018) + up * 0.0008
+                    scene.sprites.append(SpriteInstance(position: SIMD4(beam.float, 24 * scale), color: SIMD4(1.15, 1.08, 0.85, 0.35)))
+                }
+            }
+            let dust = max(sim.rover.dustIntensity, abs(sim.rover.speed) > 0.2 ? 0.35 : 0.0)
+            if dust > 0.05 {
+                let fwd = rp.attitude.act([1, 0, 0]), right = rp.attitude.act([0, -1, 0]), up = rp.attitude.act([0, 0, 1])
+                let tint = BodyAppearance.of(id).tint
+                for k in 0..<6 {
+                    let phase = (clock * 3.2 + Double(k) * 0.37).truncatingRemainder(dividingBy: 1)
+                    let side: Double = k % 2 == 0 ? 1.55 : -1.55
+                    let puff = p - fwd * (0.0022 + phase * 0.0055) + right * (side * 0.001) + up * (0.0005 + phase * 0.0018)
+                    let fade = Float((1 - phase) * dust)
+                    scene.sprites.append(SpriteInstance(position: SIMD4(puff.float, Float(14 + phase * 18) * scale), color: SIMD4(tint.x * 1.1, tint.y * 0.95, tint.z * 0.85, fade * 0.45)))
+                }
+            }
+            if scene.options.showMarkers, sim.rover.cameraMode == .thirdPersonChase, let s = scene.pose.project(p + rp.attitude.act([0, 0, 0.0042]), aspect: aspect) {
+                scene.labels.append(SceneLabel(id: "surface-rover", text: String(format: "Surface Rover · %.1f m/s", abs(sim.rover.speed)), point: s, offset: -0.018, style: .probe, body: nil))
+            }
+        }
+        guard let rest = sim.surface.rest else { return }
+        let d0 = rest.normalizedOrZero
+        let north0 = (Vec3(0, 0, 1) - d0 * d0.z).normalizedOrZero
+        let east0 = north0.cross(d0).normalizedOrZero
+        let ground = GroundModel.of(id)
+        let qBody = body.orientation(at: sim.time)
+        for beacon in sim.beacons where beacon.body == id {
+            let d = (d0 + (east0 * (beacon.eastMeters / 1000) + north0 * (beacon.northMeters / 1000)) / max(body.radius, 1)).normalizedOrZero
+            let h = ground?.height(d) ?? 0
+            let localPos = d * (body.radius + h)
+            let worldPos = bodyPos + qBody.act(localPos)
+            let worldUp = qBody.act(d).normalizedOrZero
+            let worldFwd = qBody.act(north0).normalizedOrZero
+            let qBeacon = simd_quatd.looking(along: (worldFwd - worldUp * worldFwd.dot(worldUp)).normalizedOrZero, up: worldUp)
+            let p = worldPos - camera
+            let sun = (-worldPos).normalizedOrZero
+            let light = Eclipse.sunlight(at: worldPos, in: eph)
+            scene.structures.append(SceneBuilder.structure(.beacon, at: p, attitude: qBeacon, sun: sun, share: light.view.share, planet: -qBody.act(localPos), radius: body.radius, tint: BodyAppearance.of(id).tint, turn: 0, clock: clock, shadow: false))
+            let pulse = Float(0.55 + 0.45 * sin(clock * 4.5))
+            let top = p + worldUp * 0.0039
+            scene.sprites.append(SpriteInstance(position: SIMD4(top.float, 10 * scale), color: SIMD4(0.28, 1.55, 1.25, pulse)))
+            if scene.options.showMarkers, let s = scene.pose.project(top, aspect: aspect) {
+                scene.labels.append(SceneLabel(id: "beacon-\(beacon.id.uuidString)", text: beacon.label, point: s, offset: -0.016, style: .landmark, body: nil))
+            }
+        }
+    }
+}

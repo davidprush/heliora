@@ -12,7 +12,7 @@ struct GrainScene { var frame: ParticleFrame; var data: GrainData }
 struct GrainMemory {
     var number: UInt32 = 0
     var ice: (radius: Double, angle: Double, height: Double, time: Double, clock: Double)?
-    var sparks: Double?, dust: (id: BodyID, clock: Double)?, belt: Double?
+    var sparks: Double?, dust: (id: BodyID, clock: Double)?, belt: Double?, fountain: (id: BodyID, clock: Double)?, kick: (id: BodyID, place: Vec3, clock: Double, last: Double)?
 }
 
 /// Shapes of ring lumps in three grades of detail, with flat facets.
@@ -159,6 +159,60 @@ extension SceneBuilder {
         let q = sim.ship.attitude, tone = SceneBuilder.entryColor(sim.ship.reference).hot
         scene.grains.append(GrainScene(frame: f, data: GrainData(axisX: SIMD4(q.act([1, 0, 0]).float, 0.001), axisY: SIMD4(q.act([0, 1, 0]).float, 0), axisZ: SIMD4(q.act([0, 0, 1]).float, 0), origin: SIMD4(origin.float, 0),
                                                                 tone: SIMD4(tone, Float(0.5 + 1.1 * level)), shape: SIMD4(1.15 * max(1, scene.pixelHeight / 900), 0, 0, 1))))
+    }
+
+    /// Ash and ice over the vents of a moon, on free paths under its pull. The body axes turn with the moon and so do the vents.
+    func addFountain(_ body: Body, center: Vec3, radius: Double, orientation q: simd_quatd, sun: Vec3, clock: Double, to scene: inout RenderScene) {
+        let vents = Vent.of(body.id)
+        guard scene.options.showParticles, !vents.isEmpty else { return }
+        let isNew = grains.fountain?.id != body.id || clock < grains.fountain!.clock || particles.frame(.fountain) == nil, dt = lapse(grains.fountain?.clock, clock) * Vent.lapse, isIce = body.id == .enceladus, life = isIce ? 2600.0 : 1900.0
+        grains.fountain = (body.id, clock)
+        if isNew { particles.clear(.fountain) }
+        let laws = (0..<(isNew ? 240 : 1)).map { _ -> ParticleLaw in
+            grains.number &+= 1
+            var l = ParticleLaw(dt: Float(isNew ? life / 200 : dt), step: grains.number)
+            l.rate = Float(body.mu); l.level = 1; l.stir = isIce ? 0.20 : 0.46; l.box = SIMD3(Float(body.radius), Float(life), isIce ? 0.45 : 0.30); return l
+        }
+        guard let f = particles.advance(.fountain, laws, start: { ParticleState.fountain(vents, radius: body.radius) }) else { return }
+        // Small grains send light on, so the plume is far brighter with the Sun behind it.
+        let k = radius / body.radius, forward = pow(max(0, center.normalizedOrZero.dot(sun.normalizedOrZero)), 3), pixels = radius / max(center.length, radius) / tan(scene.pose.fieldOfView.radians / 2) * Double(scene.pixelHeight) / 2
+        let strength = (isIce ? 0.42 : 0.46) * (0.55 + 1.2 * forward) * (260 / max(pixels, 60)).clamped(0.35, 1.6)
+        scene.grains.append(GrainScene(frame: f, data: GrainData(axisX: SIMD4(q.act([1, 0, 0]).float, Float(k)), axisY: SIMD4(q.act([0, 1, 0]).float, 0), axisZ: SIMD4(q.act([0, 0, 1]).float, 0), origin: SIMD4(center.float, 0),
+                                                                tone: isIce ? SIMD4(0.82, 0.93, 1.1, Float(strength)) : SIMD4(1.0, 0.92, 0.98, Float(strength)), shape: SIMD4(1.05 * max(1, scene.pixelHeight / 900), 2, Float(radius), 1))))
+    }
+
+    /// Colour of what lies loose on the ground.
+    static func looseGround(_ id: BodyID, isSea: Bool) -> SIMD3<Float> {
+        if isSea { return id == .titan ? [0.62, 0.50, 0.32] : [0.86, 0.93, 1.0] }
+        switch id { case .mars: return [0.86, 0.50, 0.29]; case .titan: return [0.78, 0.55, 0.28]; case .venus: return [0.86, 0.60, 0.30]; case .earth: return [0.74, 0.64, 0.48]; case .io: return [0.92, 0.84, 0.46]; case .europa, .enceladus, .ganymede, .triton, .pluto: return [0.88, 0.93, 1.0]; default: return [0.62, 0.59, 0.55] }
+    }
+    /// Share of loose ground that the lift engines stir up: most when the ship hovers just over it.
+    static func stirring(_ sim: Simulation) -> Double {
+        let r = sim.readings, g = Catalog.body(sim.ship.reference).surfaceGravity
+        guard r.clearance.isFinite, r.clearance < 0.07, g > 0 else { return 0 }
+        let near = Ease.cubic((0.07 - r.clearance) / 0.055), push = max(r.lift * 36, sim.ship.throttle > 0 ? g : 0) / max(g, 0.3)
+        return near * min(1, push)
+    }
+    /// Dust, sand or spray blown over the ground on landing and take-off. It hangs in air and flies in wide arcs without it.
+    func addKick(_ sim: Simulation, camera: Vec3, clock: Double, to scene: inout RenderScene) {
+        let id = sim.ship.reference, level = SceneBuilder.stirring(sim)
+        guard scene.options.showParticles, scene.showsShip, sim.readings.clearance.isFinite, sim.readings.clearance < 0.5, level > 0.02 || grains.kick.map({ $0.id == id && clock >= $0.clock && clock - $0.last < 9 }) == true, let ground = GroundModel.of(id), ground.field != nil else { grains.kick = nil; return }
+        let body = Catalog.body(id), turn = body.orientation(at: sim.time), d = turn.inverse.act(sim.ship.local.position).normalizedOrZero, normal = ground.normal(d, spacing: 14)
+        let east = (Vec3(0, 0, 1).cross(normal)).normalizedOrZero, x = east == .zero ? Vec3(1, 0, 0) : east, y = normal.cross(x), isNew = grains.kick?.id != id || clock < grains.kick!.clock || particles.frame(.kickup) == nil
+        let r = body.radius + ground.height(d), moved = isNew ? Vec3.zero : (d - grains.kick!.place) * r * 1000, dt = lapse(grains.kick?.clock, clock)
+        if isNew { particles.clear(.kickup) }
+        grains.kick = (id, d, clock, level > 0.02 ? clock : grains.kick?.last ?? clock)
+        let air = min(1, (AtmosphereProfile.of(id)?.density ?? 0) / 1.2), life = 4.5 + 3.5 * air, blast = 20 + 22 * air + 6 * level
+        let laws = (0..<(isNew ? 170 : 1)).map { i -> ParticleLaw in
+            grains.number &+= 1
+            var l = ParticleLaw(dt: Float(isNew ? life / 150 : dt), step: grains.number)
+            if !isNew { l.way = SIMD3(Float(moved.dot(x)), Float(moved.dot(y)), 0) }
+            l.rate = Float(body.surfaceGravity); l.level = Float(level); l.stir = Float(blast); l.box = SIMD3(Float(0.12 + 1.4 * air), 9, Float(life)); return l
+        }
+        guard let f = particles.advance(.kickup, laws, start: { ParticleState(.kickup) }) else { return }
+        let place = sim.ephemeris[id].position + turn.act(d) * r - camera, tone = SceneBuilder.looseGround(id, isSea: ground.field!.sample(d).isSea), sun = max(0, turn.act(normal).dot((-sim.ephemeris[id].position).normalizedOrZero)), light = scene.frame.shipSun, sky = scene.frame.shipSky
+        let shine = tone * (SIMD3(light.x, light.y, light.z) * Float(0.25 + 0.75 * sun) * scene.frame.panelsStarboard.w + SIMD3(sky.x, sky.y, sky.z) * 0.7)
+        scene.grains.append(GrainScene(frame: f, data: GrainData(axisX: SIMD4(turn.act(x).float, 0.001), axisY: SIMD4(turn.act(y).float, 0), axisZ: SIMD4(turn.act(normal).float, 0), origin: SIMD4(place.float, 0), tone: SIMD4(shine, Float(2.1 - 1.2 * air)), shape: SIMD4(max(1, scene.pixelHeight / 900), 3, 0.0024, Float(0.6 + 0.4 * air)))))
     }
 
     /// Dust around the core of a comet and at the start of its tail.

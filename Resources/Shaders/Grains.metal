@@ -4,7 +4,7 @@ struct Grains {
     float4 axisX, axisY, axisZ;     // directions of the particles' own axes in the world; w of the first: km (or scene units) for each unit of place
     float4 origin;                  // where the particles' origin is, relative to the camera; w: how many there are
     float4 tone;                    // colour; w: strength
-    float4 shape;                   // least size in pixels, 1 for places on the orrery's scale, half width of the box, share of lumps that exist
+    float4 shape;                   // least size in pixels, 1 for places on the orrery's scale, 2 for plumes of a moon and 3 for dust over ground, half width of the box (plumes: radius of the moon, dust: size of a puff in km), share of lumps that exist
 };
 struct Shard { packed_float3 position, normal; };
 
@@ -57,9 +57,16 @@ fragment float4 sparkFragment(SparkOut in [[stage_in]]) { float side = 1 - in.uv
 
 /// Dust of a comet, and rocks of the belt, are points no smaller than a pixel. Their light stays the same however small they get.
 vertex SparkOut dustGrainVertex(uint id [[vertex_id]], uint instance [[instance_id]], constant Frame &frame [[buffer(0)]], constant Grains &g [[buffer(1)]], constant float4 *places [[buffer(2)]], constant float4 *seeds [[buffer(4)]]) {
-    float4 p = places[instance], h = seeds[instance]; SparkOut o; o.position = float4(2, 2, 2, 1); o.uv = 0; o.color = 0; bool belt = g.shape.y > 0.5; if (!belt && (p.w >= 1 || p.w <= 0)) return o; float2 c = float2(id & 1, id >> 1) * 2 - 1;
+    float4 p = places[instance], h = seeds[instance]; SparkOut o; o.position = float4(2, 2, 2, 1); o.uv = 0; o.color = 0; bool belt = g.shape.y == 1, vent = g.shape.y == 2, puff = g.shape.y == 3; if (!belt && (p.w >= 1 || p.w <= 0)) return o; float2 c = float2(id & 1, id >> 1) * 2 - 1;
     float3 q = p.xyz * g.axisX.w; float light = 1; if (belt) { float r = length(p.xyz); q = p.xyz / r * 10 * pow(r, 0.40); light = 0.35 + 0.65 * h.y; } else light = (1 - p.w) * smoothstep(0.0, 0.04, p.w) * (0.35 + 0.65 * h.y);
-    float4 at = frame.viewProjection * float4(g.origin.xyz + g.axisX.xyz * q.x + g.axisY.xyz * q.y + g.axisZ.xyz * q.z, 1); if (at.w <= frame.forward.w) return o; float size = g.shape.x * (0.75 + 0.9 * h.y * h.y * h.y); at.xy += c * size * frame.viewport.zw * at.w; o.position = at; o.uv = c;
+    if (puff) light = smoothstep(0.0, 0.10, p.w) * pow(1 - p.w, 1.5);
+    if (vent) {     // Grains shine by sunlight, so the shadow of the moon dims them. Light from the planet still reaches them there.
+        float3 from = g.axisX.xyz * q.x + g.axisY.xyz * q.y + g.axisZ.xyz * q.z; float along = dot(from, frame.sun.xyz); light *= along > 0 ? 1.0 : 0.45 + 0.55 * smoothstep(g.shape.z * 0.88, g.shape.z * 1.16, length(from - along * frame.sun.xyz));
+    }
+    float4 at = frame.viewProjection * float4(g.origin.xyz + g.axisX.xyz * q.x + g.axisY.xyz * q.y + g.axisZ.xyz * q.z, 1); if (at.w <= frame.forward.w) return o; float size = g.shape.x * (0.75 + 0.9 * h.y * h.y * h.y); 
+    // A few of the grains stand for whole puffs of fine dust. They grow as they drift and thin out as they grow.
+    if (puff) { bool big = h.w < 0.09 * g.shape.w; float wide = g.shape.z * (big ? 0.5 + 3.2 * sqrt(p.w) : 0.045) / at.w / frame.up.w * frame.viewport.y; if (big) { size = min(max(wide, size), 260.0); light *= 0.055; } else { size = max(size * 0.8, min(wide, 7.0)); light *= 0.55; } }
+    at.xy += c * size * frame.viewport.zw * at.w; o.position = at; o.uv = c;
     o.color = g.tone.rgb * mix(float3(1.0, 0.86, 0.70), float3(0.80, 0.90, 1.0), h.x) * light * g.tone.w; return o;
 }
 fragment float4 dustGrainFragment(SparkOut in [[stage_in]]) { float r = dot(in.uv, in.uv); if (r > 1) discard_fragment(); return float4(in.color * (1 - r) * (1 - r), 0); }

@@ -11,25 +11,29 @@ public enum ParticleKind: String, CaseIterable, Sendable {
     case dust
     /// Rocks of the asteroid belt on their own orbits, in astronomical units.
     case belt
+    /// Ash and ice that vents throw up, in km from the core of the moon.
+    case fountain
+    /// Dust, sand or spray that the lift engines blow over the ground, in metres.
+    case kickup
 
     /// Whole memory pages for every array, so Metal can draw from the memory that MLX wrote.
-    public var count: Int { switch self { case .ice: 12_288; case .sparks: 10_240; case .dust: 16_384; case .belt: 12_288 } }
-    public var title: String { switch self { case .ice: "Ring ice"; case .sparks: "Entry sparks"; case .dust: "Comet dust"; case .belt: "Asteroid belt" } }
+    public var count: Int { switch self { case .ice: 12_288; case .sparks: 10_240; case .dust: 16_384; case .belt: 12_288; case .fountain: 24_576; case .kickup: 12_288 } }
+    public var title: String { switch self { case .ice: "Ring ice"; case .sparks: "Entry sparks"; case .dust: "Comet dust"; case .belt: "Asteroid belt"; case .fountain: "Vent plumes"; case .kickup: "Ground dust" } }
 }
 
 /// Everything about one step that is the same for all particles of a kind. Both solvers read it as sixteen numbers.
 public struct ParticleLaw: Hashable, Sendable {
     /// Seconds of particle time, and the number of the step, which seeds the chance in it.
     public var dt: Float, step: UInt32
-    /// Ice: how far the camera moved in the ring's axes, in metres. Sparks: direction of the air past the ship, in ship axes. Dust: direction away from the Sun.
+    /// Ice: how far the camera moved in the ring's axes, in metres. Sparks: direction of the air past the ship, in ship axes. Dust: direction away from the Sun. Kick-up: how far the ship moved over the ground.
     public var way = SIMD3<Float>.zero
-    /// Ice: orbital rate in turns of a radian a second. Sparks: speed that the air gives. Dust: push of sunlight.
+    /// Ice: orbital rate in turns of a radian a second. Sparks: speed that the air gives. Dust: push of sunlight. Fountains: pull of the moon in km³/s². Kick-up: gravity in m/s².
     public var rate: Float = 0
-    /// Ice: half sizes of the box around the camera. Dust: how the orbit bends the tail.
+    /// Ice: half sizes of the box around the camera. Dust: how the orbit bends the tail. Fountains: radius of the moon, longest life in seconds, spread of the speeds. Kick-up: drag of the air, radius of the blast, longest life.
     public var box = SIMD3<Float>(repeating: 1)
-    /// Ice: height of the camera over the ring plane. Sparks and dust: share of particles that are let go.
+    /// Ice: height of the camera over the ring plane. The others: share of particles that are let go.
     public var level: Float = 0
-    /// Ice: how fast lumps mill about, in m/s.
+    /// Ice: how fast lumps mill about, in m/s. Fountains: how wide they open. Kick-up: speed of the blast in m/s.
     public var stir: Float = 0
 
     public init(dt: Float, step: UInt32) { self.dt = dt; self.step = step }
@@ -50,7 +54,7 @@ public struct ParticleState: Sendable {
     /// w: age from 0 to 1. Particles of age 1 are waiting. Ice keeps its turn there, and rocks of the belt their mean anomaly.
     public var places: [SIMD4<Float>], speeds: [SIMD4<Float>]
     public let seeds: [SIMD4<Float>]
-    /// Where each spark leaves the hull, in ship metres.
+    /// Where each spark leaves the hull, in ship metres. Fountains: the vent in km and the speed at its mouth in km/s.
     public fileprivate(set) var origins: [SIMD4<Float>]
 
     public init(_ kind: ParticleKind, box: SIMD3<Float> = SIMD3(260, 260, 7), orbitalRate: Double = 0, origins hull: [SIMD3<Float>] = []) {
@@ -68,7 +72,7 @@ public struct ParticleState: Sendable {
         case .sparks:
             places = seeds.map { SIMD4(0, 0, 0, 1 + $0.x) }
             origins = seeds.indices.map { hull.isEmpty ? .zero : SIMD4(hull[Int(UInt64($0) &* 2_654_435_761 % UInt64(hull.count))], 0) }
-        case .dust, .belt:
+        case .dust, .belt, .fountain, .kickup:
             places = seeds.map { SIMD4(0, 0, 0, 1 + $0.x) }
             origins = [SIMD4<Float>](repeating: .zero, count: kind.count)
         }
@@ -76,6 +80,20 @@ public struct ParticleState: Sendable {
 }
 
 extension ParticleState {
+    /// Grains shared out over the vents of a moon by their strength.
+    public static func fountain(_ vents: [Vent], radius: Double) -> ParticleState {
+        var s = ParticleState(.fountain)
+        guard !vents.isEmpty else { return s }
+        let total = vents.reduce(0) { $0 + $1.share }
+        var sums: [Double] = [], sum = 0.0
+        for v in vents { sum += v.share / total; sums.append(sum) }
+        s.origins = s.seeds.indices.map { i in
+            // Whole-number shuffling keeps the choice apart from the four chance numbers.
+            let u = Double((UInt32(truncatingIfNeeded: i) &* 2_654_435_761) >> 8) / 16_777_216, v = vents[sums.firstIndex { u < $0 } ?? vents.count - 1]
+            return SIMD4((v.direction * radius).float, Float(v.speed))
+        }
+        return s
+    }
     /// The belt on a date. Speeds and origins hold the axes of each orbit; their last numbers are eccentricity and daily motion.
     public static func belt(at time: SimulationTime) -> ParticleState {
         var s = ParticleState(.belt)
@@ -147,6 +165,8 @@ public final class CPUParticleEngine: ParticleEngine, @unchecked Sendable {
                     case .sparks: ParticleRules.sparks(&p, &v, seeds[i], origins[i], UInt32(i), law)
                     case .dust: ParticleRules.dust(&p, &v, seeds[i], UInt32(i), law)
                     case .belt: ParticleRules.belt(&p, v, origins[i], law)
+                    case .fountain: ParticleRules.fountain(&p, &v, seeds[i], origins[i], UInt32(i), law)
+                    case .kickup: ParticleRules.kickup(&p, &v, seeds[i], UInt32(i), law)
                     }
                     (to.places + i).initialize(to: p); (to.speeds + i).initialize(to: v)
                 }
@@ -213,6 +233,41 @@ enum ParticleRules {
         let push = l.rate * (0.15 + 1.35 * seed.z * seed.z)
         v.x += (l.way.x * push + l.box.x * push * p.w) * dt; v.y += (l.way.y * push + l.box.y * push * p.w) * dt; v.z += (l.way.z * push + l.box.z * push * p.w) * dt
         p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt
+    }
+
+    /// Grains leave a vent and fly free under the pull of the moon until they fall back or are old.
+    static func fountain(_ p: inout SIMD4<Float>, _ v: inout SIMD4<Float>, _ seed: SIMD4<Float>, _ origin: SIMD4<Float>, _ i: UInt32, _ l: ParticleLaw) {
+        let dt = l.dt, life = l.box.y * (0.45 + 0.55 * seed.x)
+        var x = SIMD3(p.x, p.y, p.z), u = SIMD3(v.x, v.y, v.z), age = p.w + dt / life
+        if age < 1, simd_length_squared(x) < l.box.x * l.box.x { age = 1 }
+        if age >= 1 {
+            guard seed.w < l.level else { p.w = 1.5; return }
+            let late = (age - 1).truncatingRemainder(dividingBy: 1), base = SIMD3(origin.x, origin.y, origin.z), up = base / simd_length(base), g = chance(i, l.step), t = late * life
+            let speed = origin.w * (1 - l.box.z * seed.y)
+            u = up * speed + (g - up * simd_dot(g, up)) * (l.stir * speed)
+            let fall = l.rate / (l.box.x * l.box.x)
+            x = base + u * t - up * (0.5 * fall * t * t); u -= up * (fall * t); age = late
+            if simd_dot(x, up) < l.box.x { x = base; u += up * (fall * t); age = 0 }
+        }
+        let r2 = simd_length_squared(x), pull = l.rate / (r2 * r2.squareRoot())
+        u -= x * (pull * dt); x += u * dt
+        p = SIMD4(x, age); v = SIMD4(u, 0)
+    }
+
+    /// The jets of the lift engines spread out over the ground and take loose grains along, which slow down in the air, fall and bounce.
+    static func kickup(_ p: inout SIMD4<Float>, _ v: inout SIMD4<Float>, _ seed: SIMD4<Float>, _ i: UInt32, _ l: ParticleLaw) {
+        let dt = l.dt, life = l.box.z * (0.25 + 0.75 * seed.x)
+        p.x -= l.way.x; p.y -= l.way.y; p.w += dt / life
+        if p.w >= 1 {
+            guard seed.w < l.level else { p.w = 1.5; return }
+            let late = (p.w - 1).truncatingRemainder(dividingBy: 1), g = chance(i, l.step), a = (g.x + 1) * 3.141_592_7, r = l.box.y * (0.35 + 0.65 * abs(g.y)), speed = l.stir * (0.30 + 0.70 * seed.z)
+            let c = cos(a), s = sin(a)
+            v = SIMD4(c * speed, s * speed, speed * (0.05 + 0.30 * seed.y * seed.y), 0); p = SIMD4(c * r, s * r, 0.05, late)
+        }
+        let rub = max(1 - l.box.x * (0.4 + seed.y) * dt, 0)
+        v.x *= rub; v.y *= rub; v.z = v.z * rub - l.rate * dt
+        p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt
+        if p.z < 0 { p.z = 0; v.x *= 0.6; v.y *= 0.6; v.z *= -0.25 }
     }
 
     /// Kepler's equation by Newton's method, once for every rock and step.

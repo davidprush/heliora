@@ -52,10 +52,10 @@ enum Headless {
             let sim = SurfaceScenes.simulation(s)
             try save("surface-" + s.name, builder.flight(sim, rig: s.rig, size: size, options: options, clock: 40))
         }
-        for (name, sim, rig) in SurfaceScenes.flights + ShowcaseStages.cockpits where only == nil || name.contains(only!) { let s = sim(); try save(name, builder.flight(s, rig: rig, size: size, options: options, clock: 40)) }
+        for (name, sim, rig) in SurfaceScenes.flights + ShowcaseStages.cockpits + ImmersionStages.landings where only == nil || name.contains(only!) { let s = sim(); try save(name, builder.flight(s, rig: rig, size: size, options: options, clock: 40)) }
         for (name, scene) in skyScenes(builder, size: size, options: options) { try save(name, scene(0)) }
         for (name, model) in exploreScenes() where only == nil || name.contains(only!) { try save(name, model().deckScene(size)) }
-        for (name, model) in ShowcaseStages.pictures() where only == nil || name.contains(only!) { try save(name, model().deckScene(size)) }
+        for (name, model) in ShowcaseStages.pictures() + ImmersionStages.pictures() where only == nil || name.contains(only!) { try save(name, model().deckScene(size)) }
         for (name, make) in VoyageStages.scenes(builder, size: size, options: options, only: only) { let scene = make(); try save(name, scene(0)) }
         for (name, make) in CinemaStages.scenes(builder, size: size, options: options, only: only) { let scene = make(); try save("cinema-" + name, scene(0)) }
         for (name, make) in ObservatoryStages.scenes(builder, size: size, options: options) where only == nil || name.contains(only!) { let scene = make(); try save(name.replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: ",", with: ""), scene(0)) }
@@ -194,6 +194,7 @@ enum Headless {
         }
         if value(after: "--only") == nil { try run("Jupiter's rings, backlit") { i in builder.closeUp(.jupiter, at: SimulationTime.campaignStart, phase: 172, tilt: 3.2, fill: 0.62, size: size, options: options, clock: Double(i) / 60) } }
         // Sim Phase 3: the tour in real time at its heavier stops, the whole tour in fast motion, every preset, and all overlays at once.
+        var drive: AppModel?
         func deck(_ name: String, step: Double = 1 / 60, _ prepare: (AppModel) -> Void) throws {
             if let only = value(after: "--only"), !name.contains(only) { return }
             let m = AppModel(still: true)
@@ -201,7 +202,7 @@ enum Headless {
             // The app draws the plot beside the scene on another thread, so it is not part of a frame.
             m.sweep.drawsPlot = false; m.overlapCompute()
             prepare(m)
-            try run(name) { i in m.playDeck(step); return m.deckScene(size, clock: Double(i) / 60) }
+            try run(name) { i in if let d = drive { d.stepOutside(step, forward: 1, right: 0, turn: 0.2, fast: false) }; m.playDeck(step); return m.deckScene(size, clock: Double(i) / 60) }
             if let c = m.computeLine { print("  " + c) }
         }
         let tour = ShowcaseTour.standard
@@ -211,6 +212,15 @@ enum Headless {
         for p in ExplorationPreset.allCases { try deck("Preset, \(p.title)") { $0.explore(p) } }
         // The showpieces from their other seats, and the flight deck in every kind of place.
         for p in ExplorationPreset.showpieces { for seat in 1...2 { try deck("Preset, \(p.title), seat \(seat + 1)") { $0.explore(p); $0.chooseView(seat) } } }
+        for p in [ExplorationPreset.auroras, .volcanoes, .cometTails] { for seat in p.seats.indices.dropFirst() { try deck("Preset, \(p.title), seat \(seat + 1)") { $0.explore(p); $0.chooseView(seat) } } }
+        // Landings that blow the dust away while they are timed, a drive over the ground and the arrival through the air.
+        for (name, sim, rig) in ImmersionStages.landings { let s = sim(); try core(name.replacingOccurrences(of: "v190-", with: "")) { i in s.step(realSeconds: 1 / 60); return builder.flight(s, rig: rig, size: size, options: options, clock: Double(i) / 60) } }
+        for mode in Excursion.Mode.allCases { try deck("Outside, \(mode.title.lowercased())") { m in SurfaceScenes.stage(m.simulation, .init("", .mars, -14.57, 175.47, sun: 22, exact: true)); m.goOutside(mode); drive = m } }
+        drive = nil
+        for seat in AerobrakeView.Seat.allCases {
+            let load = Aerodynamics.loading(mass: 420_000, angle: 40), pass = AerobrakePass(.mars, height: 44, excess: 3, loading: load); var view = AerobrakeView(pass: pass, corridor: 40...48, goal: 450); view.seat = seat
+            try core("Aerobraking, \(seat.title.lowercased())") { i in view.yaw = Double(i) * 0.002; return builder.aerobrake(view, at: sim.time, size: size, options: options, clock: Double(i) / 60) }
+        }
         for (name, sim, rig) in ShowcaseStages.cockpits { let s = sim(); try core(name) { i in s.step(realSeconds: 1 / 60); return builder.flight(s, rig: rig, size: size, options: options, clock: Double(i) / 60) } }
         // The orbit presets on their other seats, with every overlay, and while a month runs past.
         for p in [ExplorationPreset.sunSynchronous, .molniya, .solarSail] {

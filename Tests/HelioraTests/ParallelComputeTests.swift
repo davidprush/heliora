@@ -11,7 +11,9 @@ final class ParallelComputeTests: XCTestCase {
     private func iceLaw(_ n: Int, moved: SIMD3<Float> = .zero) -> ParticleLaw { .ice(dt: 1.0 / 60, step: UInt32(n), orbitalRate: 1.6e-4, moved: moved, height: 1, box: box) }
     private func sparkLaw(_ n: Int, level: Float = 1) -> ParticleLaw { var l = ParticleLaw(dt: 1.0 / 60, step: UInt32(n)); l.way = SIMD3(-0.98, 0, 0.2); l.rate = 420; l.level = level; return l }
     private func dustLaw(_ n: Int) -> ParticleLaw { var l = ParticleLaw(dt: 0.05, step: UInt32(n)); l.way = SIMD3(1, 0, 0); l.rate = 1.4; l.box = SIMD3(0, -0.4, 0); l.level = 1; return l }
-    private func law(_ k: ParticleKind, _ n: Int) -> ParticleLaw { switch k { case .ice: iceLaw(n); case .sparks: sparkLaw(n); case .dust: dustLaw(n); case .belt: ParticleLaw(dt: 0.5, step: UInt32(n)) } }
+    private func law(_ k: ParticleKind, _ n: Int) -> ParticleLaw { switch k { case .ice: iceLaw(n); case .sparks: sparkLaw(n); case .dust: dustLaw(n); case .belt: ParticleLaw(dt: 0.5, step: UInt32(n)); case .fountain: fountainLaw(n); case .kickup: kickLaw(n) } }
+    private func fountainLaw(_ n: Int, level: Float = 1) -> ParticleLaw { let io = Catalog.body(.io); var l = ParticleLaw(dt: 2, step: UInt32(n)); l.rate = Float(io.mu); l.level = level; l.stir = 0.42; l.box = SIMD3(Float(io.radius), 1500, 0.35); return l }
+    private func kickLaw(_ n: Int, level: Float = 1, gravity: Float = 3.7) -> ParticleLaw { var l = ParticleLaw(dt: 1.0 / 60, step: UInt32(n)); l.rate = gravity; l.level = level; l.stir = 40; l.box = SIMD3(0.6, 9, 6); return l }
 
     func testEveryKindFillsWholeMemoryPages() { for k in ParticleKind.allCases { XCTAssertGreaterThanOrEqual(k.count, 10_000); XCTAssertEqual(k.count * 16 % 16_384, 0) } }
 
@@ -53,6 +55,34 @@ final class ParallelComputeTests: XCTestCase {
         let frame = try XCTUnwrap(f), xs = (0..<frame.count).map { frame.place($0) }.filter { $0.w < 1 }
         XCTAssertGreaterThan(xs.reduce(0) { $0 + $1.x } / Float(xs.count), 5); XCTAssertLessThan(xs.reduce(0) { $0 + $1.y } / Float(xs.count), 0)
     }
+    func testPlumesRiseAsHighAsTheirVentsThrow() throws {
+        let io = Catalog.body(.io), e = CPUParticleEngine(), vents = Vent.of(.io); e.reset(.fountain(vents, radius: io.radius))
+        var top = 0.0, live = 0, counts = [Int](repeating: 0, count: vents.count)
+        for n in 0..<900 {
+            let f = try e.step(.fountain, fountainLaw(n)); guard n >= 600, n % 60 == 0 else { continue }
+            live = 0; counts = counts.map { _ in 0 }
+            for i in 0..<f.count where f.place(i).w < 1 {
+                let p = f.place(i), x = Vec3(Double(p.x), Double(p.y), Double(p.z)); live += 1; top = max(top, x.length - io.radius); XCTAssertGreaterThan(x.length, io.radius - 5)
+                counts[vents.indices.max { vents[$0].direction.dot(x) < vents[$1].direction.dot(x) }!] += 1
+            }
+        }
+        let most = vents.compactMap { $0.reach(on: .io) }.max()!
+        XCTAssertGreaterThan(live, 8000); XCTAssertGreaterThan(top, most * 0.7); XCTAssertLessThan(top, most * 1.35, "Grains obey the pull of Io.")
+        XCTAssertFalse(counts.contains { $0 < live / 60 }, "Every vent throws grains: \(counts)")
+        var f = try e.step(.fountain, fountainLaw(900, level: 0)); for n in 901..<1800 { f = try e.step(.fountain, fountainLaw(n, level: 0)) }
+        XCTAssertFalse((0..<f.count).contains { f.place($0).w < 1 }, "A vent that closes leaves nothing in the sky.")
+    }
+    func testKickedUpDustSpreadsFallsAndStops() throws {
+        func run(_ gravity: Float) throws -> (high: Float, wide: Float) {
+            let e = CPUParticleEngine(); e.reset(ParticleState(.kickup)); var f: ParticleFrame?
+            for n in 0..<240 { f = try e.step(.kickup, kickLaw(n, gravity: gravity)) }
+            let p = (0..<f!.count).map { f!.place($0) }.filter { $0.w < 1 }
+            XCTAssertGreaterThan(p.count, 9000); XCTAssertFalse(p.contains { $0.z < 0 })
+            return (p.reduce(0) { $0 + $1.z } / Float(p.count), p.map { simd_length(SIMD2($0.x, $0.y)) }.reduce(0, +) / Float(p.count))
+        }
+        let moon = try run(1.62), earth = try run(9.81)
+        XCTAssertGreaterThan(moon.high, earth.high, "Dust hangs longer where the pull is weak."); XCTAssertGreaterThan(earth.wide, 9, "The jets blow it outwards.")
+    }
     func testBeltParticlesFollowTheirOrbits() throws {
         let e = CPUParticleEngine(); e.reset(.belt(at: start))
         for n in 0..<50 { _ = try e.step(.belt, law(.belt, n)) }
@@ -84,7 +114,7 @@ final class ParallelComputeTests: XCTestCase {
         try gpuAllowed()
         let gpu = MLXParticleEngine(), cpu = CPUParticleEngine()
         for k in ParticleKind.allCases {
-            let s = k == .belt ? ParticleState.belt(at: start) : ParticleState(k, box: box, origins: [SIMD3(10, 0, -1), SIMD3(-5, 3, -1)])
+            let s = k == .belt ? ParticleState.belt(at: start) : k == .fountain ? .fountain(Vent.of(.io), radius: Catalog.body(.io).radius) : ParticleState(k, box: box, origins: [SIMD3(10, 0, -1), SIMD3(-5, 3, -1)])
             try gpu.reset(s); cpu.reset(s)
             var a: ParticleFrame?, b: ParticleFrame?
             for n in 0..<30 { a = try gpu.step(k, law(k, n)); b = try cpu.step(k, law(k, n)) }
@@ -97,7 +127,7 @@ final class ParallelComputeTests: XCTestCase {
         try gpuAllowed()
         let gpu = MLXParticleEngine()
         for k in ParticleKind.allCases {
-            try gpu.reset(ParticleState(k, box: box, origins: [.zero])); for n in 0..<20 { _ = try gpu.step(k, law(k, n)) }
+            try gpu.reset(k == .fountain ? .fountain(Vent.of(.io), radius: Catalog.body(.io).radius) : ParticleState(k, box: box, origins: [.zero])); for n in 0..<20 { _ = try gpu.step(k, law(k, n)) }
             let t = DispatchTime.now().uptimeNanoseconds
             for n in 20..<220 { _ = try gpu.step(k, law(k, n)) }
             let ms = Double(DispatchTime.now().uptimeNanoseconds - t) / 2e8

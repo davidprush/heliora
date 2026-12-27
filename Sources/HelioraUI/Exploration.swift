@@ -65,6 +65,8 @@ struct StageState {
     /// The path of a skim and the seconds along it. The live sweep counts its seconds here too.
     var skim: SkimFlight?, skimTime = 0.0
     var hidesMachine = false
+    /// Pages of the flight deck in a preset.
+    var pages = CockpitPage.standard
 }
 
 extension AppModel {
@@ -152,6 +154,7 @@ extension AppModel {
                 run.orrery.distance = 66; run.orrery.pitch = 0.92; run.orrery.yaw = 0.6; run.skimTime = 0
                 sweep.route = SweepRoute.featured[0]; sweep.span = sweep.route.span; sweep.pick = nil; sweep.wait = 0; advanceSweep(0)
             }
+            run.pages = p.isEntry ? [.attitude, .thermal, .propulsion] : CockpitPage.standard; excursion = nil
             stage.issue(.warp(p.warp))
             _ = stage.drainEvents()
             placeStage(); keepAwake(); refresh()
@@ -161,7 +164,7 @@ extension AppModel {
     public func chooseView(_ i: Int) {
         guard let p = deck.preset, p.seats.indices.contains(i) else { return }
         if p == .transferSweep {
-            sound.play(.click); run.view = i; sweep.route = SweepRoute.featured[i]; sweep.span = sweep.route.span; sweep.pick = nil; run.orrery.distance = i == 2 ? 124 : 66
+            sound.play(.click); run.view = i; sweep.route = SweepRoute.featured[i]; sweep.span = sweep.route.span; sweep.pick = nil; run.orrery.distance = [66, 66, 124, 210][i]
             advanceSweep(0); refresh()
             return
         }
@@ -292,7 +295,7 @@ extension AppModel {
         switch deck {
         case .preset(let p) where p.stage == .orrery:
             o.showOrbits = true; o.showMarkers = true; o.showTrajectory = true; o.showNavigation = false
-            return scenes.orrery(stage, rig: run.orrery, focus: .sol, plan: p == .marsWindow ? ExplorationPreset.marsPlan : nil, voyage: p == .transferSweep ? sweep.plan : nil, size: size, options: o, clock: time)
+            return scenes.orrery(stage, rig: run.orrery, focus: .sol, plan: p == .marsWindow ? ExplorationPreset.marsPlan : nil, voyage: p == .transferSweep ? sweep.plan : nil, nearby: p == .transferSweep ? sweep.nearby : [], size: size, options: o, clock: time)
         case .preset(let p) where p.stage == .skim:
             o.showNavigation = false; o.showSwarm = false; o.showOrbits = false; o.showTrajectory = false; o.showMarkers = false; o.showStations = false; o.showFlightDeck = true; o.showParticles = true
             return scenes.flight(stage, rig: fitted(run.rig, points), pose: stillPose, size: size, options: o, clock: time)
@@ -313,6 +316,8 @@ extension AppModel {
             } else if deck.preset?.isObservatory == true {
                 // Only the sky, and the names of the worlds in it.
                 o.showOrbits = false; o.showStations = false; o.showBelt = false; o.showMarkers = deck.preset == .zodiac
+            } else if let p = deck.preset, [.auroras, .volcanoes, .cometTails].contains(p) {
+                o.showOrbits = false; o.showStations = false; o.showBelt = false; o.showParticles = true
             } else { o.showOrbits = true; o.orbitGlow = 0.8 }
             return scenes.flight(stage, rig: .flight(.chase), pose: stagePose, size: size, options: o, clock: time)
         }
@@ -321,13 +326,16 @@ extension AppModel {
     /// The Flight Deck's picture without the interface, for still pictures and measurements.
     public func deckScene(_ size: SIMD2<Float>, clock: Double = 40) -> RenderScene {
         stillClock = clock
-        return deck == .flight ? scenes.flight(simulation, rig: flightCamera, pose: stillPose, size: size, options: options, clock: clock) : stageScene(size)
+        updateCabin(0)
+        return deck == .flight ? scenes.flight(simulation, rig: flightCamera, pose: stillPose ?? outsidePose, size: size, options: outsideOptions, clock: clock) : stageScene(size)
     }
 
     /// Puts a moving scene at a moment, for still pictures.
     public func holdScene(at seconds: Double) { run.skimTime = seconds; advanceStage(0); refresh() }
     /// Plays the tour or the preset on by real seconds without a window.
     public func playDeck(_ seconds: Double) { advanceStage(seconds) }
+    /// Brings every number on the panels up to date, for still pictures.
+    public func refreshNow() { refresh() }
     /// Seconds into the tour, with the flights between the stops.
     public var tourElapsed: Double { run.director.elapsed }
     public var tourStop: Int { run.director.stop }
@@ -337,7 +345,7 @@ extension AppModel {
 
     func dragDeck(_ x: Double, _ y: Double) {
         switch deck {
-        case .flight: flightCamera.drag(x: x, y: y)
+        case .flight: if isOutside { excursion?.turn(-x * 0.0032, y * 0.0032) } else { flightCamera.drag(x: x, y: y) }
         case .showcase: break
         case .preset(let p):
             switch p.stage {
@@ -349,7 +357,7 @@ extension AppModel {
     }
     func zoomDeck(_ by: Double) {
         switch deck {
-        case .flight: flightCamera.zoom(by, in: 60...4000)
+        case .flight: if isOutside { outsideField = (outsideField * by).clamped(18, 80) } else { flightCamera.zoom(by, in: 60...4000) }
         case .showcase: break
         case .preset(let p):
             switch p.stage {
@@ -364,7 +372,7 @@ extension AppModel {
 
     /// The body whose numbers the science cards show.
     public var scienceSubject: BodyID {
-        switch deck { case .flight: simulation.target == .sol ? simulation.ship.reference : simulation.target; case .showcase: run.director.current.subject; case .preset(let p): p.subject }
+        switch deck { case .flight: simulation.target == .sol ? simulation.ship.reference : simulation.target; case .showcase: run.director.current.subject; case .preset(let p): p.stage == .observer && !p.isObservatory && [.auroras, .volcanoes].contains(p) ? run.shot?.anchor ?? p.subject : p.subject }
     }
     /// The body whose orbit is shown. The resonance is about Io's orbit, not Jupiter's.
     private var orbitSubject: BodyID { deck == .preset(.galilean) ? .io : scienceSubject }
@@ -460,6 +468,18 @@ extension AppModel {
         case .cloudDive, .canyonPass:
             let r = stage.readings
             return [fact(p == .cloudDive ? "Over the sea" : "Over the floor", Readout.distance(r.clearance)), fact("Ground speed", Readout.speed(r.groundSpeed / 1000)), fact("Vertical speed", String(format: "%.0f m/s", r.verticalSpeed)), fact("Air", String(format: "%.3g bar · Mach %.1f", r.pressure, r.mach))]
+        case .entryEarth, .entryMars, .entryTitan, .entryVenus:
+            let r = stage.readings, e = EntryReadout(readings: r, mass: stage.specification.dryMass + stage.ship.propellant, around: p.subject)
+            return [fact("Height", Readout.distance(r.clearance)), fact("Speed · Mach", Readout.speed(hypot(r.groundSpeed, r.verticalSpeed) / 1000) + String(format: " · %.1f", r.mach)), fact("Air load Q", String(format: "%.1f kPa", r.dynamicPressure)), fact("Heating", String(format: "%.2f MW/m²", r.heating)), fact("Heat shield", String(format: "%.0f K", e.wall)), fact("Braking", String(format: "%.2f g", e.braking))]
+        case .auroras:
+            let id = [BodyID.earth, .jupiter, .saturn][min(run.view, 2)], w = SolarWind.around(id, in: sky)
+            return [fact("Solar wind at \(id.name)", String(format: "%.0f km/s", w.speed)), fact("State", w.title), fact("Particles", String(format: w.density < 1 ? "%.2f /cm³" : "%.1f /cm³", w.density)), fact("Pressure", String(format: w.pressure < 0.1 ? "%.3f nPa" : "%.2f nPa", w.pressure)), fact("Strength", String(format: "%.0f%%", w.activity * 100))] + (id == .earth ? [fact("Kp index", String(format: "%.0f", w.kp))] : [])
+        case .volcanoes:
+            let id: BodyID = run.view == 2 ? .enceladus : .io, vents = Vent.of(id), best = vents.max { $0.speed < $1.speed }!
+            return [fact("Vents", "\(vents.count)"), fact("Fastest", "\(best.name.replacingOccurrences(of: " Sulcus", with: "")), \(Int((best.speed * 1000).rounded())) m/s"), fact("Rises to", best.reach(on: id).map(Readout.distance) ?? "Escapes"), fact("Escape speed", String(format: "%.0f m/s", sqrt(2 * Catalog.body(id).mu / Catalog.body(id).radius) * 1000)), fact("Grains in flight", ParticleKind.fountain.count.formatted())]
+        case .cometTails:
+            let t = CometTails(.churyumov, in: sky), w = SolarWind.around(.churyumov, in: sky)
+            return [fact("From Sol", Readout.distance(sky[.churyumov].position.length)), fact("Coma", Readout.distance(t.coma)), fact("Ion tail", Readout.distance(t.ion.length)), fact("Dust tail", Readout.distance(t.dustPosition(1).length)), fact("Solar wind", String(format: "%.0f km/s", w.speed)), fact("Water given off", String(format: "%.1f of 1 AU rate", t.activity))]
         case .transferSweep:
             return [fact("Belt rocks", ParticleKind.belt.count.formatted()), fact("Sweeps so far", sweep.runs.formatted())]
         }

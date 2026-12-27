@@ -12,8 +12,8 @@ struct PlannerModes: View {
             ForEach(PlannerMode.allCases) { m in
                 let on = model.plannerMode == m
                 Button { model.open(m) } label: {
-                    HStack(spacing: 6) { Image(systemName: m.icon).font(.system(size: 12, weight: .semibold)); Text(m.title).lineLimit(1).minimumScaleFactor(0.8) }
-                        .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 8).padding(.vertical, 7).frame(maxWidth: .infinity).foregroundStyle(on ? .white : .primary)
+                    HStack(spacing: 5) { Image(systemName: m.icon).font(.system(size: 11.5, weight: .semibold)); Text(m.title).lineLimit(1).minimumScaleFactor(0.75) }
+                        .font(.system(size: 11.5, weight: .semibold)).padding(.horizontal, 6).padding(.vertical, 7).frame(maxWidth: .infinity).foregroundStyle(on ? .white : .primary)
                         .background(RoundedRectangle(cornerRadius: 8).fill(on ? Theme.accent : Color.primary.opacity(0.05))).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? .clear : Theme.border(scheme))).contentShape(RoundedRectangle(cornerRadius: 8))
                 }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
             }
@@ -122,7 +122,7 @@ struct StepBar: View {
         }.help(down == nil ? "10 seconds a press" : "10 m/s a press")
     }
     private func button(_ icon: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.system(size: 11, weight: .bold)).frame(width: 26, height: 20).background(RoundedRectangle(cornerRadius: 5).fill(.white.opacity(0.13))).contentShape(Rectangle()) }.buttonStyle(.plain)
+        Button(action: action) { Image(systemName: icon).font(.system(size: 11, weight: .bold)).frame(width: 26, height: 20).background(RoundedRectangle(cornerRadius: 5).fill(.primary.opacity(0.13))).contentShape(Rectangle()) }.buttonStyle(.plain)
     }
 }
 
@@ -304,7 +304,7 @@ struct TourLine: View {
                         Caption(i == 0 ? "Depart" : i == plan.bodies.count - 1 ? "Arrive" : "Pass", gold: i > 0 && i < plan.bodies.count - 1)
                         Text(plan.bodies[i].name).font(.system(size: 13, weight: .semibold)); Text(Readout.date(plan.times[i])).font(.system(size: 11.5)).monospacedDigit().foregroundStyle(.secondary)
                     }
-                    if i < plan.bodies.count - 1 { VStack(spacing: 3) { Text(Readout.duration(plan.times[i + 1] - plan.times[i])).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.secondary); Rectangle().fill(.white.opacity(0.35)).frame(height: 1) }.frame(width: 84).padding(.top, 9).padding(.horizontal, 8) }
+                    if i < plan.bodies.count - 1 { VStack(spacing: 3) { Text(Readout.duration(plan.times[i + 1] - plan.times[i])).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.secondary); Rectangle().fill(.primary.opacity(0.35)).frame(height: 1) }.frame(width: 84).padding(.top, 9).padding(.horizontal, 8) }
                 }
             }
         }.hudCard(padding: 13)
@@ -388,7 +388,7 @@ struct GroundTrackView: View {
                 let q = body.orientation(at: sim.time).inverse, sun = Landmark.latitudeLongitude(q.act(-sim.ephemeris[id].position).normalizedOrZero)
                 ZStack(alignment: .topLeading) {
                     if let i = GroundMaps.shared.image(id, wait: model.isStill, ready: { model.objectWillChange.send() }) { Image(decorative: i, scale: 1).resizable().interpolation(.high).frame(width: g.size.width, height: g.size.height) } else { Color.black }
-                    Canvas { c, size in draw(c, size, track, here, sun, id, now: sim.time) }
+                    Canvas { c, size in draw(c, size, track, here, sun, id, now: sim.time) }.environment(\.colorScheme, .dark)
                 }
             }
         }

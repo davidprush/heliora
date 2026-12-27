@@ -18,6 +18,11 @@ struct EntryFlow {
     var level: Double { heating <= 0.02 ? 0 : min(1, pow(heating / 1.1, 0.55)) }
     /// The trail glows until its ions have met their electrons again, which takes longer in thin air. Length in km.
     var trail: Double { mach < 6 ? 0 : level * (0.45 + 0.75 * ions) * (1 + 0.25 * min(2, max(0, -log10(max(density, 1e-9)) - 3))) }
+    /// How fast the shock cone opens: Mach's angle, but never less than the blast of a blunt nose gives.
+    var spread: Double { mach <= 1.02 ? 1.4 : min(1.4, max(1 / sqrt(mach * mach - 1), 0.15)) }
+    /// The cone itself shows where the air is squeezed hard, from its load in kPa. Near the speed of sound it is a cloud of condensed vapour instead.
+    func cone(load: Double) -> Double { mach > 1.6 ? level * 0.85 + 0.10 * min(1, load / 30) : 0 }
+    func vapour(load: Double, isMoist: Bool) -> Double { isMoist && mach > 0.86 && mach < 1.6 ? smooth(0.86, 0.98, mach) * (1 - smooth(1.2, 1.6, mach)) * min(1, load / 16) : 0 }
     /// How strongly hot air bends the view.
     var shimmer: Double { min(1, level * 1.2) }
 

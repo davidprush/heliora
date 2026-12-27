@@ -19,7 +19,7 @@ extension ExplorationPreset {
         case .sunSynchronous: ["Orbit", "Over the pole", "Beside the ship"]
         case .molniya: ["Orbit", "Over the north", "Beside the ship"]
         case .solarSail: ["Both paths", "Along the shadow", "Beside the ship"]
-        case .ringSkim, .cloudDive, .canyonPass: ["Chase", "Flight deck", "Alongside"]
+        case .ringSkim, .cloudDive, .canyonPass, .entryEarth, .entryMars, .entryTitan, .entryVenus: ["Chase", "Flight deck", "Alongside"]
         case .transferSweep: SweepRoute.featured.map(\.title)
         default: views.map(\.name)
         }
@@ -29,7 +29,12 @@ extension ExplorationPreset {
         let sun = -sky[subject].position, high = -OrbitReport(local: s, around: subject).eccentricity, yaw = self == .molniya ? atan2(high.y, high.x) : atan2(sun.y, sun.x)
         func map(_ turn: Double, _ pitch: Double, _ distance: Double) -> CameraRig { CameraRig(preset: .map, yaw: yaw + turn, pitch: pitch, distance: distance) }
         switch (self, seat) {
-        case (.ringSkim, 1), (.cloudDive, 1), (.canyonPass, 1): return .flight(.cockpit)
+        case (_, 1) where stage == .skim: return .flight(.cockpit)
+        case (.entryEarth, 0): return CameraRig(preset: .chase, yaw: 0.62, pitch: 0.10, distance: 116, fieldOfView: 50)
+        case (.entryMars, 0): return CameraRig(preset: .chase, yaw: -0.70, pitch: 0.12, distance: 116, fieldOfView: 50)
+        case (.entryTitan, 0): return CameraRig(preset: .chase, yaw: 0.85, pitch: 0.06, distance: 116, fieldOfView: 50)
+        case (.entryVenus, 0): return CameraRig(preset: .chase, yaw: -0.95, pitch: 0.14, distance: 120, fieldOfView: 50)
+        case (_, _) where isEntry: return CameraRig(preset: .chase, yaw: self == .entryMars || self == .entryVenus ? -2.2 : 2.25, pitch: 0.02, distance: 104, fieldOfView: 50)
         case (.ringSkim, 0): return CameraRig(preset: .chase, yaw: 0.42, pitch: 0.10, distance: 104, fieldOfView: 52)
         case (.ringSkim, _): return CameraRig(preset: .chase, yaw: 2.35, pitch: 0.02, distance: 96, fieldOfView: 50)
         case (.cloudDive, 0): return CameraRig(preset: .chase, yaw: 0.36, pitch: 0.16, distance: 104, fieldOfView: 56)

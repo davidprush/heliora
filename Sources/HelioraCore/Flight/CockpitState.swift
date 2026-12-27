@@ -1,6 +1,30 @@
 import Foundation
 import simd
 
+/// A page that a screen of the flight deck can show.
+public enum CockpitPage: String, CaseIterable, Codable, Hashable, Sendable {
+    case orbit, attitude, propulsion, thermal, machine
+    public var title: String { switch self { case .orbit: "Orbit"; case .attitude: "Attitude"; case .propulsion: "Propulsion"; case .thermal: "Thermal-Atmo"; case .machine: "MLX Telemetry" } }
+    /// Port, middle and starboard at the start.
+    public static let standard: [CockpitPage] = [.attitude, .orbit, .propulsion]
+    /// The pages after one screen moves on to the next page that no other screen shows.
+    public static func cycled(_ pages: [CockpitPage], screen i: Int) -> [CockpitPage] {
+        guard pages.indices.contains(i) else { return pages }
+        var out = pages, k = allCases.firstIndex(of: pages[i])!
+        repeat { k = (k + 1) % allCases.count } while pages.enumerated().contains { $0.offset != i && $0.element == allCases[k] }
+        out[i] = allCases[k]; return out
+    }
+}
+/// Readings of Metal and MLX for the flight deck.
+public struct CockpitMachine: Hashable, Sendable {
+    public var engine = "Swift CPU", framesPerSecond = 0.0, frame = 0.0, step = 0.0, particles = 0, solver = 0.0, trips = 0, bodies = 0
+    /// Bytes held by Metal and MLX.
+    public var metal = 0, mlx = 0
+    /// GPU time of the last frames in milliseconds, oldest first.
+    public var history: [Float] = []
+    public init() {}
+}
+
 /// What the screens of the flight deck show. It is worked out from the simulation and changes nothing in it.
 public struct CockpitState: Hashable, Sendable {
     // Attitude. Directions are in ship axes: x to the nose, y to port, z up.
@@ -25,6 +49,11 @@ public struct CockpitState: Hashable, Sendable {
     // Ground and air
     public var isLow = false, clearance = Double.infinity, verticalSpeed = 0.0, groundSpeed = 0.0, mach = 0.0, heating = 0.0, pressure = 0.0
     public var seconds = 0.0
+    public var entry = EntryReadout(), station: SurfaceStation?
+
+    /// The pages on the port, middle and starboard screens.
+    public var pages = CockpitPage.standard
+    public var machine = CockpitMachine()
 
     public init() {}
     public init(_ sim: Simulation) {
@@ -45,6 +74,8 @@ public struct CockpitState: Hashable, Sendable {
         sunlight = Eclipse.sunlight(at: sim.shipState.position, in: sim.ephemeris).view.share
         isLow = r.regime != .space; clearance = r.clearance; verticalSpeed = r.verticalSpeed; groundSpeed = r.groundSpeed; mach = r.mach; heating = r.heating; pressure = r.dynamicPressure
         seconds = sim.time.seconds
+        entry = EntryReadout(sim)
+        if r.regime == .landed { station = SurfaceStation(sim.ship.reference, at: r.point.direction, time: sim.time, sky: sim.ephemeris) }
     }
 
     /// Points of the orbit in its own plane, in km, with the closest point on the right. An open path stops far out.

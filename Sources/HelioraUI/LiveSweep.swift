@@ -5,17 +5,21 @@ import HelioraMetal
 import HelioraMLX
 import SwiftUI
 
-/// Two or three worlds that a live sweep can search.
+/// Two to four worlds that a live sweep can search.
 public struct SweepRoute: Hashable, Identifiable, Sendable {
     public var bodies: [BodyID]
     public var id: String { bodies.map(\.rawValue).joined(separator: "-") }
     public var title: String { bodies.map(\.name).joined(separator: " → ") }
     /// Good first length of the launch window in days.
     var span: Double { bodies.count > 2 ? 900 : 620 }
+    /// Two planets on the way.
+    public var isTour: Bool { bodies.count > 3 }
     public static let all = [SweepRoute(bodies: [.earth, .mars]), SweepRoute(bodies: [.earth, .venus]), SweepRoute(bodies: [.earth, .jupiter]), SweepRoute(bodies: [.earth, .saturn]), SweepRoute(bodies: [.mars, .earth])]
-        + GravityAssist.routes.filter { $0.bodies.count == 3 }.map { SweepRoute(bodies: $0.bodies) }
+        + GravityAssist.routes.filter { $0.bodies.count == 3 }.map { SweepRoute(bodies: $0.bodies) } + tours
+    /// Tours past two planets. Each needs tens of millions of trips, so the graphics chip makes them live.
+    public static let tours = [[BodyID.earth, .jupiter, .saturn, .uranus], [.earth, .venus, .earth, .mars], [.earth, .jupiter, .saturn, .neptune], [.earth, .venus, .earth, .jupiter]].map { SweepRoute(bodies: $0) }
     /// The routes of the showcase scene.
-    static let featured = [all[0], SweepRoute(bodies: [.earth, .venus, .mars]), SweepRoute(bodies: [.earth, .mars, .jupiter])]
+    static let featured = [all[0], SweepRoute(bodies: [.earth, .venus, .mars]), SweepRoute(bodies: [.earth, .mars, .jupiter]), tours[0]]
 }
 
 /// Searches a whole launch window again whenever its dates change, and keeps the best trip.
@@ -31,6 +35,10 @@ public final class SweepDesk: ObservableObject {
     @Published var pick: SIMD2<Double>?
     @Published public internal(set) var plan: VoyagePlan?
     @Published var budget: VoyageBudget?
+    /// Trips that cost nearly as little, drawn as a corridor around the best one.
+    @Published public internal(set) var nearby: [VoyagePlan] = []
+    /// Dates in each list of a tour. The showcase scene uses fewer, because it searches in every frame.
+    var side = 64
     /// Time of one sweep, eased a little, and what ran it.
     @Published public internal(set) var milliseconds = 0.0
     @Published public internal(set) var engine = ""
@@ -46,25 +54,33 @@ public final class SweepDesk: ObservableObject {
 
     init(_ solver: any TrajectorySweeper) { self.solver = solver; engine = solver.name }
 
+    /// A tour in the planner gets its dates refined to the hour. The showcase scene leaves that out.
+    private var polishes: Bool { route.isTour && side >= 64 }
     public var evaluations: Int { result?.request.evaluations ?? 0 }
     public var perSecond: Double { milliseconds > 0 ? Double(evaluations) / milliseconds * 1000 : 0 }
 
     func request(from now: SimulationTime, parking: Double?) -> SweepRequest {
-        SweepRequest(from: route.bodies[0], via: route.bodies.count > 2 ? route.bodies[1] : nil, to: route.bodies.last!, start: now + wait * Astro.day, span: span * Astro.day, parking: parking)
+        if route.isTour {
+            let n = solver.usesGPU ? side : 20, b = route.bodies
+            var r = SweepRequest(tour: b[0], b[1], b[2], to: b[3], start: now + wait * Astro.day, span: span * Astro.day, side: n)
+            if let parking { r.parking = parking }
+            return r
+        }
+        return SweepRequest(from: route.bodies[0], via: route.bodies.count > 2 ? route.bodies[1] : nil, to: route.bodies.last!, start: now + wait * Astro.day, span: span * Astro.day, parking: parking)
     }
 
-    private struct Answer { var result: SweepResult, chop: Porkchop?, picture: CGImage?, plan: VoyagePlan?, budget: VoyageBudget?, ms: Double, serial: Int }
-    private static func work(_ solver: any TrajectorySweeper, _ r: SweepRequest, draws: Bool, pick: SIMD2<Double>?, parking: Double?) -> Answer? {
+    private struct Answer { var result: SweepResult, chop: Porkchop?, picture: CGImage?, plan: VoyagePlan?, budget: VoyageBudget?, nearby: [VoyagePlan], ms: Double, serial: Int }
+    private static func work(_ solver: any TrajectorySweeper, _ r: SweepRequest, draws: Bool, pick: SIMD2<Double>?, parking: Double?, polishes: Bool = false) -> Answer? {
         guard let s = try? solver.sweep(r) else { return nil }
         let chop = draws ? s.plot : nil, wide = r.departures.count - 1, high = r.arrivals.count - 1
         // Single precision finds the place. Double precision then works out the trip there.
-        let plan = pick.flatMap { s.plan(column: Int(($0.x * Double(wide)).rounded()), row: Int(($0.y * Double(high)).rounded())) } ?? (pick == nil ? s.best.flatMap { s.plan(column: $0.column, row: $0.row) } : nil)
-        return Answer(result: s, chop: chop, picture: chop.flatMap { PorkchopPicture.make($0, .total, width: 288, height: 240) }, plan: plan, budget: plan?.budget(parking: parking), ms: s.milliseconds, serial: 0)
+        let plan = pick.flatMap { s.plan(column: Int(($0.x * Double(wide)).rounded()), row: Int(($0.y * Double(high)).rounded())) } ?? (pick == nil ? (polishes ? s.polished() : nil) ?? s.best.flatMap { s.plan(column: $0.column, row: $0.row) } : nil)
+        return Answer(result: s, chop: chop, picture: chop.flatMap { PorkchopPicture.make($0, .total, width: 288, height: 240) }, plan: plan, budget: plan?.budget(parking: parking), nearby: s.nearby(), ms: s.milliseconds, serial: 0)
     }
     private func take(_ a: Answer?, _ r: SweepRequest) {
         last = r
         guard let a else { return }
-        result = a.result; plan = a.plan; budget = a.budget; runs += 1
+        result = a.result; plan = a.plan; budget = a.budget; nearby = a.nearby; runs += 1
         if drawsPlot { chop = a.chop; picture = a.picture }
         milliseconds = milliseconds == 0 || runs < 4 ? a.ms : milliseconds * 0.9 + a.ms * 0.1
     }
@@ -73,7 +89,7 @@ public final class SweepDesk: ObservableObject {
     func solve(from now: SimulationTime, parking: Double? = nil, waits: Bool) {
         let r = request(from: now, parking: parking)
         if runsAhead, waits { ahead(r, parking); return }
-        if waits { take(SweepDesk.work(solver, r, draws: drawsPlot, pick: pick, parking: parking), r); return }
+        if waits { take(SweepDesk.work(solver, r, draws: drawsPlot, pick: pick, parking: parking, polishes: polishes), r); return }
         next = (r, parking ?? 0)
         run()
     }
@@ -88,9 +104,9 @@ public final class SweepDesk: ObservableObject {
     private func run() {
         guard !isBusy, let (r, p) = next else { return }
         next = nil; isBusy = true
-        let solver = solver, pick = pick, draws = drawsPlot, parking = p > 0 ? p : nil
+        let solver = solver, pick = pick, draws = drawsPlot, parking = p > 0 ? p : nil, polishes = polishes
         line.async { [weak self] in
-            let a = SweepDesk.work(solver, r, draws: draws, pick: pick, parking: parking)
+            let a = SweepDesk.work(solver, r, draws: draws, pick: pick, parking: parking, polishes: polishes)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.isBusy = false
@@ -103,7 +119,7 @@ public final class SweepDesk: ObservableObject {
 
 extension AppModel {
     /// Works the window out again for the crew's own flight.
-    public func sweepAgain() { sweep.solve(from: simulation.time, parking: simulation.ship.reference == sweep.route.bodies[0] && simulation.orbit.isBound ? simulation.ship.local.position.length : nil, waits: isStill) }
+    public func sweepAgain() { sweep.side = 64; sweep.solve(from: simulation.time, parking: simulation.ship.reference == sweep.route.bodies[0] && simulation.orbit.isBound ? simulation.ship.local.position.length : nil, waits: isStill) }
     public func setSweep(route r: SweepRoute) { sweep.route = r; sweep.span = r.span; sweep.pick = nil; sweepAgain(); frameTrip() }
     public func setSweep(wait: Double? = nil, span: Double? = nil) { if let wait { sweep.wait = wait }; if let span { sweep.span = span }; sweepAgain() }
     func pickSweep(_ p: SIMD2<Double>?) { sweep.pick = p.map { SIMD2($0.x.clamped(0, 1), $0.y.clamped(0, 1)) }; sweepAgain() }
@@ -112,6 +128,7 @@ extension AppModel {
     func advanceSweep(_ dt: Double) {
         run.skimTime += dt
         sweep.wait = 390 * (1 - cos(run.skimTime * 2 * .pi / 48))
+        sweep.side = 36
         stage.setTime(ExplorationPreset.transferSweep.date + sweep.wait * Astro.day)
         sweep.solve(from: ExplorationPreset.transferSweep.date, waits: isStill)
     }
@@ -193,11 +210,12 @@ struct SweepPageCard: View {
             HStack { Caption(desk.pick == nil ? "Best trip" : "Chosen trip", gold: true); Spacer(); if desk.pick != nil { SceneChip("Follow the best", icon: "smallcircle.filled.circle") { model.pickSweep(nil) } } }
             if let p = desk.plan {
                 Row("Departure", Readout.date(p.departure))
-                if p.times.count > 2 { Row("Pass at \(p.bodies[1].name)", Readout.date(p.times[1])) }
+                ForEach(1..<max(p.bodies.count - 1, 1), id: \.self) { i in Row("Pass at \(p.bodies[i].name)", Readout.date(p.times[i])) }
                 Row("Arrival", Readout.date(p.arrival))
                 Row("Flight time", Readout.duration(p.duration))
                 if let b = desk.budget {
                     Row("Launch energy C3", String(format: "%.2f km²/s²", b.c3))
+                    ForEach(b.passes.indices, id: \.self) { i in let f = b.passes[i]; Row("\(f.body.name) turns it by", String(format: "%.0f° at %@", f.turn.degrees, Readout.distance(f.altitude))) }
                     Row("Total Δv", Readout.speed(b.total), tint: b.total > model.simulation.deltaVRemaining ? Theme.red : nil)
                 }
             } else { Text("No trip fits here. Move the window or click another place.").font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }

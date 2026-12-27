@@ -32,6 +32,8 @@ enum SelfCheck {
         try observatory(model, window)
         try cinema(model, window)
         try showpieces(model, window)
+        try immersion(model, window)
+        try livingSolar(model, window)
         model.shutDown()
         window.close()
         print("Self check passed")
@@ -224,7 +226,7 @@ enum SelfCheck {
         for p in ExplorationPreset.showpieces {
             model.explore(p)
             for seat in p.seats.indices { model.chooseView(seat); try draw("\(p.title), seat \(seat + 1)") }
-            guard model.showsMachine else { throw RendererError.render("the readings are missing in \(p.title)") }
+            guard p.isEntry || model.showsMachine else { throw RendererError.render("the readings are missing in \(p.title)") }
         }
         guard model.sweep.runs > 0, let trip = model.sweep.plan, trip.duration > 0 else { throw RendererError.render("the live sweep found no trip") }
         print("Showcase scenes: \(ExplorationPreset.showpieces.count) drawn from \(ExplorationPreset.showpieces.reduce(0) { $0 + $1.seats.count }) seats, \(model.sweep.runs) sweeps on \(model.sweep.engine)")
@@ -237,6 +239,41 @@ enum SelfCheck {
         try verify(sim, "The flight from the 3D flight deck")
     }
 
+    /// The screens of the flight deck, an arrival through the air, a walk outside, and silence until sound is chosen.
+    private static func immersion(_ model: AppModel, _ window: NSWindow) throws {
+        func draw(_ name: String) throws {
+            let frames = model.framesDrawn
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+            if model.framesDrawn == frames, let view = find(window.contentView) { for _ in 0..<8 { autoreleasepool { view.draw() } } }
+            guard model.framesDrawn > frames else { throw RendererError.render("nothing was drawn in \(name)") }
+        }
+        let sim = model.simulation
+        model.returnToFlight(); sim.issue(.newFlight(.freeFlight)); model.chooseCamera(.cockpit)
+        var seen = Set(model.cockpitPages)
+        for n in 0..<9 { model.cyclePage(n % 3); seen.formUnion(model.cockpitPages); try draw("the screens of the flight deck") }
+        guard seen.count == CockpitPage.allCases.count else { throw RendererError.render("a page of the flight deck never came up") }
+        model.settings.cockpitPages = CockpitPage.standard
+        model.tab = .planner; model.setAerobrake(world: .mars, excess: 3); model.open(.aerobrake)
+        let end = Date().addingTimeInterval(20)
+        while model.aero.pass == nil || model.aero.result == nil, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        guard let pass = model.aero.pass, pass.outcome == .captured, let field = model.aero.result else { throw RendererError.render("the arrival at Mars was not worked out") }
+        try draw("the aerobraking page")
+        print(String(format: "Aerobraking: %d arrivals on %@ in %.1f ms, corridor %.0f–%.0f km", field.request.evaluations, field.solver, field.milliseconds, model.aero.corridor?.lowerBound ?? 0, model.aero.corridor?.upperBound ?? 0))
+        model.tab = .flight
+        guard let place = Landmark.all.first(where: { $0.body == .mars }) else { throw RendererError.render("Mars has no named places") }
+        model.goByDay(place)
+        for mode in Excursion.Mode.allCases {
+            model.goOutside(mode, at: place)
+            guard model.isOutside else { throw RendererError.render("nobody could go outside") }
+            for _ in 0..<60 { model.stepOutside(1.0 / 60, forward: 1, right: 0, turn: 0, fast: false) }
+            try draw("the view outside"); model.goInside()
+        }
+        guard !model.isSoundOn, model.soundStatus == "Off" else { throw RendererError.render("sound started without being chosen") }
+        print("Flight deck: \(seen.count) pages on three screens. Outside: on foot and by rover. Sound: off until it is chosen")
+        sim.issue(.newFlight(.freeFlight)); sim.startRecording(); sim.issue(.throttle(0.5)); for _ in 0..<120 { sim.step(realSeconds: 1.0 / 60) }; sim.issue(.throttle(0))
+        try verify(sim, "A flight after the walk")
+    }
+
     /// Plays a recording again and compares where it ends.
     private static func verify(_ sim: Simulation, _ name: String) throws {
         guard let r = sim.stopRecording() else { throw RendererError.render("\(name) was not recorded") }
@@ -245,4 +282,24 @@ enum SelfCheck {
     }
 
     private static func find(_ view: NSView?) -> HelioraMetalView? { (view as? HelioraMetalView).flatMap { $0.isInset ? nil : $0 } ?? view?.subviews.lazy.compactMap(find).first }
+
+    /// Verifies Heliora 1.10.0 subsystems: 7 orbital stations, MLX multi-hop planner & autopilot, 3D surface rover & science beacon, and Showcase Director presets.
+    private static func livingSolar(_ model: AppModel, _ window: NSWindow) throws {
+        guard StationID.allCases.count == 7 else { throw RendererError.render("expected 7 orbital stations") }
+        guard !model.simulation.systems.rules.hasSystems else { throw RendererError.render("Staging200 must stay parked") }
+        model.tab = .planner
+        model.open(.multiHop)
+        model.solveMultiHop()
+        guard let plan = model.multiHopItinerary, plan.legs.count >= 2 else { throw RendererError.render("multi-hop itinerary failed") }
+        model.executeMultiHopAutopilot()
+        guard model.simulation.autopilot.stage.isActive else { throw RendererError.render("autopilot did not engage") }
+        model.overrideAutopilot()
+        guard model.simulation.autopilot.stage == .overridden else { throw RendererError.render("autopilot manual override failed") }
+        model.dismissAutopilot()
+        model.launchShowcasePreset(.marsSurfaceRover)
+        guard model.simulation.rover.isDeployed, !model.simulation.beacons.isEmpty else { throw RendererError.render("mars rover or beacon did not deploy") }
+        model.takeoverFromShowcase()
+        guard model.activeShowcasePreset == nil else { throw RendererError.render("showcase takeover failed") }
+        print("Living Solar System 1.10.0 checks passed")
+    }
 }

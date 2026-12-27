@@ -76,6 +76,8 @@ public enum ComputeBackends {
     /// The particle engine and the trip solver that go with the same choice.
     public static func particles(_ preference: ComputePreference) -> any ParticleEngine { make(preference).usesGPU ? MLXParticleEngine() : CPUParticleEngine() }
     public static func sweeper(_ preference: ComputePreference) -> any TrajectorySweeper { make(preference).usesGPU ? MLXTrajectorySweeper() : CPUTrajectorySweeper() }
+    public static func aerobraker(_ preference: ComputePreference) -> any AerobrakeSolver { make(preference).usesGPU ? MLXAerobrakeSolver() : CPUAerobrakeSolver() }
+    public static func multiHop(_ preference: ComputePreference) -> any MultiHopSolver { make(preference).usesGPU ? MLXMultiHopSolver() : CPUMultiHopSolver() }
     /// Bytes that MLX holds now, once it has been started.
     public static func memory(usesGPU: Bool) -> Int { usesGPU ? Memory.activeMemory + Memory.cacheMemory : 0 }
 }

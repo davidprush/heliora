@@ -16,8 +16,8 @@ struct SettingsView: View {
         .padding(12)
     }
 
-    private func section(_ title: String, _ icon: String, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
+    private func section(_ title: String, _ icon: String, spacing: CGFloat = 11, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: spacing) {
             Label(title, systemImage: icon).font(.system(size: 16, weight: .medium)).fontWidth(.expanded)
             Rectangle().fill(Theme.border(scheme)).frame(height: 1)
             content()
@@ -45,26 +45,29 @@ struct SettingsView: View {
 
     private var audio: some View {
         section("Audio", "speaker.wave.3.fill") {
+            toggle("Sound", $model.settings.audio.isOn)
             Caption("Sound model")
             Choice(options: [(SoundMode.cinematic, "Cinematic"), (.vacuum, "Realistic vacuum")], selection: $model.settings.audio.mode, stretch: true)
             note(model.settings.audio.mode == .cinematic ? "You hear the torch and thrusters through the hull." : "Space is silent. You hear only the cabin and the instruments.")
             slider("Master volume", $model.settings.audio.master, 0...1)
             slider("Effects", $model.settings.audio.effects, 0...1)
             slider("Ambience", $model.settings.audio.ambience, 0...1)
-            Caption("Listen").padding(.top, 2)
+            Caption(model.isSoundOn ? "Listen" : "Listen · turn sound on first").padding(.top, 2)
             LazyVGrid(columns: [GridItem(spacing: 8), GridItem()], spacing: 8) {
                 ActionButton("Target lock", icon: "scope") { model.sound.play(.targetLock) }
                 ActionButton("Burn start", icon: "flame") { model.sound.play(.burnStart) }
                 ActionButton("Arrival", icon: "flag.checkered") { model.sound.play(.arrival) }
                 ActionButton("Heat alarm", icon: "thermometer.high") { model.sound.play(.heatCritical) }
+                ActionButton("Screen page", icon: "rectangle.stack") { model.sound.play(.page) }
+                ActionButton("Touchdown", icon: "arrow.down.to.line") { model.sound.play(.touchdown) }
                 if store.now.rules.hasSystems {
                     ActionButton("Contact lock", icon: "dot.scope") { model.sound.play(.contactLock) }
                     ActionButton("Hull hit", icon: "burst") { model.sound.play(.hullAlert); model.sound.play(.impact) }
                 }
-            }
+            }.disabled(!model.isSoundOn)
             Spacer(minLength: 0)
             Row("Output", model.soundStatus)
-            note("Every sound is synthesised live. There are no recordings.")
+            note("Off until you turn it on. Every sound is made live, with no recordings.")
         }
     }
 
@@ -95,6 +98,9 @@ struct SettingsView: View {
                 help("Camera", "C · drag · scroll", "Y · right stick")
                 help("Execute burn", "N", "X")
                 help("Pause", "P", "Menu")
+                help("Deck screens", "[ · = · ]", "Left click + X Y B")
+                help("Walk outside", ";", "Left click + A")
+                help("Sound", "`", "—")
                 if store.now.rules.hasSystems {
                     help("Radiators · radar", "R · G", "Left click + ↑ · ←")
                     help("Next contact · face it", "V · B", "Left click + → · RS")
@@ -111,7 +117,7 @@ struct SettingsView: View {
     }
 
     private var graphics: some View {
-        section("Graphics", "sparkles") {
+        section("Graphics", "sparkles", spacing: 9) {
             Caption("Preset")
             HStack(spacing: 8) {
                 preset("Performance", 0.7, .low, 2)
@@ -152,17 +158,18 @@ struct SettingsView: View {
     }
 
     private var assists: some View {
-        section("Flight view", "scope") {
+        section("Flight view", "scope", spacing: 9) {
             HStack(spacing: 6) {
                 show("Orbits", $model.settings.showOrbits); show("Paths", $model.settings.showTrajectory); show("Labels", $model.settings.showMarkers)
             }
             HStack(spacing: 6) {
                 show("Auroras", $model.settings.graphics.showEffects); show("Particles", $model.settings.graphics.showParticles); show("3D deck", $model.settings.graphics.showFlightDeck)
             }
+            toggle("Head motion under load", $model.settings.graphics.cabinMotion)
             Caption("Flight rules")
             Choice(options: FlightRules.allCases.map { ($0, $0.title) }, selection: Binding(get: { store.now.rules }, set: { model.setRules($0) }), stretch: true)
             note(rulesNote)
-        }.frame(height: 226)
+        }.frame(height: 252)
     }
 }
 

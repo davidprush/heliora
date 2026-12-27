@@ -6,7 +6,7 @@ import simd
 
 /// Pages of the Maneuver Planner.
 public enum PlannerMode: String, CaseIterable, Identifiable {
-    case transfer, burn, porkchop, sweep, assist, compare, orbit
+    case transfer, burn, porkchop, sweep, assist, multiHop, aerobrake, compare, orbit
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -15,8 +15,10 @@ public enum PlannerMode: String, CaseIterable, Identifiable {
         case .porkchop: "Porkchop Plot"
         case .sweep: "Live Sweep"
         case .assist: "Gravity Assist"
+        case .multiHop: "Multi-Hop"
+        case .aerobrake: "Aerobrake"
         case .compare: "Hohmann vs Torch"
-        case .orbit: "Orbit & Ground Track"
+        case .orbit: "Orbit & Track"
         }
     }
     var icon: String {
@@ -26,6 +28,8 @@ public enum PlannerMode: String, CaseIterable, Identifiable {
         case .porkchop: "chart.dots.scatter"
         case .sweep: "cpu"
         case .assist: "arrow.triangle.turn.up.right.circle"
+        case .multiHop: "point.3.connected.trianglepath.dotted"
+        case .aerobrake: "wind"
         case .compare: "scalemass"
         case .orbit: "globe.americas"
         }
@@ -63,6 +67,8 @@ extension AppModel {
         case .porkchop: if desk.chop == nil || desk.chop?.origin != desk.origin || desk.chop?.destination != desk.destination { solvePorkchop() } else if let p = desk.pick { pickTransfer(p) }; frameTrip()
         case .sweep: sweepAgain(); frameTrip()
         case .assist: solveTour(); frameTrip()
+        case .multiHop: solveMultiHop()
+        case .aerobrake: brakeAgain()
         case .compare: solveComparison(); frameTrip()
         }
     }
@@ -76,7 +82,7 @@ extension AppModel {
         let bodies = plannerMode == .sweep ? sweep.route.bodies : plannerMode == .assist ? GravityAssist.routes[desk.route].bodies : [desk.origin, desk.destination]
         let far = bodies.map { SceneBuilder.orreryPoint([Catalog.body($0).semiMajorAxis, 0, 0]).length }.max() ?? 12
         focus = .sol
-        orreryCamera = CameraRig(preset: .orbit, yaw: orreryCamera.yaw, pitch: 1.02, distance: (far * ([.porkchop, .sweep].contains(plannerMode) ? 7.2 : 6.0)).clamped(40, 340), fieldOfView: 24)
+        orreryCamera = CameraRig(preset: .orbit, yaw: orreryCamera.yaw, pitch: 1.02, distance: (far * (plannerMode == .sweep && sweep.route.isTour ? 5.4 : [.porkchop, .sweep].contains(plannerMode) ? 7.2 : 6.0)).clamped(40, 340), fieldOfView: 24)
     }
     /// The trip that the orrery draws on this page.
     var shownVoyage: VoyagePlan? {

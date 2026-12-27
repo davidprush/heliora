@@ -89,10 +89,10 @@ private struct DockingScope: View {
             func ring(_ at: CGPoint, _ q: Double) -> Path { Path(ellipseIn: CGRect(x: at.x - q, y: at.y - q, width: q * 2, height: q * 2)) }
             let ok = captured || r.isAligned, tint = ok ? Theme.green : Theme.ice
             c.fill(ring(mid, rim), with: .color(Color(red: 0.02, green: 0.05, blue: 0.09)))
-            for k in [1.0, 0.66, 0.33] { c.stroke(ring(mid, rim * k), with: .color(.white.opacity(k == 1 ? 0.35 : 0.14)), lineWidth: 1) }
+            for k in [1.0, 0.66, 0.33] { c.stroke(ring(mid, rim * k), with: .color(.primary.opacity(k == 1 ? 0.35 : 0.14)), lineWidth: 1) }
             var cross = Path()
             cross.move(to: CGPoint(x: mid.x - rim, y: mid.y)); cross.addLine(to: CGPoint(x: mid.x + rim, y: mid.y)); cross.move(to: CGPoint(x: mid.x, y: mid.y - rim)); cross.addLine(to: CGPoint(x: mid.x, y: mid.y + rim))
-            c.stroke(cross, with: .color(.white.opacity(0.16)), lineWidth: 1)
+            c.stroke(cross, with: .color(.primary.opacity(0.16)), lineWidth: 1)
             // The port's offset on a scale that opens up near the centre: 10 cm to 1 km.
             func spread(_ v: SIMD2<Double>) -> CGPoint {
                 let l = simd_length(v) * 1000, q = l < 1e-6 ? 0 : (log10(1 + l / 0.1) / 4).clamped(0, 1) * rim
@@ -129,7 +129,7 @@ struct DockingPanel: View {
                         Text("\(s.body.name) orbit · \(Readout.distance(s.altitude)) · \(Readout.duration(s.period))").font(.system(size: 10.5)).foregroundStyle(.secondary)
                     }
                     .font(.system(size: 12)).padding(.horizontal, 8).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(on ? Theme.accent.opacity(0.38) : Color.white.opacity(0.05))).contentShape(Rectangle())
+                    .background(RoundedRectangle(cornerRadius: 7).fill(on ? Theme.accent.opacity(0.38) : Color.primary.opacity(0.05))).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
             }
             if let d = sim.docking {
@@ -192,7 +192,7 @@ struct ProbePanel: View {
         let on = model.probeAim == a
         return Button { model.probeAim = a } label: {
             Text(name).font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 6).padding(.vertical, 5).frame(maxWidth: .infinity)
-                .background(RoundedRectangle(cornerRadius: 6).fill(on ? Theme.accent : Color.white.opacity(0.08))).contentShape(Rectangle())
+                .background(RoundedRectangle(cornerRadius: 6).fill(on ? Theme.accent : Color.primary.opacity(0.08))).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
     @ViewBuilder private func details(_ p: Probe, _ sim: Simulation) -> some View {

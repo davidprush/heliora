@@ -170,12 +170,12 @@ final class ShowcaseTests: XCTestCase {
     func testTheDiveGoesThroughTheClouds() {
         let sim = Simulation(); sim.follow(.clouds, at: 0); XCTAssertGreaterThan(sim.readings.clearance, 5); sim.follow(.clouds, at: SkimFlight.clouds.seconds); XCTAssertLessThan(sim.readings.clearance, 1)
     }
-    func testFourShowpieces() {
-        XCTAssertEqual(ExplorationPreset.showpieces, [.ringSkim, .cloudDive, .canyonPass, .transferSweep])
+    func testEveryShowpieceHasItsSeats() {
+        XCTAssertEqual(ExplorationPreset.showpieces, [.ringSkim, .cloudDive, .canyonPass, .transferSweep, .entryEarth, .entryMars, .entryTitan, .entryVenus])
         let m = AppModel(still: true), before = m.simulation.snapshot
         for p in ExplorationPreset.showpieces {
-            m.explore(p); XCTAssertEqual(p.seats.count, 3); XCTAssertEqual(m.stage.systems.rules, .freeFlight); XCTAssertTrue(m.stage.extensions.extensions.isEmpty)
-            for v in 0..<3 { m.chooseView(v); m.holdScene(at: 12); let s = m.deckScene([640, 400]); XCTAssertGreaterThanOrEqual(s.grains.reduce(0) { $0 + $1.frame.count }, p == .ringSkim || p == .transferSweep ? 10_000 : 0, p.title); XCTAssertEqual(s.cockpit != nil, p.stage == .skim && v == 1, p.title) }
+            m.explore(p); XCTAssertGreaterThanOrEqual(p.seats.count, 3); XCTAssertEqual(m.stage.systems.rules, .freeFlight); XCTAssertTrue(m.stage.extensions.extensions.isEmpty)
+            for v in p.seats.indices { m.chooseView(v); m.holdScene(at: 12); let s = m.deckScene([640, 400]); XCTAssertGreaterThanOrEqual(s.grains.reduce(0) { $0 + $1.frame.count }, p == .ringSkim || p == .transferSweep || p.isEntry ? 10_000 : 0, p.title); XCTAssertEqual(s.cockpit != nil, p.stage == .skim && v == 1, p.title) }
             m.perform(.warpUp); XCTAssertEqual(m.stage.requestedWarp, p.warp, "These scenes keep their own time")
         }
         XCTAssertEqual(m.simulation.snapshot, before, "The crew's own flight waits untouched")

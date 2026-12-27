@@ -20,7 +20,12 @@ public struct ScienceOverlays: Codable, Hashable, Sendable {
 /// A famous arrangement of the Solar System, ready to look at with one press.
 public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
     case eclipse, saturnRings, galilean, marsWindow, lagrange, himalaya, kraken, sunSynchronous, molniya, solarSail, orion, andromeda, zodiac, ringSkim, cloudDive, canyonPass, transferSweep
+    // Added in 1.9.0.
+    case entryEarth, entryMars, entryTitan, entryVenus, auroras, volcanoes, cometTails
     public var id: String { rawValue }
+    /// Groups for lists.
+    public enum Group: CaseIterable, Sendable { case sky, orbits, flights; public var title: String { switch self { case .sky: "Sky"; case .orbits: "Orbits"; case .flights: "Flights" } } }
+    public var group: Group { switch self { case .eclipse, .saturnRings, .orion, .andromeda, .zodiac, .auroras, .volcanoes, .cometTails: .sky; case .galilean, .marsWindow, .lagrange, .sunSynchronous, .molniya, .solarSail, .transferSweep: .orbits; default: .flights } }
 
     /// An orbit is really flown, with the bulge of the planet and sunlight as the preset sets them.
     /// On a skim the ship follows a set path close to a world.
@@ -46,6 +51,13 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .cloudDive: "Earth cloud dive"
         case .canyonPass: "Mars canyon low pass"
         case .transferSweep: "Live MLX transfer sweep"
+        case .entryEarth: "Earth atmospheric entry"
+        case .entryMars: "Mars atmospheric entry"
+        case .entryTitan: "Titan atmospheric entry"
+        case .entryVenus: "Venus atmospheric entry"
+        case .auroras: "Auroras & solar wind"
+        case .volcanoes: "Io & Enceladus plumes"
+        case .cometTails: "67P coma & tails"
         }
     }
     /// SF Symbol.
@@ -68,6 +80,13 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .cloudDive: "cloud.fill"
         case .canyonPass: "arrow.down.forward.and.arrow.up.backward"
         case .transferSweep: "cpu.fill"
+        case .entryEarth: "flame.fill"
+        case .entryMars: "flame"
+        case .entryTitan: "wind"
+        case .entryVenus: "thermometer.sun.fill"
+        case .auroras: "wand.and.rays"
+        case .volcanoes: "triangle.tophalf.filled"
+        case .cometTails: "rays"
         }
     }
     public var note: String {
@@ -89,23 +108,32 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .cloudDive: "A dive through cumulus over the western Pacific. Light is followed into the clouds step by step, so they shade themselves and shine at their edges."
         case .canyonPass: "Low along the floor of Coprates Chasma, with walls kilometres high from survey heights. Craters, boulders and shadows are made as they come into view."
         case .transferSweep: "Every departure date is tried with every arrival date at once, over and over, while the launch window slides. Belt rocks move on orbits solved at the same time."
+        case .entryEarth: "Belly first into the air at 24 times the speed of sound. The shocked gas glows, sparks tear off the shield and lift holds the ship up where it is thin."
+        case .entryMars: "Thin air, so the ship has to go deep before it bites. Shocked carbon dioxide glows violet and white over the canyons."
+        case .entryTitan: "Titan's air reaches 600 km up and pulls hard once the ship is in it. Nitrogen with a little methane glows violet over the orange haze."
+        case .entryVenus: "Fast in from a transfer orbit, skimming the top of the thickest air of any rocky world. It takes two kilometres a second away in two minutes."
+        case .auroras: "The solar wind turns with the Sun and sends gusts and storms. The ovals brighten, spread and ripple with it, each world in its own light."
+        case .volcanoes: "Grains fly from each vent on their own paths under the pull of the moon, solved for every frame and run 60 times faster than in life."
+        case .cometTails: "Near the Sun the ice of 67P turns to gas. Dust trails along the orbit in a curve, and the solar wind blows the ions straight away from the Sun."
         }
     }
-    public var stage: Stage { switch self { case .marsWindow, .lagrange: .orrery; case .himalaya, .kraken: .surface; case .sunSynchronous, .molniya, .solarSail: .orbit; case .ringSkim, .cloudDive, .canyonPass: .skim; case .transferSweep: .orrery; default: .observer } }
+    public var stage: Stage { switch self { case .marsWindow, .lagrange: .orrery; case .himalaya, .kraken: .surface; case .sunSynchronous, .molniya, .solarSail: .orbit; case .ringSkim, .cloudDive, .canyonPass, .entryEarth, .entryMars, .entryTitan, .entryVenus: .skim; case .transferSweep: .orrery; default: .observer } }
     /// The three presets that look at the stars and not at a world.
     public var isObservatory: Bool { switch self { case .orion, .andromeda, .zodiac: true; default: false } }
-    /// The four scenes that show what the graphics chip does, with its readings on the screen.
-    public var isShowpiece: Bool { switch self { case .ringSkim, .cloudDive, .canyonPass, .transferSweep: true; default: false } }
+    /// Falls through the air of a world, with the readings of the heat shield on the screen.
+    public var isEntry: Bool { switch self { case .entryEarth, .entryMars, .entryTitan, .entryVenus: true; default: false } }
+    /// Scenes that play out on their own, without overlays: the four that show what the graphics chip does, with its readings on the screen, and the entries.
+    public var isShowpiece: Bool { switch self { case .ringSkim, .cloudDive, .canyonPass, .transferSweep: true; default: isEntry } }
     public static let showpieces = allCases.filter(\.isShowpiece)
     /// The path of a skim.
-    public var skim: SkimFlight? { switch self { case .ringSkim: .rings(date); case .cloudDive: .clouds; case .canyonPass: .canyon; default: nil } }
+    public var skim: SkimFlight? { switch self { case .ringSkim: .rings(date); case .cloudDive: .clouds; case .canyonPass: .canyon; default: isEntry ? SkimFlight.entry(subject) : nil } }
     /// What is drawn over their sky.
     public var sky: SkyOverlays { switch self { case .orion: SkyOverlays(names: true); case .zodiac: SkyOverlays(constellations: true, ecliptic: true, names: true); default: .none } }
     /// The body whose numbers the overlays show.
     public var subject: BodyID {
-        switch self { case .eclipse, .lagrange, .himalaya, .sunSynchronous, .molniya, .solarSail, .orion, .andromeda, .zodiac, .cloudDive, .transferSweep: .earth; case .saturnRings, .ringSkim: .saturn; case .galilean: .jupiter; case .marsWindow, .canyonPass: .mars; case .kraken: .titan }
+        switch self { case .eclipse, .lagrange, .himalaya, .sunSynchronous, .molniya, .solarSail, .orion, .andromeda, .zodiac, .cloudDive, .transferSweep, .entryEarth, .auroras: .earth; case .saturnRings, .ringSkim: .saturn; case .galilean: .jupiter; case .marsWindow, .canyonPass, .entryMars: .mars; case .kraken, .entryTitan: .titan; case .entryVenus: .venus; case .volcanoes: .io; case .cometTails: .churyumov }
     }
-    public var target: BodyID { switch self { case .eclipse: .moon; case .galilean: .io; case .lagrange, .marsWindow: subject; case .saturnRings, .ringSkim: .saturn; case .cloudDive: .moon; case .canyonPass: .phobos; case .transferSweep: .mars; case .himalaya: .moon; case .kraken: .saturn; case .sunSynchronous, .molniya, .solarSail, .orion, .andromeda, .zodiac: .moon } }
+    public var target: BodyID { switch self { case .eclipse: .moon; case .galilean: .io; case .lagrange, .marsWindow: subject; case .saturnRings, .ringSkim: .saturn; case .cloudDive: .moon; case .canyonPass: .phobos; case .transferSweep: .mars; case .himalaya: .moon; case .kraken: .saturn; case .sunSynchronous, .molniya, .solarSail, .orion, .andromeda, .zodiac: .moon; case .entryEarth: .moon; case .entryMars: .phobos; case .entryTitan: .saturn; case .entryVenus: .earth; case .auroras: .jupiter; case .volcanoes: .jupiter; case .cometTails: .churyumov } }
     public var overlays: ScienceOverlays {
         switch self {
         case .eclipse, .saturnRings: ScienceOverlays(shadow: true, scale: true)
@@ -115,10 +143,11 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .himalaya, .kraken: ScienceOverlays(scale: true)
         case .sunSynchronous, .molniya: ScienceOverlays(scale: true, forces: true)
         case .solarSail: ScienceOverlays(shadow: true, forces: true)
-        case .orion, .andromeda, .zodiac, .ringSkim, .cloudDive, .canyonPass, .transferSweep: .none
+        case .auroras, .volcanoes, .cometTails: ScienceOverlays(scale: true)
+        case .orion, .andromeda, .zodiac, .ringSkim, .cloudDive, .canyonPass, .transferSweep, .entryEarth, .entryMars, .entryTitan, .entryVenus: .none
         }
     }
-    public var warp: Double { switch self { case .eclipse, .saturnRings: 60; case .galilean: 600; case .marsWindow, .lagrange: 10_000; case .himalaya, .kraken: 1; case .sunSynchronous: 600; case .molniya, .solarSail: 1000; case .orion, .andromeda: 1; case .zodiac: 60; case .ringSkim, .cloudDive, .canyonPass, .transferSweep: 1 } }
+    public var warp: Double { switch self { case .eclipse, .saturnRings: 60; case .galilean: 600; case .marsWindow, .lagrange: 10_000; case .himalaya, .kraken: 1; case .sunSynchronous: 600; case .molniya, .solarSail: 1000; case .orion, .andromeda: 1; case .zodiac: 60; case .ringSkim, .cloudDive, .canyonPass, .transferSweep, .entryEarth, .entryMars, .entryTitan, .entryVenus, .volcanoes: 1; case .auroras: 60; case .cometTails: 600 } }
 
     public var landmark: Landmark? { switch self { case .himalaya: Landmark.named("Mount Everest", on: .earth); case .kraken: Landmark.named("Kraken Mare", on: .titan); default: nil } }
 
@@ -133,6 +162,20 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .galilean: return SkyEvents.eclipse(on: .jupiter, by: .io, after: start)?.time ?? start
         case .marsWindow: return ExplorationPreset.marsPlan?.departure ?? start
         case .lagrange, .sunSynchronous, .molniya, .solarSail, .orion, .andromeda, .ringSkim, .transferSweep: return start
+        case .volcanoes:
+            // Pele stands on the edge of the disc of its seat, in sunlight, with a crescent of Io beside it.
+            func fit(_ h: Double) -> Double { let t = start + h * 3600, sky = EphemerisSnapshot(time: t), q = Catalog.body(.io).orientation(at: t), light = -sky[.io].position.normalizedOrZero; return abs(q.act(Vent.of(.io)[0].direction).dot(light) - 0.66) + 1.2 * abs(q.act(SurfacePoint(latitude: -8, longitude: 104.7 + 84).direction).dot(light) + 0.62) }
+            return start + stride(from: 0.0, to: 43, by: 0.25).min { fit($0) < fit($1) }! * 3600
+        case .entryEarth, .entryMars, .entryTitan, .entryVenus: return SkimFlight.entry(subject)!.start
+        case .auroras:
+            // The first winter night of the far north when gusts reach all three worlds at once.
+            for h in stride(from: 0.0, to: 24 * 420, by: 3) { let t = start + h * 3600, sky = EphemerisSnapshot(time: t); if Catalog.body(.earth).pole.dot(sky[.earth].position.normalizedOrZero) > 0.3, SolarWind.around(.earth, in: sky).activity > 0.68, SolarWind.around(.jupiter, in: sky).activity > 0.5, SolarWind.around(.saturn, in: sky).activity > 0.5 { return t } }
+            return start
+        case .cometTails:
+            // The next pass closest to the Sun.
+            func far(_ d: Double) -> Double { Ephemeris.state(of: .churyumov, at: start + d * Astro.day).position.length }
+            for d in stride(from: 4.0, to: 2600, by: 4) where far(d) < far(d - 4) && far(d) < far(d + 4) && far(d) < 1.6 * Astro.au { return start + d * Astro.day }
+            return start
         case .cloudDive: return SkimFlight.clouds.start
         case .canyonPass: return SkimFlight.canyon.start
         case .zodiac:
@@ -185,6 +228,15 @@ public enum ExplorationPreset: String, CaseIterable, Identifiable, Sendable {
         case .zodiac:
             [View(name: "Winter zodiac", shot: ViewShot(.earth, .under(.zodiac(longitude: 72, latitude: 4), angle: 54), radii: 1.62, aim: .zodiac(longitude: 72, latitude: 4), field: 62)), View(name: "Summer zodiac", shot: ViewShot(.earth, .under(.zodiac(longitude: 262, latitude: 2), angle: 56), radii: 1.62, aim: .zodiac(longitude: 262, latitude: 2), field: 62)),
              View(name: "Wide view", shot: ViewShot(.earth, .under(.zodiac(longitude: 95, latitude: 10), angle: 70), radii: 1.62, aim: .zodiac(longitude: 95, latitude: 10), field: 92))]
+        case .auroras:
+            [View(name: "Earth", shot: ViewShot(.earth, .sunward(phase: 158, tilt: 62), radii: 2.0, field: 46)), View(name: "Jupiter", shot: ViewShot(.jupiter, .sunward(phase: 140, tilt: 78), radii: 2.2, field: 46)),
+             View(name: "Saturn", shot: ViewShot(.saturn, .sunward(phase: 134, tilt: -62), radii: 2.2, field: 46))]
+        case .volcanoes:
+            [View(name: "Io", shot: ViewShot(.io, .sunward(phase: 96, tilt: 8), radii: 3.3, field: 42)), View(name: "Pele", shot: ViewShot(.io, .ground(latitude: -8, longitude: 104.7 + 84), radii: 2.5, field: 44)),
+             View(name: "Enceladus", shot: ViewShot(.enceladus, .sunward(phase: 146, tilt: -10), radii: 6.2, shift: [0, 0.34], field: 40))]
+        case .cometTails:
+            [View(name: "Tails", shot: ViewShot(.churyumov, .sunward(phase: 78, tilt: 24), distance: 21_000_000, aim: .tail(0.42), shift: [0.10, 0.30], field: 46)), View(name: "Coma", shot: ViewShot(.churyumov, .sunward(phase: 70, tilt: 20), distance: 2_600_000, field: 13)),
+             View(name: "Nucleus", shot: ViewShot(.churyumov, .sunward(phase: 96, tilt: 12), radii: 7, field: 42))]
         default: []
         }
     }
