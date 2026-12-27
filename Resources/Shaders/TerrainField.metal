@@ -62,8 +62,10 @@ static float3 orbitHash(float3 id) {
 /// Edge distance and value of random cells.
 static float2 terrainCells(float3 p, uint seed) {
     float3 base = floor(p); float first = 9, second = 9, value = 0;
-    for (int k = 0; k < 27; k++) {
-        float3 id = base + float3(k % 3 - 1, k / 3 % 3 - 1, k / 9 - 1), r = terrainRandom(terrainHash(int3(id), seed)); float d = length(id + 0.2 + 0.6 * r - p);
+    // The middle cell goes first, so that most of the others drop out.
+    for (int j = 0; j < 27; j++) {
+        int k = (j + 13) % 27; float3 id = base + float3(k % 3 - 1, k / 3 % 3 - 1, k / 9 - 1), gap = max(abs(id + 0.5 - p) - 0.3, 0.0); if (dot(gap, gap) >= second * second) continue;        // its point cannot be near enough
+        float3 r = terrainRandom(terrainHash(int3(id), seed)); float d = length(id + 0.2 + 0.6 * r - p);
         if (d < first) { second = first; first = d; value = r.x; } else if (d < second) second = d;
     }
     return float2(second - first, value);
@@ -74,10 +76,12 @@ static void landform(constant Landform &l, float3 e, thread float &h, thread flo
     float3 w = e / l.direction.w; float x = length(w); if (x >= 2) return;
     float2 q = float2(dot(w, l.axis.xyz), dot(w, cross(l.direction.xyz, l.axis.xyz))); float H = l.shape.y, p = l.shape.z, ratio = l.axis.w; uint seed = uint(l.shape.w); int kind = int(l.shape.x);
     if ((kind == 3 || kind == 5 || kind == 8) && abs(q.x) >= 1) return;
+    // Long and narrow shapes have faded away well before the edge of their circle.
+    if ((kind == 3 && abs(q.y) > 5.0 * ratio) || (kind == 5 && abs(q.y) > 4.0 * ratio) || (kind == 8 && abs(q.y) > 3.2 * ratio)) return;
     switch (kind) {
         case 1: {                   // crater
             float y = x * (1 + 0.08 * terrainFbm(w * 3, seed, 3)), rim = y < 1 ? smoothstep(0.72, 1.0, y) : exp(-(y - 1) * 5);
-            h += -H * (1 - smoothstep(0.52, 1.0, y)) + 0.24 * H * rim * (1 - smoothstep(1.6, 2.0, x)) + p * H * max(0.0, 1 - x / 0.2) * (0.8 + 0.5 * terrainNoise(w * 14, seed + 9)); break; }
+            h += -H * (1 - smoothstep(0.52, 1.0, y)) + 0.24 * H * rim * (1 - smoothstep(1.6, 2.0, x)) + (x < 0.2 ? p * H * (1 - x / 0.2) * (0.8 + 0.5 * terrainNoise(w * 14, seed + 9)) : 0.0); break; }
         case 2: {                   // volcano
             float y = x * (1 + 0.10 * terrainFbm(w * 3, seed, 3)), slope = max(0.0, 1 - y);
             h += H * (slope * (0.75 + 0.25 * slope) + p * (1 - smoothstep(0.90, 1.0, y))) - 0.12 * H * (1 - smoothstep(0.10, 0.13, x)); break; }
@@ -95,7 +99,7 @@ static void landform(constant Landform &l, float3 e, thread float &h, thread flo
             h += H * slope * (1 - slope * 0.15) * (1 + (0.30 - 1.1 * abs(n) - 0.6 * abs(m)) * smoothstep(0.0, 0.25, x)); break; }
         case 7: case 13: {          // plain, with or without churning cells
             float mask = 1 - smoothstep(0.80, 1.02, x + 0.20 * terrainFbm(w * 3, seed, 4)), level = H + 0.05 * (h - H);
-            if (l.shape.x > 12) level += 90 * (smoothstep(0.0, 0.22, terrainCells(w * p, seed).x) - 0.7);
+            if (l.shape.x > 12 && mask > 0) level += 90 * (smoothstep(0.0, 0.22, terrainCells(w * p, seed).x) - 0.7);
             h += (level - h) * mask; break; }
         case 8: {                   // cliff
             float window = 1 - smoothstep(0.55, 1.0, abs(q.x)), v = q.y / ratio + 0.35 * terrainFbm(w * 5, seed, 4), up = smoothstep(-0.12, 0.12, v);
@@ -104,7 +108,7 @@ static void landform(constant Landform &l, float3 e, thread float &h, thread flo
             float shore = 1 - x - 0.75 * terrainFbm(w * 3.2, seed, 6) * smoothstep(0.25, 0.7, x);
             if (shore > 0) { h = H; sea = 1; } else h = H + (max(h, H + 2) - H) * smoothstep(0.0, 0.22, -shore); break; }
         case 10: {                  // broken ice
-            float mask = 1 - smoothstep(0.7, 1.0, x + 0.35 * terrainFbm(w * 3, seed, 3)); float2 c = terrainCells(w * p, seed); float top = smoothstep(0.02, 0.10, c.x);
+            float mask = 1 - smoothstep(0.7, 1.0, x + 0.35 * terrainFbm(w * 3, seed, 3)); if (mask <= 0) break; float2 c = terrainCells(w * p, seed); float top = smoothstep(0.02, 0.10, c.x);
             h += mask * H * ((c.y - 0.35) * top - 0.45 * (1 - top)); break; }
         case 11:                    // lava lake
             h += -H * (1 - smoothstep(0.93, 1.0, x * (1 + 0.14 * terrainFbm(w * 3, seed, 3)))); break;
@@ -118,7 +122,7 @@ static float landformTint(constant Landform &l, float3 e, thread float3 &albedo)
     float2 q = float2(dot(w, l.axis.xyz), dot(w, cross(l.direction.xyz, l.axis.xyz))); uint seed = uint(l.shape.w); int kind = int(l.shape.x);
     // Long shapes end at both tips, so most of the ground around them needs no more work.
     if ((kind == 3 || kind == 5 || kind == 8) && abs(q.x) >= 1) return 0;
-    if (kind == 3 && abs(q.y) > 2.95 * l.axis.w) return 0;
+    if ((kind == 3 && abs(q.y) > 2.95 * l.axis.w) || (kind == 5 && abs(q.y) > 3.6 * l.axis.w) || (kind == 8 && abs(q.y) > 1.7 * l.axis.w)) return 0;
     float n = terrainFbm(w * 4, seed + 21, 4), mask = 0, glow = 0;
     switch (int(l.shape.x)) {
         case 1: mask = (1 - smoothstep(0.55, 1.25, x + 0.2 * n)) * (0.75 + 0.4 * n) ; break;

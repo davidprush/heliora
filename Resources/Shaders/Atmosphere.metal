@@ -176,12 +176,12 @@ kernel void cloudMarch(uint2 id [[thread_position_in_grid]], constant AirFrame &
     float c = dot(d, L), through = 1, reach = 0, weight = 0; float3 sum = 0, from = float3(0, 0, r); float jitter = fract(52.9829189 * fract(0.06711056 * id.x + 0.00583715 * id.y));
     float ph[3]; for (int k = 0; k < 3; k++) { float f = pow(0.55, float(k)), g1 = 0.80 * f, g2 = -0.25 * f; ph[k] = mix((1 - g1 * g1) / pow(1 + g1 * g1 - 2 * g1 * c, 1.5), (1 - g2 * g2) / pow(1 + g2 * g2 - 2 * g2 * c, 1.5), 0.42) * 0.25 * pow(0.62, float(k)); }
     if (t1 > t0 && t0 < limit && a.deck.z > 0) {
-        const int steps = 72; float full = a.deck.z, size = a.puff.x / 3.2, way = t0, gap = 0, slim = inside ? 1e6 : thick / ((h > 25 ? 6.5 : 11.0) * max(abs(dot(from + d * t0, d) / length(from + d * t0)), 0.09));
+        const int steps = 72; float full = a.deck.z, size = a.puff.x / 3.2, way = t0, gap = 0, slim = inside ? 1e6 : thick / ((h > 25 ? 4.0 : 11.0) * max(abs(dot(from + d * t0, d) / length(from + d * t0)), 0.09));
         for (int i = 0; i < steps; i++) {
             // Steps grow with distance, and long ones pass over clear air.
             float dt = min(clamp(way * 0.018, 0.12 * size, 3.0 * size) * gap_(gap), slim), t = way + dt * jitter; way += dt; if (t > t1) break; float3 p = from + d * t; float height = length(p) - a.shape.x, cover = coverAt(a, weather, p), dense = cloudAt(a, puffs, cover, body + dBody * t, height, t < 30 * size); if (dense <= 0.001) { gap += 1; continue; } gap = 0;
             // Three steps towards the Sun, each longer than the one before.
-            float shade = 0, at = 0, next = thick * 0.06; for (int k = 0; k < 3; k++) { float m = at + next * 0.5; float3 g = p + L * m; shade += cloudAt(a, puffs, cover, body + dBody * t + sBody * m, length(g) - a.shape.x, false) * next; at += next; next *= 2.6; }
+            float shade = 0, at = 0, next = thick * 0.06; for (int k = 0; k < (h > 25 ? 2 : 3); k++) { float m = at + next * 0.5; float3 g = p + L * m; shade += cloudAt(a, puffs, cover, body + dBody * t + sBody * m, length(g) - a.shape.x, false) * next; at += next; next *= 2.6; }
             float up = length(p), depth = shade * full; float3 sun = sunFromSpace(a, table, up, dot(p, L) / up) * a.sun.w * a.side.w / M_PI_F; float glow = 0; for (int k = 0; k < 3; k++) glow += ph[k] * exp(-depth * pow(0.38, float(k)));
             float powder = 1 - 0.55 * exp(-dense * full * 0.5 - depth * 1.4); float x = saturate((height - a.deck.x) / thick); float3 light = sun * glow * powder * 4.6 + a.sky.rgb * (0.38 + 0.62 * x);
             float step_ = exp(-dense * full * dt), part = through * (1 - step_); sum += a.cloud.rgb * light * part; reach += t * part; weight += part; through *= step_; if (through < 0.05) { through = 0; break; }

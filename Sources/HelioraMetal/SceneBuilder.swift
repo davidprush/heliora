@@ -68,6 +68,8 @@ public struct RenderScene {
     var air: AirScene?
     var ice: IceScene?
     var plasma: PlasmaData?
+    /// Gas that bends the light behind it.
+    var hotGas: [HotGas] = []
     var dustRings: [SphereInstance] = []
     /// How many sprites lie beyond the air.
     var farSprites = 0
@@ -275,10 +277,7 @@ public final class SceneBuilder {
         scene.frame.shadowMatrix = SceneBuilder.shadowMatrix(sun: q.inverse.act(sun).float)
         scene.frame.shipState = SIMD4(Float(sim.driveThrottle), Float(sim.radiatorLoad.clamped(0, 1)), m, Float(options.bloom))
         SceneBuilder.showPanels(sim.systems, in: &scene)
-        let toBody = eph[reference].position - ship, r = Catalog.body(reference).radius, look = BodyAppearance.of(reference)
-        let cover = Float(min(1, pow(r / max(toBody.length, r), 2))), lit = Float(max(0.06, (1 - toBody.normalizedOrZero.dot(sun)) / 2))
-        scene.frame.planetLight = SIMD4(toBody.normalizedOrZero.float, reference == .sol ? 0 : cover)
-        scene.frame.planetColor = SIMD4(look.tint * lit, 0)
+        PlanetGlow.strongest(at: ship, in: eph)?.apply(to: &scene.frame)
         if scene.showsShip { addPlumes(sim, origin: ship - camera, axes: (x, y, z), to: &scene) }
 
         if scene.showsShip, sim.surface.gearExtension > 0.01 {
@@ -368,12 +367,18 @@ public final class SceneBuilder {
             let arm = ship - center, l = air.light(at: arm.length - body.figure.radius(body.orientation(at: sim.time).inverse.act(arm).normalizedOrZero)), k = Float(air.opacity)
             scene.frame.shipSun = SIMD4(simd_mix([1, 0.965, 0.91], l.sun, SIMD3(repeating: k)), 0); scene.frame.shipSky = SIMD4((l.sky * 0.5 + SIMD3(repeating: (l.sky.x + l.sky.y + l.sky.z) / 6)) * k * 0.8, k)
         }
-        let heat = sim.readings.heating
-        if heat > 0.02, scene.showsShip {
-            let turning = (body.pole * (2 * .pi / max(body.dayLength, 1))).cross(ship - center), flow = (sim.ship.local.velocity - turning).normalizedOrZero, level = Float(min(1, pow(heat / 1.1, 0.55)))
+        let entry = EntryFlow(mach: sim.readings.mach, density: sim.readings.airDensity / 1.225, heating: sim.readings.heating)
+        if entry.level > 0, scene.showsShip {
+            let turning = (body.pole * (2 * .pi / max(body.dayLength, 1))).cross(ship - center), flow = (sim.ship.local.velocity - turning).normalizedOrZero, level = Float(entry.level)
             let local = sim.ship.attitude.inverse.act(flow), front = abs(local.x) * 0.034 + abs(local.y) * 0.018 + abs(local.z) * 0.007, tone = SceneBuilder.entryColor(id)
             scene.frame.flow = SIMD4(flow.float, level)
-            scene.plasma = PlasmaData(nose: SIMD4((ship - camera + flow * front).float, 0.30), back: SIMD4((-flow).float, 0.021), color: SIMD4(tone.cool, level * level * 0.62), shape: SIMD4(tone.hot, 3.7))
+            scene.plasma = PlasmaData(nose: SIMD4((ship - camera + flow * front).float, 0.30), back: SIMD4((-flow).float, 0.021), color: SIMD4(tone.cool, level * level * 0.62), shape: SIMD4(tone.hot, 3.7),
+                                      flow: SIMD4(Float(0.40 + entry.standoff.clamped(0, 0.45)), Float(entry.ions), Float(entry.mach), Float(entry.density)))
+            let from = (ship - camera - flow * 0.020).float, back = -flow.float
+            if entry.trail > 0.05 {
+                scene.plumes.append(PlumeInstance(origin: SIMD4(from, Float(entry.trail)), axis: SIMD4(back, 0.0125), color: SIMD4(tone.cool, level * level * 0.80), shape: SIMD4(3, 9.1, 0, level)))
+            }
+            scene.hotGas.append(HotGas(from: from, to: from + back * 0.22, near: 0.016, far: 0.030, strength: Float(entry.shimmer), seed: 11))
         }
         if let ice = IceScene(planet: id, camera: camera - center, sun: (-camera).normalizedOrZero, share: Eclipse.sunlight(at: camera, in: sim.ephemeris).view.share, time: sim.time) { scene.ice = ice; scene.frame.flow.w = -1 }
     }
@@ -444,22 +449,29 @@ public final class SceneBuilder {
         return simd_float4x4(columns: (SIMD4(r.x * k, u.x * k, f.x * k / 2, 0), SIMD4(r.y * k, u.y * k, f.y * k / 2, 0), SIMD4(r.z * k, u.z * k, f.z * k / 2, 0), SIMD4(0, 0, 0.5, 1)))
     }
 
-    private func addPlumes(_ sim: Simulation, origin: Vec3, axes: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>), to scene: inout RenderScene) {
-        let o = origin.float, m: Float = 0.001, throttle = Float(sim.driveThrottle)
+    /// Jets of the open thruster ports. The gas has no light of its own.
+    static func puffs(_ open: [Float], origin o: SIMD3<Float>, axes: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)) -> [PlumeInstance] {
         func world(_ p: SIMD3<Float>) -> SIMD3<Float> { axes.0 * p.x + axes.1 * p.y + axes.2 * p.z }
-        if throttle > 0.002 {
-            let power = 0.35 + 0.65 * throttle
-            scene.plumes.append(PlumeInstance(origin: SIMD4(o + world(MeridianMesh.nozzleExit) * m, 92 * power * m), axis: SIMD4(-axes.0, 3.5 * m), color: SIMD4(0.10, 0.36, 1.25, 1.5 * power), shape: SIMD4(0, 1.7, 0, 0)))
-            for p in MeridianMesh.auxiliaryExits { scene.plumes.append(PlumeInstance(origin: SIMD4(o + world(p) * m, 34 * power * m), axis: SIMD4(-axes.0, 1.6 * m), color: SIMD4(0.12, 0.40, 1.3, 1.1 * power), shape: SIMD4(0, p.y, 0, 0))) }
+        return zip(MeridianMesh.thrusters, open).enumerated().compactMap { i, use in
+            let (t, k) = use
+            guard k > 0 else { return nil }
+            return PlumeInstance(origin: SIMD4(o + world(t.position + t.direction * 0.08) * 0.001, (7 + 9 * k) * 0.001), axis: SIMD4(world(t.direction), 1.7 * 0.001), color: SIMD4(0.86, 0.94, 1.0, 1.5 * (0.35 + 0.65 * k)), shape: SIMD4(1, Float(i) * 2.3, 0, k))
         }
-        let push = sim.rcsActivity.float, twist = sim.rotationActivity.float
-        guard simd_length(push) > 0.01 || simd_length(twist) > 0.05 else { return }
-        for (i, t) in MeridianMesh.thrusters.enumerated() {
-            // A thruster fires when its reaction helps the demanded force or torque.
-            let force = -t.direction, torque = simd_cross(t.position, force) / 20
-            let use = simd_dot(force, push) + simd_dot(torque, twist) * 1.2
-            if use > 0.15 { scene.plumes.append(PlumeInstance(origin: SIMD4(o + world(t.position) * m, 9 * min(1, use) * m), axis: SIMD4(world(t.direction), 0.75 * m), color: SIMD4(0.62, 0.80, 1.0, 0.9 * min(1, use)), shape: SIMD4(1, Float(i) * 2.3, 0, 0))) }
-        }
+    }
+    /// The main torch and its two helpers, and the hot gas behind them. Air around the ship keeps the plume narrow.
+    static func torch(_ throttle: Float, air: Float, origin o: SIMD3<Float>, axes: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>), to scene: inout RenderScene) {
+        guard throttle > 0.002 else { return }
+        func world(_ p: SIMD3<Float>) -> SIMD3<Float> { (axes.0 * p.x + axes.1 * p.y + axes.2 * p.z) * 0.001 }
+        let power = 0.35 + 0.65 * throttle, exit = o + world(MeridianMesh.nozzleExit), long = 96 * power * 0.001
+        scene.plumes.append(PlumeInstance(origin: SIMD4(exit, long), axis: SIMD4(-axes.0, 3.6 * 0.001), color: SIMD4(0.10, 0.36, 1.25, 1.35 * power), shape: SIMD4(0, 1.7, air, throttle)))
+        for p in MeridianMesh.auxiliaryExits { scene.plumes.append(PlumeInstance(origin: SIMD4(o + world(p), 36 * power * 0.001), axis: SIMD4(-axes.0, 1.65 * 0.001), color: SIMD4(0.12, 0.40, 1.3, 1.0 * power), shape: SIMD4(0, p.y, air, throttle))) }
+        scene.hotGas.append(HotGas(from: exit - axes.0 * 0.003, to: exit - axes.0 * long * 1.5, near: 0.0062, far: 0.013, strength: (0.45 + 0.55 * air) * power, seed: 3))
+    }
+
+    private func addPlumes(_ sim: Simulation, origin: Vec3, axes: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>), to scene: inout RenderScene) {
+        let o = origin.float, throttle = Float(sim.driveThrottle)
+        SceneBuilder.torch(throttle, air: Float((sim.readings.airDensity / 0.05).clamped(0, 1)), origin: o, axes: axes, to: &scene)
+        scene.plumes += SceneBuilder.puffs(ReactionControl.openings(push: sim.rcsActivity.float, turn: sim.rotationActivity.float), origin: o, axes: axes)
     }
 
     private func addFlightOrbits(_ sim: Simulation, camera: Vec3, scale: Float, to scene: inout RenderScene) {
@@ -739,11 +751,12 @@ public final class SceneBuilder {
     private func scale(_ size: SIMD2<Float>) -> Float { max(1, size.y / 900) }
 
     /// A body as it really is at a moment, with its neighbours, shadows and tails. The viewer stands at an angle from the Sun as seen from the body.
-    public func closeUp(_ id: BodyID, at time: SimulationTime, phase: Double, tilt: Double = 0, fill: Double = 0.6, distance: Double? = nil, aim: Vec3 = .zero, size: SIMD2<Float>, options: RenderOptions, clock: Double, fieldOfView: Double = 24) -> RenderScene {
+    /// `level` holds the camera upright over the ground below it, not along the axis of the body.
+    public func closeUp(_ id: BodyID, at time: SimulationTime, phase: Double, tilt: Double = 0, fill: Double = 0.6, distance: Double? = nil, aim: Vec3 = .zero, size: SIMD2<Float>, options: RenderOptions, clock: Double, fieldOfView: Double = 24, level: Bool = false) -> RenderScene {
         let eph = EphemerisSnapshot(time: time), body = Catalog.body(id), here = eph[id].position, sun = (-here).normalizedOrZero, pole = body.orientation(at: time).act([0, 0, 1])
         let side = pole.cross(sun).normalizedOrZero, high = sun.cross(side), a = phase.radians, b = tilt.radians
         let out = (sun * cos(a) + side * sin(a)) * cos(b) + high * sin(b), reach = body.ring.map { $0.opacity > 0.5 ? $0.outer : 1.3 } ?? 1
-        let far = distance ?? body.radius * reach / sin(fieldOfView.radians / 2 * fill), pose = CameraPose(position: out * far, forward: aim - out * far, up: pole, fieldOfView: fieldOfView, near: far * 1e-4)
+        let far = distance ?? body.radius * reach / sin(fieldOfView.radians / 2 * fill), pose = CameraPose(position: out * far, forward: aim - out * far, up: level ? out : pole, fieldOfView: fieldOfView, near: far * 1e-4)
         var scene = begin(pose, size: size, options: options, clock: clock)
         for other in Catalog.family(of: id) + (id == .sol ? [] : [Catalog.body(.sol)]) {
             add(other, center: eph[other.id].position - here - pose.position, radius: other.radius, sun: -eph[other.id].position, time: time, clock: clock, to: &scene, size: size, brightness: 1, sky: eph)
@@ -788,13 +801,9 @@ public final class SceneBuilder {
         scene.frame.shadowMatrix = SceneBuilder.shadowMatrix(sun: sun.float)
         scene.frame.shipState = SIMD4(Float(throttle), Float(heat), 0.001, Float(options.bloom))
         if let systems { SceneBuilder.showPanels(systems, in: &scene) }
-        scene.frame.planetLight = SIMD4(0, 0, -1, 0.35)
-        scene.frame.planetColor = SIMD4(0.25, 0.42, 0.75, 0)
-        if throttle > 0 {
-            let o = (-pose.position).float, power = Float(0.35 + 0.65 * throttle)
-            scene.plumes = [PlumeInstance(origin: SIMD4(o + MeridianMesh.nozzleExit * 0.001, 0.060 * power), axis: SIMD4(-1, 0, 0, 0.0035), color: SIMD4(0.10, 0.36, 1.25, 1.4 * power), shape: SIMD4(0, 1.7, 0, 0))]
-            for p in MeridianMesh.auxiliaryExits { scene.plumes.append(PlumeInstance(origin: SIMD4(o + p * 0.001, 0.022 * power), axis: SIMD4(-1, 0, 0, 0.0016), color: SIMD4(0.12, 0.40, 1.3, power), shape: SIMD4(0, p.y, 0, 0))) }
-        }
+        // Earthlight from below, as in a low orbit.
+        PlanetGlow(.earth, from: .zero, center: [0, 0, -10_800], radius: 6371, sun: sun).apply(to: &scene.frame)
+        SceneBuilder.torch(Float(throttle), air: 0, origin: (-pose.position).float, axes: ([1, 0, 0], [0, 1, 0], [0, 0, 1]), to: &scene)
         return scene
     }
 }

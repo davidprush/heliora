@@ -110,15 +110,15 @@ public final class Renderer {
         writeDepth = depth(.greaterEqual, write: true); readDepth = depth(.greaterEqual, write: false)
         noDepth = depth(.always, write: false); shadowDepth = depth(.lessEqual, write: true)
 
-        func post(_ name: String, _ format: MTLPixelFormat) throws -> MTLRenderPipelineState {
+        func post(_ name: String, _ format: MTLPixelFormat, vertex: String = "screenVertex") throws -> MTLRenderPipelineState {
             let d = MTLRenderPipelineDescriptor()
-            d.vertexFunction = library.makeFunction(name: "screenVertex")
+            d.vertexFunction = library.makeFunction(name: vertex)
             d.fragmentFunction = library.makeFunction(name: name)
             d.colorAttachments[0].pixelFormat = format
             return try device.makeRenderPipelineState(descriptor: d)
         }
         bright = try post("brightFragment", Renderer.hdr); down = try post("downFragment", Renderer.hdr)
-        finish = try post("finishFragment", .bgra8Unorm)
+        finish = try post("finishFragment", .bgra8Unorm, vertex: "finishVertex")
         let d = MTLRenderPipelineDescriptor()
         d.vertexFunction = library.makeFunction(name: "hullShadowVertex")
         d.depthAttachmentPixelFormat = Renderer.depthFormat
@@ -425,7 +425,12 @@ public final class Renderer {
         var small: [SphereInstance] = []
         for s in scene.spheres {
             let away = simd_length(SIMD3(s.center.x, s.center.y, s.center.z))
-            if s.center.w > away * 0.12, let own = surface(kind: Int(s.axisY.w), samples: samples) { instances(small, p.surface, writeDepth); small = []; instances([s], own, writeDepth) } else { small.append(s) }
+            if s.center.w > away * 0.12, let own = surface(kind: Int(s.axisY.w), samples: samples) {
+                instances(small, p.surface, writeDepth); small = []
+                var near = s; let first = Int(s.ground.x), seen = s.ground.y > 0 ? LandformView.seen(LandformList.shared.values[first..<first + Int(s.ground.y)], on: s, frame: frame) : []
+                if s.ground.y > 0, let list = store(seen) { near.ground.x = 0; near.ground.y = Float(seen.count); e.setFragmentBuffer(list.0, offset: list.1, index: 5) } else if seen.isEmpty { near.ground.y = 0 }
+                instances([near], own, writeDepth); e.setFragmentBuffer(landforms, offset: 0, index: 5)
+            } else { small.append(s) }
         }
         instances(small, p.surface, writeDepth)
         instances(scene.underlay, p.surface, readDepth)
@@ -502,7 +507,7 @@ public final class Renderer {
         m.dispatchThreads(MTLSize(width: 1, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1)); m.endEncoding()
 
         // Bloom: shrink the bright parts step by step, then add them back while growing.
-        func pass(_ state: MTLRenderPipelineState, _ sources: [MTLTexture], to out: MTLTexture, keep: Bool = false) throws {
+        func pass(_ state: MTLRenderPipelineState, _ sources: [MTLTexture], to out: MTLTexture, keep: Bool = false, more: (MTLRenderCommandEncoder) -> Void = { _ in }) throws {
             let d = MTLRenderPassDescriptor()
             d.colorAttachments[0].texture = out
             d.colorAttachments[0].loadAction = keep ? .load : .dontCare
@@ -512,13 +517,18 @@ public final class Renderer {
             e.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 0)
             e.setFragmentBuffer(t.eye, offset: 0, index: 1)
             for (i, s) in sources.enumerated() { e.setFragmentTexture(s, index: i) }
+            more(e)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             e.endEncoding()
         }
         try pass(bright, [t.resolved], to: t.downs[0])
         for i in 1..<Renderer.bloomLevels { try pass(down, [t.downs[i - 1]], to: t.downs[i]) }
         for i in (1..<Renderer.bloomLevels).reversed() { try pass(grow, [t.downs[i]], to: t.downs[i - 1], keep: true) }
-        try pass(finish, [t.resolved, t.downs[0]], to: target)
+        var last = PostEffects.uniforms(for: scene, aspect: Float(target.width) / Float(target.height))
+        try pass(finish, [t.resolved, t.downs[0], noise], to: target) { e in
+            e.setVertexBytes(&last, length: MemoryLayout<PostUniforms>.stride, index: 1); e.setVertexTexture(t.resolved, index: 0)
+            e.setFragmentBytes(&last, length: MemoryLayout<PostUniforms>.stride, index: 2)
+        }
     }
 
     // MARK: Pictures and timing

@@ -1,7 +1,7 @@
 import HelioraCore
 import simd
 
-// These mirror the structs in Atmosphere.metal and Rings.metal.
+// These mirror the structs in Atmosphere.metal, Rings.metal and Exhaust.metal.
 
 struct AirFrameData {
     var rayleigh = SIMD4<Float>.zero, dust = SIMD4<Float>.zero, absorbed = SIMD4<Float>.zero, throwing = SIMD4<Float>.zero, layer = SIMD4<Float>.zero, shape = SIMD4<Float>.zero
@@ -17,7 +17,7 @@ struct IceFrameData {
     var grid = SIMD4<Float>.zero, sun = SIMD4<Float>.zero, light = SIMD4<Float>.zero, back = SIMD4<Float>.zero
 }
 
-struct PlasmaData { var nose: SIMD4<Float>, back: SIMD4<Float>, color: SIMD4<Float>, shape: SIMD4<Float> }
+struct PlasmaData { var nose: SIMD4<Float>, back: SIMD4<Float>, color: SIMD4<Float>, shape: SIMD4<Float>, flow: SIMD4<Float> }
 
 /// The air around a camera that is close to a body.
 struct AirScene {

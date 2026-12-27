@@ -2,7 +2,7 @@
 
 A native Solar System flight simulator for Apple Silicon Macs, set in the year 2549 and written in Swift, SwiftUI and Metal.
 
-![The Great Rift in the Milky Way, from the ship](docs/screenshots/v160/v160-03-heart-of-the-milky-way-dark.png)
+![ISV Meridian under full torch over the Earth](docs/screenshots/v170/v170-20-ship-earthshine.png)
 
 - **Take the tour.** One click starts an eleven-minute guided flight from Sol to Pluto, with captions and live figures.
 - **Look up.** 15,341 real stars at their places, brightness and colour, the Milky Way with its dark rift, and all 88 constellations.
@@ -10,6 +10,7 @@ A native Solar System flight simulator for Apple Silicon Macs, set in the year 2
 - **Open a scene.** Thirteen presets show an eclipse, Saturn's ring shadow, a Mars transfer window, a solar sail, Andromeda by telescope and more.
 - **See the science.** Overlays draw orbits, shadow cones, Lagrange points, scale and small forces over the view, in light or dark.
 - **Fly ISV Meridian.** Six degrees of freedom, real gravity, a fusion torch with a 1,497 km/s budget, and radiators that glow as they load up.
+- **See light behave.** Brushed titanium and dark heat tiles pick up earthshine, the ochre of Mars and the amber of Jupiter. Shadows sharpen near what casts them, and the torch stands in shock diamonds.
 - **Land.** Stand on the Moon, Mars, Earth or any world with solid ground. Heights for those three come from NASA and NOAA surveys, and 74 landmarks are a click away.
 - **Fly through air.** Skies change colour with height and Sun, clouds have depth, and a fast entry wraps the ship in glowing gas.
 - **Drift among the rings.** Saturn's bands sit at their real distances. Fly in and they break up into tumbling ice.
@@ -31,6 +32,16 @@ A native Solar System flight simulator for Apple Silicon Macs, set in the year 2
 - **Sound made live.** Hear the torch through the hull, or switch to realistic vacuum.
 - **Keyboard, mouse or controller.** Xbox, PlayStation and MFi controllers connect while you fly.
 - **Private.** No accounts, no network access and no analytics.
+
+| Warm light from Mars | Shock diamonds in the torch |
+| --- | --- |
+| ![The ship over the daylit limb of Mars](docs/screenshots/v170/v170-22-ship-mars-fill.png) | ![The torch from the side](docs/screenshots/v170/v170-26-ship-plume.png) |
+| **Entry over the Earth** | **Saturn, lit from behind** |
+| ![Shock and ion glow around the ship](docs/screenshots/v170/v170-28-entry-earth.png) | ![Saturn's rings and shadow](docs/screenshots/v170/v170-38-world-saturn-backlit.png) |
+| **Low over the Moon** | **Thrusters on every side** |
+| ![Craters near the terminator](docs/screenshots/v170/v170-42-world-moon-relief.png) | ![Thruster puffs on the Flight Deck](docs/screenshots/v170/v170-05-flight-deck-ship-rcs-dark.png) |
+
+From 1.6.0:
 
 | Orion with its constellations | Andromeda by telescope |
 | --- | --- |
@@ -94,7 +105,7 @@ From Sim Phase 1:
 | **Catalog** | **Events** |
 | ![Catalog with live distances](docs/screenshots/sim1-08-solar-atlas-catalog.png) | ![Predicted events in light mode](docs/screenshots/sim1-11-solar-atlas-events-light.png) |
 
-Every picture is in [docs/screenshots](docs/screenshots). Those in [v160](docs/screenshots/v160) show this version.
+Every picture is in [docs/screenshots](docs/screenshots). Those in [v170](docs/screenshots/v170) show this version.
 
 ## Install
 
@@ -176,13 +187,14 @@ scripts/build_dmg.sh
 
 `python3 scripts/make_sky.py` rebuilds the star file from Wikidata. The finished file is in the repository, so a build does not need it.
 
-The script writes `dist/Heliora-1.6.0.dmg` with its checksums.
+The script writes `dist/Heliora-1.7.0.dmg` with its checksums.
 
 | Command | Result |
 | --- | --- |
-| `HelioraApp --capture-screenshots <folder>` | The numbered, `m1-`, `sim1-`, `sim2-`, `v130-`, `v140-`, `v150-` and `v160-` screenshots, 2560×1600. Add `--only v160-` for one set |
+| `HelioraApp --capture-screenshots <folder>` | The numbered, `m1-`, `sim1-`, `sim2-`, `v130-`, `v140-`, `v150-`, `v160-` and `v170-` screenshots, 2560×1600. Add `--only v170-` for one set |
 | `HelioraApp --capture-screenshots <folder> --showcase-stop 6` | One stop of the tour. `--leg`, `--share` and `--light` choose the moment and the look |
 | `HelioraApp --render-scenes <folder> --showcase-times 30,120` | The tour's view at those seconds, without panels |
+| `HelioraApp --render-scenes <folder> --only cinema` | The ship, exhaust, entry and planet views of 1.7.0, without panels |
 | `HelioraApp --benchmark-metal` | Frame times off screen at 2560×1600. Add `--only Showcase` for part of it |
 | `HelioraApp --verify-recording <file>` | Replays a recorded flight and checks that it ends in the same state |
 | `HelioraApp --self-check` | Opens every page live for a few seconds and reports what it drew |
@@ -218,6 +230,10 @@ Some things are simplified or invented:
 - Ceres, Vesta and the comets follow fixed orbits from today's elements. Real comets are nudged by planets and by their own jets, so their places and the event dates in 2549 are illustrative.
 - Heights of Earth, Mars and the Moon are measured, with a point every few kilometres. Finer ground, and all ground on other worlds, is made up to fit each world. Details are in [docs/LANDMARKS.md](docs/LANDMARKS.md).
 - Drag and entry heating follow standard engineering formulas. In Free Flight the ship is never damaged.
+- The gap between the ship and its entry shock follows a standard formula for blunt bodies. The glow, its colours and the length of its trail are drawn to look right, not solved.
+- Light that a planet throws on the ship uses one mean colour for each world. It does not know which clouds or seas are below.
+- The torch shows shock diamonds in open space, where a real plume would spread and lose them. They are there for looks.
+- The small craters and ridges you see close to a world from orbit are made up. So are many craters under about 150 km on the Moon and Mars, which are added to the measured heights.
 - The ring ice stands farther apart than the real thing, so that a ship can fly in it. Jupiter's rings are shown brighter than an eye would see.
 - The giants have no ground. The ship floats near their cloud tops.
 - Planned trips are solved around the Sun alone and then flown in the full gravity field. The flight computer makes small corrections on the way.
@@ -240,7 +256,7 @@ MLX positions the asteroid belt and the beacons on the GPU. Heliora checks it ag
 
 ## Next
 
-[The roadmap](docs/ROADMAP-2.0.0.md) puts the simulator first. Its three phases, the astrodynamics tools, the small forces and the real sky are built. Combat, the Dyson foundry and two-player flight are parked as a long-term option.
+[The roadmap](docs/ROADMAP-2.0.0.md) puts the simulator first. Its three phases, the astrodynamics tools, the small forces, the real sky and the new light and materials are built. Combat, the Dyson foundry and two-player flight are parked as a long-term option.
 
 ## License
 

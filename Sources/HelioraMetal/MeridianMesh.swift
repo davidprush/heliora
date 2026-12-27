@@ -14,7 +14,7 @@ enum MeridianMesh {
         (P(25, 5.7, 0.2), P(0, 1, 0)), (P(25, -5.7, 0.2), P(0, -1, 0)), (P(24, 3, 1.5), P(0, 0, 1)), (P(24, -3, 1.5), P(0, 0, 1)),
         (P(24, 3, -1.4), P(0, 0, -1)), (P(24, -3, -1.4), P(0, 0, -1)), (P(-24, 12.4, 0.4), P(0, 1, 0)), (P(-24, -12.4, 0.4), P(0, -1, 0)),
         (P(-23, 8, 4.4), P(0, 0, 1)), (P(-23, -8, 4.4), P(0, 0, 1)), (P(-23, 8, -2.6), P(0, 0, -1)), (P(-23, -8, -2.6), P(0, 0, -1)),
-        (P(28.8, 2.4, 0), P(1, 0, 0)), (P(28.8, -2.4, 0), P(1, 0, 0))
+        (P(28.8, 2.4, 0), P(1, 0, 0)), (P(28.8, -2.4, 0), P(1, 0, 0)), (P(-31.5, 8.2, 1.7), P(-1, 0, 0)), (P(-31.5, -8.2, 1.7), P(-1, 0, 0))
     ]
 
     struct Builder {
@@ -170,6 +170,12 @@ enum MeridianMesh {
             b.lathe([[-29.5, 1.6], [-31.5, 1.5], [-33.4, 1.95]], at: q, sides: 26, .nozzle)
             b.lathe([[-31.4, 0.9], [-33.4, 1.85]], at: q, sides: 26, .nozzle, inward: true)
             b.disc(x: -31.5, radius: 1.0, at: q, sides: 26, .drive)
+        }
+        // A short bell of eight sides around every thruster port.
+        for t in thrusters {
+            let d = t.direction, u = abs(d.z) < 0.9 ? simd_normalize(simd_cross(d, P(0, 0, 1))) : P(1, 0, 0), v = simd_cross(d, u)
+            func ring(_ along: Float, _ r: Float) -> [P] { (0..<8).map { let a = (Float($0) + 0.5) * .pi / 4; return t.position + d * along + (u * cos(a) + v * sin(a)) * r } }
+            b.prism(ring(-0.45, 0.34), ring(0.10, 0.44), .nozzle, mirrored: false)
         }
         // Navigation strips.
         b.prism([P(8, 7.55, 2.05), P(-6, 9.05, 3.35), P(-6, 9.12, 3.24), P(8, 7.62, 1.94)], [P(8, 7.62, 2.10), P(-6, 9.12, 3.40), P(-6, 9.19, 3.29), P(8, 7.69, 1.99)], .light, mirrored: true)

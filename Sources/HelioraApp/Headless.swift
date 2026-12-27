@@ -56,6 +56,7 @@ enum Headless {
         for (name, scene) in skyScenes(builder, size: size, options: options) { try save(name, scene(0)) }
         for (name, model) in exploreScenes() where only == nil || name.contains(only!) { try save(name, model().deckScene(size)) }
         for (name, make) in VoyageStages.scenes(builder, size: size, options: options, only: only) { let scene = make(); try save(name, scene(0)) }
+        for (name, make) in CinemaStages.scenes(builder, size: size, options: options, only: only) { let scene = make(); try save("cinema-" + name, scene(0)) }
         for (name, make) in ObservatoryStages.scenes(builder, size: size, options: options) where only == nil || name.contains(only!) { let scene = make(); try save(name.replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: ",", with: ""), scene(0)) }
         let scope = Simulation()
         for id in [BodyID.saturn, .jupiter, .moon, .pluto] {
@@ -170,6 +171,12 @@ enum Headless {
         for (name, make) in VoyageStages.timed(builder, size: size, options: options) {
             if let only = value(after: "--only"), !name.contains(only), only != "1.4.0" { continue }
             try run(name, make(), warmup: 60)
+        }
+        // Light on the hull, exhaust, entry gas and close views of the worlds.
+        for (name, make) in CinemaStages.scenes(builder, size: size, options: options) {
+            if let only = value(after: "--only"), !("cinema-" + name).contains(only) { continue }
+            let scene = make()
+            try run("cinema " + name) { i in scene(Double(i) / 60) }
         }
         // The real sky.
         for (name, make) in ObservatoryStages.scenes(builder, size: size, options: options) {

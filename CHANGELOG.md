@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.7.0 Photorealistic Ship, Planets & Visual Effects (build 9)
+
+The ship, the worlds and the gas around them are lit and shaded anew. Flight has not changed: recordings from 1.3.0 to 1.6.0 replay to the same state.
+
+### Added
+
+- Light from worlds on the hull: blue-white earthshine, ochre from Mars, amber from Jupiter and Saturn, grey from the Moon. It follows distance and phase, and shiny plates mirror the world below.
+- Physically based hull materials: painted plates, brushed titanium with a stretched highlight, charcoal heat tiles in staggered rows, carbon panels, wear, soot and seams.
+- Shadows of the ship on itself that are sharp near what casts them and soften with distance.
+- Shock diamonds in the torch plume. They stretch with throttle, and the plume narrows in air.
+- Thruster puffs from the ports that really give the push or turn you ask for, sixteen in all. A broken cluster stays shut.
+- Entry gas that follows speed and air density: a shock that closes up as the ship gets faster, a violet skin of ions, a glowing nose and a trail behind the ship.
+- Air that shimmers behind the torch and around an entry.
+- A solar glare that sits on the Sun and hides behind worlds.
+- Small craters and ridges on rocky worlds and icy moons when the camera comes close.
+- 31 new scenes in the picture and benchmark tools.
+
+### Changed
+
+- Atmospheres have separate layers of clear air and dust, ozone over the Earth, and red light along the terminator.
+- The Earth's clouds float above the ground and throw their shadows where the Sun puts them. Sun glint on the sea has a bright core and a wide sheen, and city lights stay on land.
+- Bright light turns white the way film does, through a filmic curve in the ACES working space.
+- The edge of Saturn's shadow on its rings is reddened by the planet's air.
+- The Moon and Mars take their large craters from the measured maps alone, without made-up ones on top.
+- Close views of worlds work only through the landforms in view, which makes them faster.
+- Running an orbit preset 30 days ahead takes a little longer, so that the picture keeps 60 frames a second meanwhile.
+
 ## 1.6.0 Real Astronomical Sky & Observatory (build 8)
 
 The sky behind the planets is now the real one. Every star, constellation and galaxy stands where astronomers find it, and the ship's telescope can look at the far ones.

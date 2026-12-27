@@ -25,7 +25,7 @@ private struct EngineeringPage: View {
         Callout(title: "Graphene radiators", detail: "Six panels that glow with load", anchor: [-19, 13.5, 2.6], left: false, row: 1, parts: Compartment.radiators),
         Callout(title: "Spinal mount", detail: "Railgun hardpoint, aimed by the ship", anchor: [12, 0, 3.8], left: true, row: 1, parts: [.mountSpinal]),
         Callout(title: "Carbon-carbon chines", detail: "Frame and thermal shielding", anchor: [2, 12.4, 0.2], left: false, row: 2, parts: [.structure]),
-        Callout(title: "Thruster clusters", detail: "14 ports at the bow and stern", anchor: [26, 5.4, 0.3], left: true, row: 2, parts: Compartment.thrusters)
+        Callout(title: "Thruster clusters", detail: "16 cold-gas ports", anchor: [26, 5.4, 0.3], left: true, row: 2, parts: Compartment.thrusters)
     ]
 
     var body: some View {

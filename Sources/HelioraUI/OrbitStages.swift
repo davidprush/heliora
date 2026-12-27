@@ -67,7 +67,7 @@ extension AppModel {
     func advanceOrbit(_ dt: Double) {
         guard run.lapse > 0 else { stage.step(realSeconds: dt); followOrbit(); return }
         // A steady four seconds for a month, or longer on a slow or busy Mac: the picture always comes first.
-        advanceLapse(budget: 0.0014, most: 30 * Astro.day * dt / 4)
+        advanceLapse(budget: 0.0010, most: 30 * Astro.day * dt / 4)
     }
     private func advanceLapse(budget: Double, most: Double = .infinity) {
         let end = CACurrentMediaTime() + budget

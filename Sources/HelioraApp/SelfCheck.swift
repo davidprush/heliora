@@ -30,6 +30,7 @@ enum SelfCheck {
         try voyages(model, window)
         try forces(model, window)
         try observatory(model, window)
+        try cinema(model, window)
         model.shutDown()
         window.close()
         print("Self check passed")
@@ -187,6 +188,26 @@ enum SelfCheck {
         for _ in 0..<300 { sim.step(realSeconds: 1.0 / 60) }
         sim.issue(.throttle(0))
         try verify(sim, "The flight under the real sky")
+    }
+
+    /// Everything new in 1.7.0 drawn live: light from four worlds on the hull, the drive and the thrusters, then a recorded flight on both.
+    private static func cinema(_ model: AppModel, _ window: NSWindow) throws {
+        let sim = model.simulation
+        sim.issue(.newFlight(.freeFlight)); model.tab = .flight
+        for shot in CinemaStages.shots {
+            _ = CinemaStages.stage(sim, shot)
+            let frames = model.framesDrawn
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+            if model.framesDrawn == frames, let view = find(window.contentView) { for _ in 0..<8 { autoreleasepool { view.draw() } } }
+            guard model.framesDrawn > frames else { throw RendererError.render("nothing was drawn in \(shot.name)") }
+        }
+        print("Light, exhaust and thrusters: \(CinemaStages.shots.count) scenes drawn")
+        // Turning the ship for a picture is not a command, so the recording starts after the last one.
+        sim.startRecording(); sim.issue(.throttle(1)); sim.issue(.steer(FlightInput(rotation: [0.5, -0.4, 0.3], translation: [0, 0.5, -0.5])))
+        for _ in 0..<240 { sim.step(realSeconds: 1.0 / 60) }
+        sim.issue(.throttle(0)); sim.issue(.steer(FlightInput()))
+        for _ in 0..<120 { sim.step(realSeconds: 1.0 / 60) }
+        try verify(sim, "The flight on torch and thrusters")
     }
 
     /// Plays a recording again and compares where it ends.

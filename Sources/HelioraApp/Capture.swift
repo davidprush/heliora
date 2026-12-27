@@ -41,6 +41,7 @@ struct Capture {
         try voyagePages()
         try perturbationPages()
         try observatoryPages()
+        try cinemaPages()
         guard extras else { return }
         try page("07-solar-atlas") { m in m.tab = .atlas; m.selected = .saturn }
         try page("08-ship-engineering") { m in m.tab = .engineering; Capture.stageFlight(m) }
@@ -49,6 +50,21 @@ struct Capture {
         try page("11-solar-orrery-light", dark: false) { m in m.tab = .orrery; m.selected = .earth }
         try page("12-ship-engineering-light", dark: false) { m in m.tab = .engineering }
         try page("13-flight-start") { m in m.tab = .flight }
+    }
+
+    /// The 1.7.0 pages, each in both themes: the Flight Deck where light, exhaust and thrusters show best.
+    private func cinemaPages() throws {
+        for (i, name) in ["ship-earthshine", "ship-mars-fill", "ship-jupiter-glow", "ship-moonlight", "ship-rcs", "ship-night-drive"].enumerated() {
+            guard let shot = CinemaStages.shots.first(where: { $0.name == name }) else { continue }
+            for dark in [true, false] {
+                try page("v170-0\(i + 1)-flight-deck-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light; m.tab = .flight; _ = CinemaStages.stage(m.simulation, shot); m.sync()
+                }
+            }
+        }
+        for dark in [true, false] {
+            try page("v170-07-ship-engineering-\(dark ? "dark" : "light")", dark: dark) { m in m.settings.appearance = dark ? .dark : .light; m.tab = .engineering; _ = CinemaStages.stage(m.simulation, CinemaStages.shots[0]); m.sync() }
+        }
     }
 
     /// The 1.6.0 pages, each in both themes.

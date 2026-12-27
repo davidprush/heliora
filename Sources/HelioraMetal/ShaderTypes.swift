@@ -22,6 +22,8 @@ struct FrameUniforms {
     var shipSun = SIMD4<Float>(1, 0.965, 0.91, 0), shipSky = SIMD4<Float>.zero
     /// Eye adaptation: strength, least, most, and the share of the way taken in this frame.
     var adapt = SIMD4<Float>(0, 1, 1, 1)
+    /// Direction to the middle of the world that lights the ship and the sine of its angular radius, then its colour in sunlight and the brightness of its air.
+    var planetAxis = SIMD4<Float>.zero, planetAlbedo = SIMD4<Float>.zero
     /// Direction and angular radius of the brightest lit body, then the strength of its glare, the size of the stars and the light that a telescope adds.
     var glare = SIMD4<Float>.zero, sky = SIMD4<Float>(0, 1, 0, 0)
 }
