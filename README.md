@@ -2,11 +2,12 @@
 
 A native Solar System flight simulator for Apple Silicon Macs, set in the year 2549 and written in Swift, SwiftUI and Metal.
 
-![ISV Meridian falls into the Earth's air](docs/screenshots/v190/v190-40-earth-entry.png)
+![ISV Meridian in an Earth re-entry plasma sheath over polar auroras](docs/screenshots/v110/v110-06-showcase-director-dark.png)
 
 - **Dock across the system.** Seven procedural 2549 orbital stations orbit Earth, the Moon, Mars, Phobos, Ceres, Europa and Titan with rotating centrifuge rings, docking collars and ambient civilian traffic on Keplerian arcs.
 - **Plan multi-hop missions on MLX.** Solve multi-leg interplanetary itineraries with gravity-assist savings, fuel budgets and one-click autopilot burn execution with instant manual override.
 - **Drive the 3D surface rover.** Deploy a visible 6-wheel articulated rover beside the landed ship with terrain-following suspension, dust plumes, headlights, chase/mast cameras and deployable science beacons.
+- **See eclipses and solar storms.** Real-time eclipses throw a world's shadow across rings and moons, and coronal mass ejections arc off the Sun.
 - **Launch curated showcases.** Pick any of six one-click Showcase Director presets (*2549 Grand Tour*, *Saturn Ring Eclipse*, *Earth Re-entry & Aurora*, *Jupiter–Io Shadow Transit*, *Orbital Station Docking*, *Mars Surface Rover*) with instant manual takeover.
 - **Take the tour.** One click starts an eleven-minute guided flight from Sol to Pluto, with captions and live figures.
 - **Look up.** 15,341 real stars at their places, brightness and colour, the Milky Way with its dark rift, and all 88 constellations.
@@ -43,6 +44,21 @@ A native Solar System flight simulator for Apple Silicon Macs, set in the year 2
 - **Sound made live, when you want it.** Off until you switch it on. Hear the torch through the hull and the roar of an entry, or choose realistic vacuum.
 - **Keyboard, mouse or controller.** Xbox, PlayStation and MFi controllers connect while you fly.
 - **Private.** No accounts, no network access and no analytics.
+
+
+## Heliora 1.10.0
+
+Living Solar System and deep-space photorealism, built on the 1.9.0 foundations of atmospheric entry, dynamic worlds and the blurred-glass cockpit.
+
+| Station docking | Saturn ring eclipse |
+| --- | --- |
+| ![ISV Meridian lined up with Meridian Orbital Dock](docs/screenshots/v110/v110-01-station-docking-dark.png) | ![Saturn's rings crossing the planet in eclipse](docs/screenshots/v110/v110-02-saturn-eclipse-dark.png) |
+| **Solar coronal mass ejection** | **Multi-hop planner, light mode** |
+| ![A coronal mass ejection arching off the Sun](docs/screenshots/v110/v110-03-solar-cme-dark.png) | ![The MLX multi-hop itinerary from Earth to Saturn](docs/screenshots/v110/v110-04-multihop-planner-light.png) |
+| **Mars surface rover** | **Showcase Director** |
+| ![The articulated rover and a science beacon beside the landed ship](docs/screenshots/v110/v110-05-mars-rover-dark.png) | ![Earth re-entry plasma and polar auroras in Showcase Director](docs/screenshots/v110/v110-06-showcase-director-dark.png) |
+
+From 1.9.0:
 
 | Entry at Titan | On the flight deck during an entry |
 | --- | --- |
@@ -226,7 +242,7 @@ scripts/build_dmg.sh
 
 `python3 scripts/make_sky.py` rebuilds the star file from Wikidata. The finished file is in the repository, so a build does not need it.
 
-The script writes `dist/Heliora-1.9.0.dmg` with its checksums.
+The script writes `dist/Heliora-1.10.0.dmg` with its checksums.
 
 | Command | Result |
 | --- | --- |
