@@ -2,8 +2,11 @@
 
 A native Solar System flight simulator for Apple Silicon Macs, set in the year 2549 and written in Swift, SwiftUI and Metal.
 
-![ISV Meridian in an Earth re-entry plasma sheath over polar auroras](docs/screenshots/v110/v110-06-showcase-director-dark.png)
+![Comet C/2549 Heliora with its cyan ion tail and golden dust tail](docs/screenshots/v111/v111-01-comet-dual-tail-dark.png)
 
+- **Explore deep-space phenomena.** Fly alongside active **Comet C/2549 Heliora** (cyan-blue anti-solar ion tail + curved golden dust tail), backlit **Enceladus** south-polar cryovolcanic plumes, **Io** volcanic jets, and instanced tumbling asteroid-belt survey waypoints.
+- **Scan worlds live on MLX GPU.** Run the 64-band `0.40–4.20 µm` **MLX Spectral & Anomaly Scanner** (`H₂O`, `CH₄`, `SiO₂`, `Fe–Ni`, `CHON`), **MLX Aerobraking Corridor** solver, and **Metal + MLX Telemetry** drawer directly on the Flight HUD.
+- **Rove across three worlds.** Deploy the articulated 6-wheel rover on **Luna** (*Mare Tranquillitatis*), **Mars** (*Jezero Ridge*), or **Titan** (*Kraken Mare Shore*) with core-sample drilling, elevation profiles, science beacons, and orbital relay telemetry.
 - **Dock across the system.** Seven procedural 2549 orbital stations orbit Earth, the Moon, Mars, Phobos, Ceres, Europa and Titan with rotating centrifuge rings, docking collars and ambient civilian traffic on Keplerian arcs.
 - **Plan multi-hop missions on MLX.** Solve multi-leg interplanetary itineraries with gravity-assist savings, fuel budgets and one-click autopilot burn execution with instant manual override.
 - **Drive the 3D surface rover.** Deploy a visible 6-wheel articulated rover beside the landed ship with terrain-following suspension, dust plumes, headlights, chase/mast cameras and deployable science beacons.
@@ -45,6 +48,20 @@ A native Solar System flight simulator for Apple Silicon Macs, set in the year 2
 - **Keyboard, mouse or controller.** Xbox, PlayStation and MFi controllers connect while you fly.
 - **Private.** No accounts, no network access and no analytics.
 
+
+## Heliora 1.11.0
+
+Deep Space Mastery and the Apple Silicon showcase, built on the 1.10.0 living Solar System: an active dual-tail comet, backlit Enceladus plumes, a docking alignment camera with the 3D Navball, the MLX spectral scanner and aerobraking corridor, and articulated rovers on Luna, Mars and Titan.
+
+| Comet C/2549 dual tails | Enceladus plumes |
+| --- | --- |
+| ![Comet C/2549 Heliora with its cyan ion tail and golden dust tail](docs/screenshots/v111/v111-01-comet-dual-tail-dark.png) | ![Backlit south-polar ice plumes of Enceladus](docs/screenshots/v111/v111-02-enceladus-plumes-dark.png) |
+| **Docking alignment camera** | **Titan surface rover** |
+| ![Docking alignment camera lined up with Meridian Orbital Dock](docs/screenshots/v111/v111-03-docking-cam-dark.png) | ![The articulated rover on Titan beside the landed ship](docs/screenshots/v111/v111-04-titan-rover-dark.png) |
+| **MLX spectral scanner and aerobrake corridor** | **Showcase Director** |
+| ![The MLX spectral scanner and aerobraking corridor over Mars](docs/screenshots/v111/v111-05-mlx-spectral-aerobrake-dark.png) | ![Saturn eclipse with the expanded Showcase Director](docs/screenshots/v111/v111-06-showcase-director-dark.png) |
+
+From 1.10.0:
 
 ## Heliora 1.10.0
 
@@ -152,7 +169,7 @@ From Sim Phase 1:
 | **Catalog** | **Events** |
 | ![Catalog with live distances](docs/screenshots/sim1-08-solar-atlas-catalog.png) | ![Predicted events in light mode](docs/screenshots/sim1-11-solar-atlas-events-light.png) |
 
-Every picture is in [docs/screenshots](docs/screenshots). Those in [v190](docs/screenshots/v190) show this version.
+Every picture is in [docs/screenshots](docs/screenshots). Those in [v111](docs/screenshots/v111) show this version.
 
 ## Install
 
@@ -242,7 +259,7 @@ scripts/build_dmg.sh
 
 `python3 scripts/make_sky.py` rebuilds the star file from Wikidata. The finished file is in the repository, so a build does not need it.
 
-The script writes `dist/Heliora-1.10.0.dmg` with its checksums.
+The script writes `dist/Heliora-1.11.0.dmg` with its checksums.
 
 | Command | Result |
 | --- | --- |
