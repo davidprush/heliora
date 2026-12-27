@@ -9,7 +9,7 @@ do {
         exit(0)
     }
     if arguments.contains("--self-check") {
-        try SelfCheck.run()
+        try SelfCheck.run(json: arguments.contains("--json"))
         exit(0)
     }
     if arguments.contains("--capture-screenshots") {
@@ -38,7 +38,7 @@ do {
 }
 
 if arguments.contains("--help") {
-    print("Heliora [--capture-screenshots <folder>] [--all-pages] [--only <name>] [--showcase-stop <number> [--leg <number>] [--share <0 to 1>] [--light]] | [--benchmark-metal] [--frames <count>] [--only <name>] | [--render-scenes <folder>] [--only <name>] [--showcase-times <seconds,seconds>] | [--verify-recording <file>] | [--self-check]")
+    print("Heliora [--capture-screenshots <folder>] [--all-pages] [--only <name>] [--showcase-stop <number> [--leg <number>] [--share <0 to 1>] [--light]] | [--benchmark-metal] [--frames <count>] [--only <name>] | [--render-scenes <folder>] [--only <name>] [--showcase-times <seconds,seconds>] | [--verify-recording <file>] | [--self-check [--json]]")
     exit(0)
 }
 

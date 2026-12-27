@@ -183,6 +183,9 @@ public final class AppModel: ObservableObject {
     @Published public internal(set) var outsidePlace: String?
     /// Active one-click Showcase / Grand Tour preset (nil when in free flight).
     @Published public var activeShowcasePreset: ShowcasePreset?
+    @Published public var spectralReading: SpectralReading?
+    @Published public var liveAerobrakeResult: AerobrakeResult?
+    @Published public var showsSpectralDrawer: Bool = false
     /// MLX Multi-Hop interplanetary mission planner state.
     @Published public var multiHopPreset: MultiHopPreset = .grandOuterTour
     @Published public var multiHopPreference: MultiHopPreference = .balanced
@@ -393,7 +396,7 @@ public final class AppModel: ObservableObject {
         let use = min(1, s.rcsActivity.length + s.rotationActivity.length * 0.6)
         let near = Catalog.body(s.ship.reference).radius / max(1, s.ship.local.position.length)
         let air = Soundscape.air(pressure: s.isPaused ? 0 : s.readings.dynamicPressure, heating: s.isPaused ? 0 : s.readings.heating)
-        sound.update(SoundLevels(throttle: Float(s.isPaused ? 0 : s.driveThrottle), thrusters: Float(s.isPaused ? 0 : use), proximity: Float(pow(near, 2)), heat: Float(s.radiatorLoad), servo: s.systems.thermal.isMoving && !s.isPaused ? 1 : 0, wind: air.wind, entry: air.entry, buffet: s.isPaused ? 0 : Float(CabinMotion.buffet(s))),
+        sound.update(SoundLevels(throttle: Float(s.isPaused ? 0 : s.driveThrottle), thrusters: Float(s.isPaused ? 0 : use), proximity: Float(pow(near, 2)), heat: Float(s.radiatorLoad), servo: s.systems.thermal.isMoving && !s.isPaused ? 1 : 0, wind: air.wind, entry: air.entry, buffet: s.isPaused ? 0 : Float(CabinMotion.buffet(s)), roverSpeed: s.isPaused ? 0 : Float(abs(s.rover.speed) / 14.0)),
                      engineDirection: local(nozzle.normalizedOrZero), engineDistance: nozzle.length * 1000, thrusterDirection: local(s.ship.forward))
     }
 
@@ -797,20 +800,193 @@ extension AppModel {
         }
     }
 
-    /// Launches one of the 6 curated one-click Showcase / Grand Tour presets.
+    /// Refreshes the live 64-band MLX GPU / CPU spectral scan for the current or targeted body.
+    public func refreshSpectralScan(for body: BodyID? = nil, chime: Bool = false) {
+        let targetBody = body ?? (simulation.ship.reference == .sol ? simulation.target : simulation.ship.reference)
+        let analyzer = ComputeBackends.spectral(settings.graphics.compute)
+        let bPos = simulation.ephemeris[targetBody].position
+        let dist = max(1.0, (simulation.shipState.position - bPos).length - Catalog.body(targetBody).radius)
+        let toSun = (-bPos).normalizedOrZero
+        let toShip = (simulation.shipState.position - bPos).normalizedOrZero
+        let phase = acos(toSun.dot(toShip).clamped(-1, 1))
+        if let reading = try? analyzer.analyze(body: targetBody, phaseAngle: phase, distanceKm: dist, clock: clock) {
+            spectralReading = reading
+            if chime, settings.audio.isOn { sound.play(.spectralScan) }
+        }
+    }
+
+    /// Computes a live MLX GPU / CPU aerobraking corridor for an atmospheric world.
+    public func computeLiveAerobrakeCorridor(for body: BodyID) {
+        guard AerobrakeRequest.worlds.contains(body) else { liveAerobrakeResult = nil; return }
+        let solver = ComputeBackends.aerobraker(settings.graphics.compute)
+        let req = AerobrakeRequest(body, loading: 600, columns: 64, rows: 48)
+        if let res = try? solver.solve(req) {
+            liveAerobrakeResult = res
+        }
+    }
+
+    /// Drills a geological core sample at the rover's current site and updates spectral readings.
+    public func drillRoverCoreSample() {
+        guard simulation.drillCoreSample() != nil else { return }
+        refreshSpectralScan(for: simulation.ship.reference, chime: true)
+        show("Core sample logged (#\(simulation.rover.coreSamples.count))")
+        refresh()
+    }
+
+    /// Lands at one of the 3 curated surface rover worlds (Luna, Mars, Titan) with rover, beacon, and chase framing.
+    public func deployRoverOutpost(_ world: RoverWorld) {
+        if deck != .flight { returnToFlight() }
+        let coords = world.coordinates
+        let spot = SurfacePoint(latitude: coords.latitude, longitude: coords.longitude)
+        let sunElev: Double = world == .titan ? 36 : (world == .luna ? 22 : 28)
+        simulation.setTime(SunClock.time(world.body, spot.direction, sun: sunElev, evening: false))
+        simulation.issue(.placeOnGround(world.body, spot, heading: 0.42))
+        for _ in 0..<4 { simulation.advance(by: 1.0 / 60) }
+        simulation.deployRover()
+        simulation.rover.eastMeters = 22.0
+        simulation.rover.northMeters = 17.0
+        simulation.rover.heading = atan2(-22.0, -17.0) + 0.18
+        simulation.rover.speed = 3.4
+        simulation.rover.headlightsOn = true
+        simulation.rover.dustIntensity = world == .titan ? 0.35 : 0.65
+        simulation.syncRoverSuspension()
+        let beaconLabel = "\(world.title) Beacon 01"
+        if simulation.beacons.filter({ $0.body == world.body }).isEmpty {
+            simulation.deployScienceBeacon(label: beaconLabel)
+        }
+        if simulation.rover.coreSamples.filter({ $0.body == world.body }).isEmpty {
+            simulation.drillCoreSample()
+        }
+        refreshSpectralScan(for: world.body)
+        showsSurface = true
+        flightCamera = .flight(.surface)
+        refresh()
+    }
+
+    /// Launches one of the 6 curated one-click Showcase / Grand Tour Director presets for Heliora 1.11.0.
     public func launchShowcasePreset(_ preset: ShowcasePreset) {
         tab = .flight
+        if deck != .flight { returnToFlight() }
+        showsSpectralDrawer = false
+        showsDocking = false
+        showsSurface = false
+        showsScience = false
+        if showsMachine { toggleMachine() }
+        simulation.forcedSolarStorm = 0
+        stillPose = nil
         activeShowcasePreset = preset
+
         switch preset {
-        case .grandTour:
-            startShowcase()
-            return
-        case .saturnRingEclipse:
-            if deck != .flight { returnToFlight() }
+        case .cometDualTail:
+            // Active Comet C/2549 Heliora close-approach flyby near 0.74 AU perihelion:
+            // glowing cyan-blue straight anti-solar ion tail + curved golden-white dust tail + bright coma.
+            simulation.setTime(.campaignStart)
+            let comet = ActiveComet.heliora2549
+            let cState = comet.state(at: .campaignStart)
+            let tails = comet.tails(at: .campaignStart)
+            let ionDir = tails.ion.normalizedOrZero
+            let dustDir = tails.dustPosition(0.6).normalizedOrZero
+            let planeNormal = ionDir.cross(dustDir).normalizedOrZero
+            let sideDir = planeNormal.cross(ionDir).normalizedOrZero
+            // Frame ISV Meridian cleanly in front of Comet C/2549 Heliora so both the straight cyan ion tail
+            // and sweeping golden dust tail cut diagonally across the sky behind the ship!
+            let tailMid = ionDir * 1_450_000.0 + dustDir * 450_000.0
+            let shipPos = cState.position + planeNormal * 3_900_000.0 + tailMid * 0.55 - sideDir * 750_000.0
+            let lookToTail = (cState.position + tailMid * 0.42 - shipPos).normalizedOrZero
+            let camUp = (sideDir - lookToTail * sideDir.dot(lookToTail)).normalizedOrZero
+            let camRight = lookToTail.cross(camUp).normalizedOrZero
+            var ship = simulation.ship
+            ship.reference = .sol
+            ship.local = StateVector(position: shipPos, velocity: cState.velocity + camRight * 6.5)
+            ship.attitude = .looking(along: (camRight * 0.72 + lookToTail * 0.55 + camUp * 0.22).normalizedOrZero, up: camUp)
+            ship.throttle = 0.28
+            simulation.restore(SavedFlight(time: simulation.time, ship: ship, target: .halley))
+            simulation.setThrottle(0.28)
             activeShowcasePreset = preset
+            flightCamera = CameraRig(preset: .flyby, yaw: 0.48, pitch: 0.14, distance: 138, fieldOfView: 52)
+            // Position camera just behind-left of ISV Meridian looking directly across Comet C/2549 Heliora's coma and dual tails.
+            let centre = simulation.shipState.position
+            stillPose = CameraPose(position: centre - lookToTail * 0.115 - camRight * 0.036 + camUp * 0.016, forward: (lookToTail + camRight * 0.10 - camUp * 0.04).normalizedOrZero, up: camUp, fieldOfView: 52, near: 0.002)
+            refreshSpectralScan(for: .halley)
+
+        case .enceladusPlumes:
+            // Backlit south-polar cryovolcanic ice jets erupting from Enceladus with Saturn in frame!
+            simulation.place(at: .enceladus, altitude: 680)
+            let enc = Catalog.body(.enceladus)
+            let ePos = simulation.ephemeris[.enceladus].position
+            let sunDir = (-ePos).normalizedOrZero
+            let pole = enc.orientation(at: simulation.time).act([0, 0, 1]).normalizedOrZero
+            let antiSun = (-sunDir - pole * (-sunDir).dot(pole)).normalizedOrZero
+            let side = pole.cross(antiSun).normalizedOrZero
+            // Place ship on high-phase backlit side looking across Enceladus's south-polar tiger stripes & plumes.
+            let vantage = (antiSun * 0.72 + side * 0.46 - pole * 0.48).normalizedOrZero
+            let rEnc = enc.radius + 780
+            let tang = pole.cross(vantage).normalizedOrZero
+            var ship = simulation.ship
+            ship.local = StateVector(position: vantage * rEnc, velocity: tang * sqrt(enc.mu / rEnc))
+            ship.attitude = .looking(along: tang, up: pole)
+            ship.throttle = 0.15
+            simulation.restore(SavedFlight(time: simulation.time, ship: ship, target: .enceladus))
+            simulation.setThrottle(0.15)
+            activeShowcasePreset = preset
+            flightCamera = CameraRig(preset: .planet, yaw: 0.56, pitch: -0.06, distance: 122, fieldOfView: 48)
+            // Frame the moon itself with the south-polar jets, instead of looking past the limb.
+            let encCentre = simulation.ephemeris[.enceladus].position
+            let shipCentre = simulation.shipState.position
+            let toEnc = (encCentre - shipCentre).normalizedOrZero
+            var encSide = toEnc.cross(pole).normalizedOrZero
+            if encSide.length < 0.1 { encSide = toEnc.anyPerpendicular }
+            let encCam = shipCentre - toEnc * 0.05 + encSide * 0.035
+            let encAim = encCentre - pole * 310
+            stillPose = CameraPose(position: encCam, forward: (encAim - encCam).normalizedOrZero, up: pole, fieldOfView: 56, near: 0.002)
+            refreshSpectralScan(for: .enceladus)
+
+        case .dockingAlignment:
+            // Precision 6-DOF Docking Alignment Cam on Meridian Orbital Dock in full direct sunlight
+            // so the rotating centrifuge ring, solar arrays, and lit docking collar gleam behind the crosshair reticle.
+            let dockStation = StationID.meridianDock.station
+            for minute in 0..<100 {
+                let t = SimulationTime.campaignStart + Double(minute) * 60
+                simulation.setTime(t)
+                let stPos = simulation.ephemeris[dockStation.body].position + dockStation.local(at: t).position
+                if Eclipse.sunlight(at: stPos, in: simulation.ephemeris).view.share > 0.98 {
+                    break
+                }
+            }
+            simulation.issue(.placeAtStation(.meridianDock, distance: 0.145))
+            showsDocking = true
+            activeShowcasePreset = preset
+            flightCamera = .flight(.docking)
+            // Pull back and to the side so the lit station, its ring and the ship read behind the alignment reticle.
+            let dockShip = simulation.shipState.position
+            let dockPos = simulation.ephemeris[dockStation.body].position + dockStation.local(at: simulation.time).position
+            let toDock = (dockPos - dockShip).normalizedOrZero
+            let dockUp = simulation.ship.attitude.act(Vec3(0, 0, 1))
+            var dockSide = toDock.cross(dockUp).normalizedOrZero
+            if dockSide.length < 0.1 { dockSide = toDock.anyPerpendicular }
+            let dockCam = dockShip - toDock * 0.22 + dockSide * 0.16 + dockUp * 0.07
+            let dockAim = dockPos * 0.62 + dockShip * 0.38
+            stillPose = CameraPose(position: dockCam, forward: (dockAim - dockCam).normalizedOrZero, up: dockUp, fieldOfView: 46, near: 0.0004)
+
+        case .titanRoverOutpost:
+            deployRoverOutpost(.titan)
+            activeShowcasePreset = preset
+
+        case .mlxSpectralAerobrake:
+            // Live MLX GPU 64-band spectral scanner + aerobraking corridor + Metal/MLX showcase telemetry drawer!
+            simulation.place(at: .mars, altitude: 185)
+            simulation.issue(.target(.mars))
+            refreshSpectralScan(for: .mars)
+            computeLiveAerobrakeCorridor(for: .mars)
+            showsSpectralDrawer = true
+            if !showsMachine { toggleMachine() }
+            activeShowcasePreset = preset
+            flightCamera = CameraRig(preset: .planet, yaw: 0.46, pitch: 0.14, distance: 124, fieldOfView: 48)
+
+        case .saturnEclipseCME:
+            // Dramatic Saturn ring-plane umbra eclipse under active solar CME storm conditions.
             simulation.place(at: .saturn, altitude: 175_000)
-            // Position on Saturn's elevated high-phase antisolar/terminator quadrant so Saturn's dark umbra
-            // and amber penumbra band cut unmistakably across the sunlit ice rings.
+            simulation.forcedSolarStorm = 1.0
             let satBody = Catalog.body(.saturn)
             let satPos = simulation.ephemeris[.saturn].position
             let sunDir = (-satPos).normalizedOrZero
@@ -825,73 +1001,9 @@ extension AppModel {
             satShip.local = StateVector(position: vantageDir * rSat, velocity: tang * vCirc)
             satShip.attitude = .looking(along: tang, up: vantageDir)
             simulation.restore(SavedFlight(time: simulation.time, ship: satShip, target: .titan))
+            simulation.forcedSolarStorm = 1.0
             activeShowcasePreset = preset
-            // Offset camera so ISV Meridian sits cleanly to the side, leaving Saturn's dark umbra band across the rings unobstructed.
             flightCamera = CameraRig(preset: .planet, yaw: 0.72, pitch: -0.10, distance: 145)
-        case .earthReentryAurora:
-            if deck != .flight { returnToFlight() }
-            activeShowcasePreset = preset
-            simulation.place(at: .earth, altitude: 74)
-            simulation.forcedSolarStorm = 1.0
-            // High-latitude (66 deg N) night-side polar entry pass: blazing re-entry plasma sheath
-            // around ISV Meridian directly above Earth's glowing emerald-violet polar aurora curtain.
-            let earth = Catalog.body(.earth)
-            let ePos = simulation.ephemeris[.earth].position
-            let sunDir = (-ePos).normalizedOrZero
-            // Position just south of Earth's northern magnetic aurora oval (~52 deg N) on the night side,
-            // flying poleward at 71.5 km / Mach 24 so the camera looks past ISV Meridian's blazing re-entry plasma
-            // straight across Earth's night-side limb into the emerald-green & cyan polar aurora curtain!
-            let turn = earth.orientation(at: simulation.time)
-            let magAxis = turn.act(Vec3(sin(9.4.radians) * cos(-72.7.radians), sin(9.4.radians) * sin(-72.7.radians), cos(9.4.radians))).normalizedOrZero
-            let magNight = (-sunDir - magAxis * (-sunDir).dot(magAxis)).normalizedOrZero
-            let magEast = magAxis.cross(magNight).normalizedOrZero
-            let magLat = 60.0.radians
-            let upDir = (magAxis * sin(magLat) + magNight * cos(magLat)).normalizedOrZero
-            let poleward = (magAxis - upDir * magAxis.dot(upDir)).normalizedOrZero
-            let fwdDir = (poleward * 0.96 + magEast * 0.24 - upDir * 0.038).normalizedOrZero
-            let rEntry = earth.radius + 73.5
-            var entryShip = simulation.ship
-            entryShip.local = StateVector(position: upDir * rEntry, velocity: fwdDir * 7.98)
-            entryShip.attitude = .looking(along: fwdDir, up: upDir)
-            entryShip.throttle = 0
-            simulation.restore(SavedFlight(time: simulation.time, ship: entryShip, target: .moon))
-            simulation.forcedSolarStorm = 1.0
-            simulation.hold = .prograde
-            for _ in 0..<12 { simulation.step(realSeconds: 1.0 / 60) }
-            activeShowcasePreset = preset
-            flightCamera = CameraRig(preset: .chase, yaw: -0.28, pitch: 0.08, distance: 126)
-        case .jupiterIoShadow:
-            if deck != .flight { returnToFlight() }
-            activeShowcasePreset = preset
-            simulation.place(at: .io, altitude: 1600)
-            simulation.issue(.target(.jupiter))
-            flightCamera = CameraRig(preset: .planet, yaw: 0.65, pitch: 0.18, distance: 120)
-        case .orbitalStationDocking:
-            if deck != .flight { returnToFlight() }
-            activeShowcasePreset = preset
-            simulation.issue(.placeAtStation(.meridianDock, distance: 0.105))
-            showsDocking = true
-            flightCamera = CameraRig(preset: .chase, yaw: 0.40, pitch: 0.16, distance: 74)
-        case .marsSurfaceRover:
-            if deck != .flight { returnToFlight() }
-            activeShowcasePreset = preset
-            let spot = Landmark.on(.mars).first.map { SurfacePoint($0) } ?? SurfacePoint(latitude: -14.6, longitude: -175.4)
-            simulation.setTime(SunClock.time(.mars, spot.direction, sun: 28, evening: false))
-            simulation.issue(.placeOnGround(.mars, spot, heading: 0.4))
-            for _ in 0..<4 { simulation.advance(by: 1.0 / 60) }
-            simulation.deployRover()
-            // Angle rover back toward the landed ISV Meridian so rover, beacon and ship all appear together.
-            simulation.rover.eastMeters = 24.0
-            simulation.rover.northMeters = 18.0
-            simulation.rover.heading = atan2(-24.0, -18.0) + 0.16
-            simulation.rover.speed = 3.8
-            simulation.rover.dustIntensity = 0.68
-            simulation.syncRoverSuspension()
-            if simulation.beacons.filter({ $0.body == .mars }).isEmpty {
-                simulation.deployScienceBeacon(label: "Mars Beacon 01")
-            }
-            showsSurface = true
-            flightCamera = .flight(.surface)
         }
         refresh()
     }
@@ -900,6 +1012,7 @@ extension AppModel {
     public func takeoverFromShowcase() {
         if deck == .showcase { returnToFlight() }
         activeShowcasePreset = nil
+        stillPose = nil
         simulation.forcedSolarStorm = 0
         show("Manual flight control active")
         refresh()

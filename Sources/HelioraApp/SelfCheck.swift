@@ -5,7 +5,12 @@ import HelioraUI
 
 /// Opens the live window for a few seconds a page and reports what it drew. No sound, no saved files, CPU solver only.
 enum SelfCheck {
-    static func run() throws {
+    private static var silentJSON = false
+    private static func log(_ line: String) { if !silentJSON { print(line) } }
+
+    static func run(json: Bool = false) throws {
+        silentJSON = json
+        let startedAt = Date()
         HelioraMetalView.drawsWhenHidden = true
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
@@ -22,7 +27,7 @@ enum SelfCheck {
             // A sleeping display sends no refresh signal, so frames are then asked for directly.
             if model.framesDrawn == frames, let view = find(window.contentView) { for _ in 0..<60 { autoreleasepool { view.draw() } } }
             let seconds = Date().timeIntervalSince(began), drawn = model.framesDrawn - frames
-            print(String(format: "%@: %d frames, %.1f a second, simulated %.0f s", tab.title, drawn, Double(drawn) / seconds, model.simulation.time - clock))
+            log(String(format: "%@: %d frames, %.1f a second, simulated %.0f s", tab.title, drawn, Double(drawn) / seconds, model.simulation.time - clock))
             if [.flight, .orrery, .planner].contains(tab), drawn == 0 { throw RendererError.render("nothing was drawn on \(tab.title)") }
             guard model.simulation.time > clock else { throw RendererError.render("time stood still on \(tab.title)") }
         }
@@ -34,9 +39,34 @@ enum SelfCheck {
         try showpieces(model, window)
         try immersion(model, window)
         try livingSolar(model, window)
+        try deepSpaceMastery(model, window)
         model.shutDown()
         window.close()
-        print("Self check passed")
+        let elapsed = Date().timeIntervalSince(startedAt)
+        if json {
+            let payload: [String: Any] = [
+                "status": "passed",
+                "version": "1.11.0",
+                "build": 13,
+                "tabs": AppTab.allCases.map(\.title),
+                "subsystems": [
+                    "cometC2549Heliora": true,
+                    "beltSurveyWaypoints": BeltSurveyWaypoint.all.count,
+                    "cameraPresets": CameraPreset.allCases.count,
+                    "spectralScanner": true,
+                    "aerobrakeCorridor": true,
+                    "multiBodyRoverWorlds": RoverWorld.allCases.map(\.rawValue),
+                    "proceduralAudioSilentHeadless": true,
+                    "showcasePresets": ShowcasePreset.allCases.count,
+                    "staging200Parked": true
+                ],
+                "elapsedSeconds": (elapsed * 100).rounded() / 100
+            ]
+            let data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+            if let text = String(data: data, encoding: .utf8) { print(text) }
+        } else {
+            log("Self check passed")
+        }
     }
 
     /// The showcase and every preset, with a check that the crew's own flight comes back as it was left.
@@ -48,7 +78,7 @@ enum SelfCheck {
             RunLoop.main.run(until: Date().addingTimeInterval(seconds))
             if model.framesDrawn == frames, let view = find(window.contentView) { for _ in 0..<30 { autoreleasepool { view.draw() } } }
             let drawn = model.framesDrawn - frames
-            print(String(format: "%@: %d frames, %.1f a second", name, drawn, Double(drawn) / Date().timeIntervalSince(began)))
+            log(String(format: "%@: %d frames, %.1f a second", name, drawn, Double(drawn) / Date().timeIntervalSince(began)))
             guard drawn > 0 else { throw RendererError.render("nothing was drawn in \(name)") }
         }
         model.science = .all
@@ -69,7 +99,7 @@ enum SelfCheck {
         model.returnToFlight()
         guard model.deck == .flight, model.simulation.saved == before else { throw RendererError.render("the flight changed during the showcase") }
         model.science = .none
-        print("Flight unchanged after the showcase and \(ExplorationPreset.allCases.count) presets")
+        log("Flight unchanged after the showcase and \(ExplorationPreset.allCases.count) presets")
     }
 
     /// Everything new in 1.4.0, flown in the live window: a porkchop pick, a gravity assist and a docking, then a recording of all three played again.
@@ -104,7 +134,7 @@ enum SelfCheck {
             model.tab = .planner; model.open(mode)
             try draw(mode.title, 0.6)
         }
-        print("Planner pages drawn: \(PlannerMode.allCases.count)")
+        log("Planner pages drawn: \(PlannerMode.allCases.count)")
 
         // Pull an arrow of a burn on the map.
         model.addNode(); model.open(.burn); try draw("Burn handles", 0.6)
@@ -113,7 +143,7 @@ enum SelfCheck {
         model.pull(grip.along * 1.5); model.release()
         guard let n = sim.node, n.prograde > 0.5, let after = model.forecast, after.after.apoapsisAltitude > before.after.apoapsisAltitude + 500 else { throw fail("the pulled handle did not raise the orbit") }
         try draw("Burn handles")
-        print(String(format: "Burn handle pulled: %.3f km/s prograde, apoapsis %.0f km", n.prograde, after.after.apoapsisAltitude))
+        log(String(format: "Burn handle pulled: %.3f km/s prograde, apoapsis %.0f km", n.prograde, after.after.apoapsisAltitude))
         model.setNode(nil)
 
         sim.startRecording()
@@ -124,7 +154,7 @@ enum SelfCheck {
         guard let plan = model.chosenVoyage, model.flyPorkchop() else { throw fail("the chosen transfer was refused") }
         let trip = try finish("Porkchop transfer")
         guard trip.voyage.plan == plan, sim.ship.reference == .mars, sim.orbit.isBound, abs(trip.arrival - plan.arrival) < 5 * 86400 else { throw fail("the ship did not fly the chosen transfer") }
-        print(String(format: "Porkchop transfer flown: planned %@ to %@, arrived %@, %.2f km/s used, orbit %.0f x %.0f km", plan.departure.label, plan.arrival.label, trip.arrival.label, trip.voyage.spent, trip.periapsis, trip.apoapsis))
+        log(String(format: "Porkchop transfer flown: planned %@ to %@, arrived %@, %.2f km/s used, orbit %.0f x %.0f km", plan.departure.label, plan.arrival.label, trip.arrival.label, trip.voyage.spent, trip.periapsis, trip.apoapsis))
 
         try verify(sim, "The porkchop transfer")
         sim.issue(.newFlight(.freeFlight)); sim.startRecording()
@@ -134,7 +164,7 @@ enum SelfCheck {
         guard let tour = model.chosenVoyage, model.flyTour() else { throw fail("the tour was refused") }
         let flown = try finish("Gravity assist")
         guard flown.voyage.plan == tour, sim.ship.reference == .mercury, sim.orbit.isBound, let pass = flown.voyage.passes.first, pass.turn > 0.1 else { throw fail("the gravity assist was not flown") }
-        print(String(format: "Gravity assist flown: %@ passed at %.0f km, path turned %.1f degrees, %.2f km/s from gravity, %.2f km/s used", pass.body.name, pass.closest - Catalog.body(pass.body).radius, pass.turn * 180 / .pi, (pass.sunAfter - pass.sunBefore).length - pass.burn, flown.voyage.spent))
+        log(String(format: "Gravity assist flown: %@ passed at %.0f km, path turned %.1f degrees, %.2f km/s from gravity, %.2f km/s used", pass.body.name, pass.closest - Catalog.body(pass.body).radius, pass.turn * 180 / .pi, (pass.sunAfter - pass.sunBefore).length - pass.burn, flown.voyage.spent))
         try verify(sim, "The gravity assist")
 
         for id in StationID.allCases {
@@ -148,7 +178,7 @@ enum SelfCheck {
             guard sim.issue(.undock).isApplied else { throw fail("undocking was refused") }
             for _ in 0..<600 { sim.step(realSeconds: 1.0 / 60) }
             guard !sim.isDocked else { throw fail("the ship did not let go") }
-            print("\(id.name): soft capture, hard dock and undocking done")
+            log("\(id.name): soft capture, hard dock and undocking done")
             try verify(sim, id.name)
         }
         model.showsDocking = false; model.showsProbes = true
@@ -157,7 +187,7 @@ enum SelfCheck {
         for _ in 0..<600 { sim.step(realSeconds: 1.0 / 60) }
         try draw("Probe")
         guard let p = sim.fleet?.probes.first, sim.telemetry(of: p).rangeToShip > 5 else { throw fail("the probe stayed with the ship") }
-        print(String(format: "Probe released: %.0f km from the ship, %.1f Mb collected", sim.telemetry(of: p).rangeToShip, p.data))
+        log(String(format: "Probe released: %.0f km from the ship, %.1f Mb collected", sim.telemetry(of: p).rangeToShip, p.data))
         model.showsProbes = false
         try verify(sim, "The probe flight")
     }
@@ -204,7 +234,7 @@ enum SelfCheck {
             if model.framesDrawn == frames, let view = find(window.contentView) { for _ in 0..<8 { autoreleasepool { view.draw() } } }
             guard model.framesDrawn > frames else { throw RendererError.render("nothing was drawn in \(shot.name)") }
         }
-        print("Light, exhaust and thrusters: \(CinemaStages.shots.count) scenes drawn")
+        log("Light, exhaust and thrusters: \(CinemaStages.shots.count) scenes drawn")
         // Turning the ship for a picture is not a command, so the recording starts after the last one.
         sim.startRecording(); sim.issue(.throttle(1)); sim.issue(.steer(FlightInput(rotation: [0.5, -0.4, 0.3], translation: [0, 0.5, -0.5])))
         for _ in 0..<240 { sim.step(realSeconds: 1.0 / 60) }
@@ -229,7 +259,7 @@ enum SelfCheck {
             guard p.isEntry || model.showsMachine else { throw RendererError.render("the readings are missing in \(p.title)") }
         }
         guard model.sweep.runs > 0, let trip = model.sweep.plan, trip.duration > 0 else { throw RendererError.render("the live sweep found no trip") }
-        print("Showcase scenes: \(ExplorationPreset.showpieces.count) drawn from \(ExplorationPreset.showpieces.reduce(0) { $0 + $1.seats.count }) seats, \(model.sweep.runs) sweeps on \(model.sweep.engine)")
+        log("Showcase scenes: \(ExplorationPreset.showpieces.count) drawn from \(ExplorationPreset.showpieces.reduce(0) { $0 + $1.seats.count }) seats, \(model.sweep.runs) sweeps on \(model.sweep.engine)")
         model.returnToFlight()
         guard sim.snapshot.ship == before.ship else { throw RendererError.render("the flight changed behind the showcase scenes") }
         sim.issue(.newFlight(.freeFlight)); model.chooseCamera(.cockpit); try draw("The 3D flight deck")
@@ -258,7 +288,7 @@ enum SelfCheck {
         while model.aero.pass == nil || model.aero.result == nil, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
         guard let pass = model.aero.pass, pass.outcome == .captured, let field = model.aero.result else { throw RendererError.render("the arrival at Mars was not worked out") }
         try draw("the aerobraking page")
-        print(String(format: "Aerobraking: %d arrivals on %@ in %.1f ms, corridor %.0f–%.0f km", field.request.evaluations, field.solver, field.milliseconds, model.aero.corridor?.lowerBound ?? 0, model.aero.corridor?.upperBound ?? 0))
+        log(String(format: "Aerobraking: %d arrivals on %@ in %.1f ms, corridor %.0f–%.0f km", field.request.evaluations, field.solver, field.milliseconds, model.aero.corridor?.lowerBound ?? 0, model.aero.corridor?.upperBound ?? 0))
         model.tab = .flight
         guard let place = Landmark.all.first(where: { $0.body == .mars }) else { throw RendererError.render("Mars has no named places") }
         model.goByDay(place)
@@ -269,7 +299,7 @@ enum SelfCheck {
             try draw("the view outside"); model.goInside()
         }
         guard !model.isSoundOn, model.soundStatus == "Off" else { throw RendererError.render("sound started without being chosen") }
-        print("Flight deck: \(seen.count) pages on three screens. Outside: on foot and by rover. Sound: off until it is chosen")
+        log("Flight deck: \(seen.count) pages on three screens. Outside: on foot and by rover. Sound: off until it is chosen")
         sim.issue(.newFlight(.freeFlight)); sim.startRecording(); sim.issue(.throttle(0.5)); for _ in 0..<120 { sim.step(realSeconds: 1.0 / 60) }; sim.issue(.throttle(0))
         try verify(sim, "A flight after the walk")
     }
@@ -278,7 +308,7 @@ enum SelfCheck {
     private static func verify(_ sim: Simulation, _ name: String) throws {
         guard let r = sim.stopRecording() else { throw RendererError.render("\(name) was not recorded") }
         guard r.verify() else { throw RendererError.render("\(name): the replay ended in a different state") }
-        print("\(name): the recording replays identically")
+        log("\(name): the recording replays identically")
     }
 
     private static func find(_ view: NSView?) -> HelioraMetalView? { (view as? HelioraMetalView).flatMap { $0.isInset ? nil : $0 } ?? view?.subviews.lazy.compactMap(find).first }
@@ -296,10 +326,41 @@ enum SelfCheck {
         model.overrideAutopilot()
         guard model.simulation.autopilot.stage == .overridden else { throw RendererError.render("autopilot manual override failed") }
         model.dismissAutopilot()
-        model.launchShowcasePreset(.marsSurfaceRover)
+        model.deployRoverOutpost(.mars)
         guard model.simulation.rover.isDeployed, !model.simulation.beacons.isEmpty else { throw RendererError.render("mars rover or beacon did not deploy") }
         model.takeoverFromShowcase()
         guard model.activeShowcasePreset == nil else { throw RendererError.render("showcase takeover failed") }
-        print("Living Solar System 1.10.0 checks passed")
+        log("Living Solar System 1.10.0 checks passed")
+    }
+
+    /// Verifies Heliora 1.11.0 subsystems: Comet C/2549 Heliora, belt waypoints, Docking & Flyby cameras, MLX spectral scanner, aerobraking corridor, 3-world rover & core drill, silent headless audio, and Staging200 parked.
+    private static func deepSpaceMastery(_ model: AppModel, _ window: NSWindow) throws {
+        let cometTails = ActiveComet.heliora2549.tails(at: .campaignStart)
+        guard cometTails.isActive else { throw RendererError.render("Comet C/2549 Heliora tails inactive") }
+        guard BeltSurveyWaypoint.all.count == 3 else { throw RendererError.render("expected 3 belt survey waypoints") }
+        model.launchShowcasePreset(.cometDualTail)
+        guard model.flightCamera.preset == .flyby else { throw RendererError.render("flyby camera failed") }
+        model.launchShowcasePreset(.dockingAlignment)
+        guard model.flightCamera.preset == .docking else { throw RendererError.render("docking alignment camera failed") }
+        model.launchShowcasePreset(.mlxSpectralAerobrake)
+        guard let spec = model.spectralReading, spec.reflectance.count == SpectralReading.bandCount, spec.anomaly != nil else {
+            throw RendererError.render("spectral scanner failed")
+        }
+        guard let aero = model.liveAerobrakeResult, !aero.cells.isEmpty else {
+            throw RendererError.render("live aerobraking corridor failed")
+        }
+        for world in RoverWorld.allCases {
+            model.deployRoverOutpost(world)
+            guard model.simulation.rover.isDeployed, !model.simulation.rover.coreSamples.isEmpty else {
+                throw RendererError.render("rover outpost failed on \(world.rawValue)")
+            }
+            guard model.simulation.roverElevationProfile().count >= 2 else {
+                throw RendererError.render("rover elevation profile failed on \(world.rawValue)")
+            }
+        }
+        guard !model.isSoundOn else { throw RendererError.render("audio must stay silent in headless self-check") }
+        guard !model.simulation.systems.rules.hasSystems else { throw RendererError.render("Staging200 must stay parked") }
+        model.takeoverFromShowcase()
+        log("Deep Space Mastery 1.11.0 checks passed")
     }
 }

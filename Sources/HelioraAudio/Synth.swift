@@ -16,8 +16,10 @@ public struct SoundLevels: Hashable, Sendable {
     public var entry: Float = 0
     /// Shudder close to the speed of sound, 0 to 1.
     public var buffet: Float = 0
-    public init(throttle: Float = 0, thrusters: Float = 0, proximity: Float = 0, heat: Float = 0, servo: Float = 0, wind: Float = 0, entry: Float = 0, buffet: Float = 0) {
-        self.throttle = throttle; self.thrusters = thrusters; self.proximity = proximity; self.heat = heat; self.servo = servo; self.wind = wind; self.entry = entry; self.buffet = buffet
+    /// Surface rover drive speed normalized 0 to 1.
+    public var roverSpeed: Float = 0
+    public init(throttle: Float = 0, thrusters: Float = 0, proximity: Float = 0, heat: Float = 0, servo: Float = 0, wind: Float = 0, entry: Float = 0, buffet: Float = 0, roverSpeed: Float = 0) {
+        self.throttle = throttle; self.thrusters = thrusters; self.proximity = proximity; self.heat = heat; self.servo = servo; self.wind = wind; self.entry = entry; self.buffet = buffet; self.roverSpeed = roverSpeed
     }
 }
 
@@ -122,7 +124,7 @@ public final class CabinVoice: Voice {
 
 public enum Chime: String, CaseIterable, Sendable {
     case targetLock, nodePlanned, burnStart, burnComplete, sphereChange, arrival, warning, click
-    case heatWarning, heatCritical, heatShutdown, heatRestored, hullAlert, sealed, repaired, contact, contactLock, contactLost, targetDown, refused, page
+    case heatWarning, heatCritical, heatShutdown, heatRestored, hullAlert, sealed, repaired, contact, contactLock, contactLost, targetDown, refused, page, dockingLatch, spectralScan
     /// Notes as frequency, start time and length.
     var notes: [(pitch: Float, start: Float, length: Float)] {
         switch self {
@@ -151,6 +153,8 @@ public enum Chime: String, CaseIterable, Sendable {
         // A screen that turns its page: two short, quiet steps up.
         case .page: [(1174.7, 0, 0.05), (1568, 0.045, 0.09)]
         case .refused: [(207.7, 0, 0.10), (196, 0.12, 0.18)]
+        case .dockingLatch: [(185.0, 0, 0.12), (370.0, 0.08, 0.18), (554.4, 0.18, 0.36)]
+        case .spectralScan: [(784.0, 0, 0.10), (1046.5, 0.08, 0.12), (1318.5, 0.16, 0.16), (1568.0, 0.24, 0.28)]
         }
     }
     public var duration: Float { notes.map { $0.start + $0.length }.max()! }
@@ -278,5 +282,25 @@ public final class ChimeVoice: Voice {
             playing[p].time += Float(out.count) / sampleRate
         }
         playing.removeAll { $0.time > $0.chime.duration }
+    }
+}
+
+
+/// Procedural geared electric wheel-motor hum for the 6-wheel articulated surface rover.
+public final class RoverServoVoice: Voice {
+    private var phase: Float = 0, gear: Float = 0, level: Float = 0
+    public init() {}
+    public func render(into out: UnsafeMutableBufferPointer<Float>, sampleRate: Float, levels: SoundLevels) {
+        let target = min(1, max(0, levels.roverSpeed))
+        let glide = 1 - exp(-1 / (0.14 * sampleRate))
+        for i in out.indices {
+            level += (target - level) * glide
+            if level < 1e-4 { out[i] = 0; continue }
+            let motorHz = 95 + 165 * level
+            phase += motorHz / sampleRate; if phase >= 1 { phase -= 1 }
+            gear += (motorHz * 3.5) / sampleRate; if gear >= 1 { gear -= 1 }
+            let hum = sin(2 * .pi * phase) * 0.55 + sin(2 * .pi * gear) * 0.22
+            out[i] = hum * level * 0.18
+        }
     }
 }

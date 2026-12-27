@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.11.0 Deep Space Mastery & Apple Silicon Showcase (build 13)
+
+Active dual-tail comet encounter, instanced asteroid belt survey clusters, next-gen Docking & Flyby camera suite with 3D Navball orbital/burn telemetry, MLX GPU 64-band live spectral scanner and aerobraking corridor HUD, multi-body articulated surface rover outposts across Luna, Mars, and Titan, procedural rover & scanner audio, and expanded Showcase Director presets. Earlier flight recordings (1.3.0 through 1.10.0) continue to replay bit-identically.
+
+### Added
+
+- **Dynamic Deep-Space Phenomena (Metal):** Active Comet `C/2549 Heliora` near its 0.74 AU perihelion with volumetric cyan-blue straight anti-solar ion tail, curved golden-white dust tail, and luminous coma; deterministic instanced tumbling asteroid belt clusters with sunlit specular glints and survey waypoints (`Ceres Dawn Survey`, `Vesta Rheasilvia Ridge`, `Belt Outpost 2549`); heightened backlit Enceladus south-polar cryovolcanic ice plumes and Io volcanic plumes.
+- **Next-Gen Flight HUD, Navball & Camera Suite:** Live Apoapsis/Periapsis/Eccentricity and Δv burn countdown strip integrated beneath the 6-DOF 3D Navball; expanded Camera Suite adding **Docking Alignment Cam** (blurred-glass crosshair reticle with live range, closing rate, lateral offset, roll alignment, and lock status) and **Phenomena Flyby Cam**.
+- **MLX Autonomous Science, Spectral Scanner & Aerobraking Intelligence:** Real-time MLX GPU 64-band reflectance/absorption spectral synthesizer and anomaly detector (`0.40–4.20 µm`, 5-component `H₂O / CH₄ / SiO₂ / Fe–Ni / CHON` unmixing, deterministic Swift CPU parity), live blurred-glass **MLX Aerobraking Corridor** HUD card (Thermal Overload vs Safe Capture vs Skip-Out), and toggleable **Metal + MLX Showcase Telemetry Drawer**.
+- **Multi-Body Articulated Surface Rover & Science Outposts:** One-click deployment across **Luna** (*Mare Tranquillitatis*), **Mars** (*Jezero Ridge*), and **Titan** (*Kraken Mare Shore*), plus articulated **Core-Sample Drill** logging geological strata to the Mission Log, terrain **Elevation Profile** sparkline, and live **Rover-to-Orbit Telemetry Relay** metrics.
+- **Procedural Space Audio Engine:** Added procedural `RoverServoVoice` geared wheel-motor synthesizer plus `dockingLatch` and `spectralScan` chimes and a Flight HUD mute/mode toggle button (strictly silent by default and in headless/test runs).
+- **Expanded Showcase / Grand Tour Director & CLI JSON Self-Check:** Six curated 1.11.0 hero presets (`Comet Dual-Tail`, `Enceladus Plumes`, `Docking Cam`, `Titan Rover Shore`, `MLX Spectral`, `Saturn Eclipse`) with zero-truncation labels in Dark & Light modes, plus `--self-check --json` structured verification output.
+
 ## 1.10.0 Living Solar System & Deep Space Photorealism (build 12)
 
 Orbital stations across the inner and outer system, real-time solar CMEs, multi-hop MLX mission planning with one-click autopilot execution, a visible 3D articulated surface rover with deployable science beacons, and a curated Showcase Director menu. Earlier flight recordings continue to replay identically.

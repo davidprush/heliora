@@ -138,11 +138,11 @@ struct ActionButton: View {
                 Text(title).lineLimit(1).minimumScaleFactor(0.8)
             }
             .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 12).padding(.vertical, 7).frame(maxWidth: .infinity)
-            .foregroundStyle(primary ? .white : .primary)
-            .background(RoundedRectangle(cornerRadius: 8).fill(primary ? Theme.accent : Color.primary.opacity(0.07)))
+            .foregroundStyle(primary ? (enabled ? Color.white : (scheme == .dark ? Color.white.opacity(0.82) : Color(red: 0.08, green: 0.22, blue: 0.42))) : .primary)
+            .background(RoundedRectangle(cornerRadius: 8).fill(primary ? Theme.accent.opacity(enabled ? 1 : (scheme == .dark ? 0.55 : 0.42)) : Color.primary.opacity(0.07)))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(primary ? .clear : Theme.border(scheme)))
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
-        .buttonStyle(.plain).opacity(enabled ? 1 : 0.45)
+        .buttonStyle(.plain).opacity(enabled ? 1 : 0.92)
     }
 }

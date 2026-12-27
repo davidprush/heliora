@@ -291,4 +291,68 @@ extension SceneBuilder {
             }
         }
     }
+
+    /// Renders instanced tumbling belt asteroids with sunlit specular glints and survey waypoints near Ceres & Vesta.
+    private static let beltCluster = LocalAsteroidCluster(count: 96, spreadKm: 185, seed: 254911)
+
+    func addLocalAsteroidCluster(_ sim: Simulation, camera: Vec3, aspect: Double, scale: Float, clock: Double, to scene: inout RenderScene) {
+        let ref = sim.ship.reference
+        guard ref == .ceres || ref == .vesta else { return }
+        let eph = sim.ephemeris
+        let anchor = sim.shipState.position
+        let sun = (-anchor).normalizedOrZero
+        for rock in SceneBuilder.beltCluster.rocks {
+            let worldPos = anchor + Vec3(Double(rock.offsetKm.x), Double(rock.offsetKm.y), Double(rock.offsetKm.z))
+            let p = worldPos - camera
+            let dist = p.length
+            guard dist > 0.5, dist < 320 else { continue }
+            let phase = sin(clock * Double(rock.spinRate) + Double(rock.seed))
+            let glint = Float(0.35 + 0.65 * max(0, phase)) * rock.glint
+            let px = Float((Double(rock.radiusKm) * 42.0 / max(dist, 2.0)).clamped(2.2, 16.0)) * scale
+            let tone = SIMD3<Float>(0.78, 0.75, 0.70) * (0.45 + 0.95 * glint) + SIMD3<Float>(0.95, 0.92, 0.85) * (glint * glint * 0.6)
+            scene.sprites.append(SpriteInstance(position: SIMD4(p.float, px), color: SIMD4(tone, 0.92)))
+        }
+        if scene.options.showMarkers {
+            for wp in BeltSurveyWaypoint.all where wp.body == ref {
+                let bPos = eph[ref].position
+                let dir = (anchor - bPos).normalizedOrZero
+                let wpPos = bPos + dir * (Catalog.body(ref).radius + wp.altitudeKm)
+                let rel = wpPos - camera
+                if let s = scene.pose.project(rel, aspect: aspect) {
+                    scene.labels.append(SceneLabel(id: "wp-\(wp.id)", text: wp.title, point: s, offset: -0.015, style: .landmark, body: nil))
+                }
+            }
+        }
+        _ = sun
+    }
+
+    /// Renders Comet C/2549 Heliora with its luminous coma, straight anti-solar cyan ion tail, and curved golden-white dust tail.
+    func addActiveCometHeliora(_ sim: Simulation, camera: Vec3, aspect: Double, scale: Float, to scene: inout RenderScene) {
+        let comet = ActiveComet.heliora2549
+        let cState = comet.state(at: sim.time)
+        let head = cState.position - camera
+        let dist = head.length
+        guard dist < 45_000_000 else { return }
+        let tails = comet.tails(at: sim.time)
+        let h = head.float
+        let coma = Float(tails.coma)
+        let power: Float = 1.65
+
+        func makeTail(_ axis: Vec3, _ bend: Vec3, kind: Float, color: SIMD3<Float>, brightness: Float) -> CometInstance {
+            let middle = axis * 0.5 + bend * 0.25
+            let half = max(middle.length, (axis + bend - middle).length) * 1.25 + Double(coma) * 1.6
+            return CometInstance(bounds: SIMD4((head + middle).float, Float(half)), head: SIMD4(h, coma), axis: SIMD4(axis.float, kind), bend: SIMD4(bend.float, 49.3), color: SIMD4(color, brightness))
+        }
+
+        // Golden-white curved dust tail, vivid cyan-blue straight anti-solar ion tail, and bright coma core.
+        scene.comets.append(makeTail(tails.dust, tails.dustBend, kind: 0, color: [1.15, 0.88, 0.54], brightness: 1.35 * power))
+        scene.comets.append(makeTail(tails.ion, .zero, kind: 1, color: [0.16, 0.78, 1.55], brightness: 1.55 * power))
+        scene.comets.append(CometInstance(bounds: SIMD4(h, coma * 5.5), head: SIMD4(h, coma), axis: SIMD4(0, 0, 0, 2), bend: .zero, color: SIMD4(0.88, 0.96, 1.15, 1.45 * power)))
+        // Radiant nucleus glint sprite
+        scene.sprites.append(SpriteInstance(position: SIMD4(h, 24 * scale), color: SIMD4(0.95, 0.98, 1.35, 1.0)))
+
+        if scene.options.showMarkers, let s = scene.pose.project(head, aspect: aspect) {
+            scene.labels.append(SceneLabel(id: "comet-heliora-2549", text: "Comet C/2549 Heliora · \(Readout.distance(dist))", point: s, offset: -0.020, style: .landmark, body: nil))
+        }
+    }
 }

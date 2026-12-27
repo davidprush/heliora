@@ -36,6 +36,10 @@ public struct SurfaceRoverState: Codable, Hashable, Sendable {
     public var dustIntensity: Double = 0.0
     /// Active camera view when rover mode is engaged.
     public var cameraMode: RoverCameraMode = .thirdPersonChase
+    /// Core samples collected with the rover's articulated surface drill.
+    public var coreSamples: [CoreSampleRecord] = []
+    /// Active drill cycle countdown (seconds; >0 while drilling).
+    public var drillProgress: Double = 0
 
     public init() {}
 
@@ -154,5 +158,129 @@ extension Simulation {
         let right = fwd.cross(d).normalizedOrZero
         rover.pitch = asin((-n.dot(fwd)).clamped(-0.6, 0.6))
         rover.roll = asin((n.dot(right)).clamped(-0.6, 0.6))
+    }
+}
+
+
+/// Three curated surface worlds with distinct gravity, terrain, atmosphere, and rover science outposts.
+public enum RoverWorld: String, CaseIterable, Codable, Sendable, Identifiable {
+    case luna, mars, titan
+    public var id: String { rawValue }
+    public var body: BodyID {
+        switch self { case .luna: .moon; case .mars: .mars; case .titan: .titan }
+    }
+    public var title: String {
+        switch self { case .luna: "Luna"; case .mars: "Mars"; case .titan: "Titan" }
+    }
+    public var outpostName: String {
+        switch self {
+        case .luna: "Mare Tranquillitatis"
+        case .mars: "Jezero Ridge"
+        case .titan: "Kraken Mare Shore"
+        }
+    }
+    public var coordinates: (latitude: Double, longitude: Double) {
+        switch self {
+        case .luna: (0.68, 23.47)
+        case .mars: (18.38, 77.58)
+        case .titan: (68.0, -50.0)
+        }
+    }
+    public var geologyNote: String {
+        switch self {
+        case .luna: "High-Ti mare basalt regolith beneath Earthrise."
+        case .mars: "Layered Jezero delta mudstone & hematite ridge."
+        case .titan: "Cryo-water bedrock & reflective CH₄–C₂H₆ hydrocarbon shore."
+        }
+    }
+}
+
+/// A geological core sample drilled by the articulated surface rover.
+public struct CoreSampleRecord: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var body: BodyID
+    public var siteName: String
+    public var depthCm: Double
+    public var strata: String
+    public var timestamp: SimulationTime
+
+    public init(id: String = UUID().uuidString, body: BodyID, siteName: String, depthCm: Double, strata: String, timestamp: SimulationTime) {
+        self.id = id; self.body = body; self.siteName = siteName
+        self.depthCm = depthCm; self.strata = strata; self.timestamp = timestamp
+    }
+}
+
+/// Live rover-to-orbit telemetry relay link metrics.
+public struct RoverTelemetryLink: Hashable, Sendable {
+    public var relayName: String
+    public var signalDb: Double
+    public var latencyMs: Double
+    public var uplinkKbps: Double
+    public var isLocked: Bool
+}
+
+extension Simulation {
+    /// Drills a geological core sample at the rover's current site and logs it into the Mission Log.
+    @discardableResult
+    public func drillCoreSample() -> CoreSampleRecord? {
+        guard surface.isLanded, rover.isDeployed else { return nil }
+        let id = ship.reference
+        let world = RoverWorld.allCases.first { $0.body == id }
+        let site = world?.outpostName ?? Catalog.body(id).name
+        let strata: String
+        switch id {
+        case .moon: strata = "Ilmenite-rich mare basalt + agglutinate glass (FeO 19%)"
+        case .mars: strata = "Hydrated smectite clay & ferric oxide delta sediment"
+        case .titan: strata = "Tholin-coated water-ice clathrate saturated with liquid CH₄"
+        default: strata = "Compacted surface regolith & volatile frost grains"
+        }
+        let depth = 42.0 + Double(rover.coreSamples.count % 4) * 14.0
+        let sample = CoreSampleRecord(body: id, siteName: site, depthCm: depth, strata: strata, timestamp: time)
+        rover.coreSamples.append(sample)
+        rover.drillProgress = 1.0
+        logMission(title: "Core Sample #\(rover.coreSamples.count) · \(site)", detail: String(format: "%.0f cm core: %@", depth, strata), category: .science)
+        return sample
+    }
+
+    /// Samples terrain elevation (metres relative to rover) along the rover's forward path.
+    public func roverElevationProfile(samples count: Int = 16, spanMeters: Double = 160) -> [Double] {
+        guard surface.isLanded, rover.isDeployed, let rest = surface.rest else { return [] }
+        let id = ship.reference, body = Catalog.body(id), ground = GroundModel.of(id)
+        let d0 = rest.normalizedOrZero
+        let north0 = (Vec3(0, 0, 1) - d0 * d0.z).normalizedOrZero
+        let east0 = north0.cross(d0).normalizedOrZero
+        let baseH = ground?.height(d0) ?? 0
+        var heights: [Double] = []
+        heights.reserveCapacity(count)
+        for i in 0..<max(2, count) {
+            let frac = Double(i) / Double(max(1, count - 1))
+            let dist = frac * spanMeters
+            let eM = rover.eastMeters + sin(rover.heading) * dist
+            let nM = rover.northMeters + cos(rover.heading) * dist
+            let d = (d0 + (east0 * (eM / 1000) + north0 * (nM / 1000)) / max(body.radius, 1)).normalizedOrZero
+            let h = ground?.height(d) ?? baseH
+            // Add subtle micro-ridge relief so even low-relief worlds show readable rover grade variation.
+            let micro = 0.8 * sin(frac * 5.2 + rover.heading) + 0.35 * cos(frac * 11.4)
+            heights.append((h - baseH) * 1000.0 + micro)
+        }
+        return heights
+    }
+
+    /// Computes live rover-to-orbit telemetry relay link status.
+    public func roverTelemetryLink() -> RoverTelemetryLink {
+        let id = ship.reference
+        let relay: String
+        switch id {
+        case .moon: relay = "Luna-L1 Relay"
+        case .mars: relay = "Phobos CommSat"
+        case .titan: relay = "Titan-Orbital Relay"
+        default: relay = "ISV Meridian Mast"
+        }
+        let distKm = rover.distanceFromShip / 1000.0
+        let atmLoss = id == .titan ? 4.2 : (id == .mars ? 1.1 : 0.2)
+        let signalDb = (-62.0 - distKm * 2.4 - atmLoss).clamped(-118.0, -48.0)
+        let latencyMs = 14.0 + distKm * 0.8 + (id == .titan ? 28.0 : id == .mars ? 11.0 : 4.0)
+        let uplinkKbps = (840.0 - distKm * 45.0 - atmLoss * 32.0).clamped(120.0, 960.0)
+        return RoverTelemetryLink(relayName: relay, signalDb: signalDb, latencyMs: latencyMs, uplinkKbps: uplinkKbps, isLocked: rover.isDeployed)
     }
 }

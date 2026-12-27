@@ -117,7 +117,7 @@ struct SurfacePanel: View {
                 }
                 if places.isEmpty { Text("No ground here to land on. The ship floats near the cloud tops.").font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 if world == .saturn { HStack(spacing: 5) { chip("Fly among the ring ice", on: false) { model.visitRings() }; Spacer(minLength: 0) }.padding(.top, 3) }
-                ForEach(places) { p in row(p, here: here) }
+                ForEach(model.simulation.rover.isDeployed ? Array(places.prefix(2)) : places) { p in row(p, here: here) }
                 if let p = places.first(where: { $0.id == model.pickedPlace }) {
                     Divider().padding(.vertical, 3)
                     Text(p.note).font(.system(size: 11)).foregroundStyle(.primary.opacity(0.82)).fixedSize(horizontal: false, vertical: true)

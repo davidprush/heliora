@@ -206,8 +206,23 @@ struct RoverAndBeaconsSection: View {
                     }
                 }
 
+                // 3-World Surface Rover Outpost Switcher (Luna · Mars · Titan)
+                HStack(spacing: 4) {
+                    ForEach(RoverWorld.allCases) { world in
+                        Button {
+                            model.deployRoverOutpost(world)
+                        } label: {
+                            Text(world.title)
+                                .font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                                .frame(maxWidth: .infinity).padding(.vertical, 4)
+                                .foregroundStyle(t.reference == world.body ? .white : .primary)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(t.reference == world.body ? Theme.accent : Color.primary.opacity(0.08)))
+                        }.buttonStyle(.plain)
+                    }
+                }
+
                 if model.simulation.rover.isDeployed {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         Button {
                             model.toggleRoverHeadlights()
                         } label: {
@@ -222,15 +237,60 @@ struct RoverAndBeaconsSection: View {
                     }
                 }
 
-                Button {
-                    model.deploySurfaceBeacon()
-                } label: {
-                    Label("Deploy Science Beacon", systemImage: "antenna.radiowaves.left.and.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(maxWidth: .infinity).padding(.vertical, 5)
-                        .foregroundStyle(.white)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.green.opacity(0.85)))
-                }.buttonStyle(.plain)
+                HStack(spacing: 5) {
+                    Button {
+                        model.deploySurfaceBeacon()
+                    } label: {
+                        Label("Beacon", systemImage: "antenna.radiowaves.left.and.right")
+                            .font(.system(size: 10.5, weight: .semibold)).lineLimit(1)
+                            .frame(maxWidth: .infinity).padding(.vertical, 5)
+                            .foregroundStyle(.white)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.green.opacity(0.85)))
+                    }.buttonStyle(.plain)
+
+                    Button {
+                        model.drillRoverCoreSample()
+                    } label: {
+                        Label("Drill Core", systemImage: "arrow.down.to.line.compact")
+                            .font(.system(size: 10.5, weight: .semibold)).lineLimit(1)
+                            .frame(maxWidth: .infinity).padding(.vertical, 5)
+                            .foregroundStyle(.white)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.accent))
+                    }.buttonStyle(.plain)
+                }
+
+                // Elevation Profile & Rover-to-Orbit Telemetry Link
+                let profile = model.simulation.roverElevationProfile(samples: 14)
+                if profile.count >= 2 {
+                    let lo = profile.min() ?? 0, hi = max((profile.max() ?? 1), lo + 0.5)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text("Elevation profile").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary)
+                            Spacer()
+                            Text(String(format: "%.0f–%.0f m", lo, hi)).font(.system(size: 9)).monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        Canvas { ctx, size in
+                            var p = Path()
+                            for i in profile.indices {
+                                let x = size.width * CGFloat(i) / CGFloat(profile.count - 1)
+                                let y = size.height * (1.0 - CGFloat((profile[i] - lo) / (hi - lo)))
+                                if i == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
+                            }
+                            ctx.stroke(p, with: .color(Theme.gold), lineWidth: 1.5)
+                        }
+                        .frame(height: 22)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.05)))
+                    }
+                }
+
+                let link = model.simulation.roverTelemetryLink()
+                HStack(spacing: 4) {
+                    Circle().fill(link.isLocked ? Theme.green : Theme.gold).frame(width: 6, height: 6)
+                    Text(link.relayName).font(.system(size: 9.5, weight: .semibold)).lineLimit(1)
+                    Spacer()
+                    Text(String(format: "%.0f dB · %.0f kbps", link.signalDb, link.uplinkKbps))
+                        .font(.system(size: 9)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                }
 
                 let bodyBeacons = model.simulation.beacons.filter { $0.body == t.reference }
                 if let latest = bodyBeacons.last {

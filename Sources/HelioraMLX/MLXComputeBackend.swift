@@ -78,6 +78,7 @@ public enum ComputeBackends {
     public static func sweeper(_ preference: ComputePreference) -> any TrajectorySweeper { make(preference).usesGPU ? MLXTrajectorySweeper() : CPUTrajectorySweeper() }
     public static func aerobraker(_ preference: ComputePreference) -> any AerobrakeSolver { make(preference).usesGPU ? MLXAerobrakeSolver() : CPUAerobrakeSolver() }
     public static func multiHop(_ preference: ComputePreference) -> any MultiHopSolver { make(preference).usesGPU ? MLXMultiHopSolver() : CPUMultiHopSolver() }
+    public static func spectral(_ preference: ComputePreference) -> any SpectralAnalyzer { make(preference).usesGPU ? MLXSpectralAnalyzer() : CPUSpectralAnalyzer() }
     /// Bytes that MLX holds now, once it has been started.
     public static func memory(usesGPU: Bool) -> Int { usesGPU ? Memory.activeMemory + Memory.cacheMemory : 0 }
 }

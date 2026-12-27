@@ -36,8 +36,8 @@ enum SkyEffects {
         let gas = CometInstance(bounds: SIMD4(h, coma * 6), head: SIMD4(h, coma), axis: SIMD4(0, 0, 0, 2), bend: .zero, color: SIMD4(1, 1, 1, power))
         if head.length < t.coma * scale * 0.1 { return [gas] }
         return [
-            tail(t.dust, t.dustBend, kind: 0, color: [1.0, 0.86, 0.66], brightness: 0.50 * power),
-            tail(t.ion, .zero, kind: 1, color: [0.20, 0.48, 1.25], brightness: 0.52 * power),
+            tail(t.dust, t.dustBend, kind: 0, color: [1.08, 0.86, 0.56], brightness: 0.62 * power),
+            tail(t.ion, .zero, kind: 1, color: [0.14, 0.72, 1.50], brightness: 0.68 * power),
             gas
         ]
     }
@@ -58,8 +58,8 @@ enum SkyEffects {
         switch id {
         case .enceladus:
             // The gas stands over the same cracks that throw up the grains.
-            return Vent.of(.enceladus).enumerated().map { i, v in jet(v.latitude, v.longitude, lean: 0, height: 380 + 760 * (v.speed - 0.18) / 0.15 * 0.35, width: 46, color: ice, brightness: 0.62, seed: Float(i) * 3.1) }
-                + [jet(-90, 0, lean: 0, height: 520, width: 150, color: ice, brightness: 0.30, seed: 17)]
+            return Vent.of(.enceladus).enumerated().map { i, v in jet(v.latitude, v.longitude, lean: 0.08 * Double(i - 2), height: 480 + 840 * (v.speed - 0.18) / 0.15 * 0.45, width: 60, color: [0.76, 0.94, 1.18], brightness: 1.45, seed: Float(i) * 3.1) }
+                + [jet(-86, 0, lean: 0, height: 700, width: 195, color: [0.68, 0.90, 1.15], brightness: 0.72, seed: 17)]
         case .io:
             // Umbrellas of gas and ash, blue-white in the sunlight, over vents that glow.
             func umbrella(_ v: Vent) -> [PlumeInstance] {

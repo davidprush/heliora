@@ -259,6 +259,24 @@ public final class SceneBuilder {
             let up = sim.ship.local.position.normalizedOrZero, pole = Catalog.body(sim.ship.reference).pole, flat = pole - up * pole.dot(up)
             let north = flat.length > 1e-6 ? flat.normalizedOrZero : up.anyPerpendicular, out = swing(north, up.cross(north), up)
             return CameraPose(position: ship + out * metres, forward: up * 0.05 - out, up: up, fieldOfView: rig.fieldOfView, near: 0.002)
+        case .docking:
+            let fwd = q.act([1, 0, 0]), up = q.act([0, 0, 1]), right = q.act([0, -1, 0])
+            let eye = ship + fwd * 0.018 + up * 0.0022
+            if let st = Station.table.min(by: { (sim.ephemeris[$0.body].position + $0.local(at: sim.time).position - sim.shipState.position).length < (sim.ephemeris[$1.body].position + $1.local(at: sim.time).position - sim.shipState.position).length }),
+               (sim.ephemeris[st.body].position + st.local(at: sim.time).position - sim.shipState.position).length < 80 {
+                let targetPos = sim.ephemeris[st.body].position + st.local(at: sim.time).position
+                let aim = (targetPos - eye).normalizedOrZero
+                let aimRight = aim.cross(up).normalizedOrZero
+                let aimUp = aimRight.cross(aim).normalizedOrZero
+                return CameraPose(position: eye, forward: aim, up: aimUp.length > 0.1 ? aimUp : up, fieldOfView: rig.fieldOfView, near: 0.0006)
+            }
+            return CameraPose(position: eye, forward: (fwd + right * (rig.yaw * 0.25) + up * (rig.pitch * 0.25)).normalizedOrZero, up: up, fieldOfView: rig.fieldOfView, near: 0.0006)
+        case .flyby:
+            let id = sim.target
+            let to = (sim.ephemeris[id].position - ship).normalizedOrZero
+            let y = to.anyPerpendicular, z = to.cross(y)
+            let out = swing(-to, y, z)
+            return CameraPose(position: ship + out * metres, forward: (to * 0.78 - out * 0.52).normalizedOrZero, up: z, fieldOfView: rig.fieldOfView, near: 0.002)
         case .planet, .target:
             let id = rig.preset == .planet ? sim.ship.reference : sim.target
             let to = (sim.ephemeris[id].position - ship).normalizedOrZero, y = to.anyPerpendicular, z = to.cross(y)
@@ -336,6 +354,8 @@ public final class SceneBuilder {
         addStations(sim, camera: camera, aspect: aspect, isMap: isMap, scale: scale, clock: clock, to: &scene)
         addCivilianTraffic(sim, camera: camera, aspect: aspect, isMap: isMap, scale: scale, clock: clock, to: &scene)
         addSurfaceRoverAndBeacons(sim, camera: camera, aspect: aspect, scale: scale, clock: clock, to: &scene)
+        addLocalAsteroidCluster(sim, camera: camera, aspect: aspect, scale: scale, clock: clock, to: &scene)
+        addActiveCometHeliora(sim, camera: camera, aspect: aspect, scale: scale, to: &scene)
         if options.showCanopyEffects, isInside {
             let cryoBodies: Set<BodyID> = [.europa, .titan, .enceladus, .pluto, .triton]
             let frost: Float = (sim.surface.isLanded && cryoBodies.contains(sim.ship.reference)) ? 0.85 : (cryoBodies.contains(sim.ship.reference) && sim.readings.clearance < 15 ? 0.45 : 0.0)

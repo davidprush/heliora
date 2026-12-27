@@ -123,6 +123,7 @@ public final class Soundscape {
         add(hull, .exterior, format, reverb: 0.22)
         add(WindVoice(), .air, format, reverb: 0.10)
         add(EntryVoice(), .air, format, reverb: 0.16)
+        add(RoverServoVoice(), .exterior, format, reverb: 0.08)
         place(engine: AVAudio3DPoint(x: 0, y: -0.5, z: 7), thrusters: AVAudio3DPoint(x: 0, y: 0, z: -3))
         nodes[2].node.position = AVAudio3DPoint(x: 0, y: 1, z: -1)
         nodes[3].node.position = AVAudio3DPoint(x: 0.8, y: -0.3, z: -1.6)
@@ -130,6 +131,7 @@ public final class Soundscape {
         nodes[5].node.position = AVAudio3DPoint(x: -0.6, y: 0.2, z: 2.2)
         nodes[6].node.position = AVAudio3DPoint(x: 0, y: 0.8, z: -4)
         nodes[7].node.position = AVAudio3DPoint(x: 0, y: -1.2, z: -3)
+        nodes[8].node.position = AVAudio3DPoint(x: 0, y: -1.4, z: 1.5)
     }
 
     private func add(_ voice: any Voice, _ group: SoundGroup, _ format: AVAudioFormat, reverb: Float) {
@@ -212,7 +214,7 @@ public final class Soundscape {
         case .voyageComplete: .arrival
         case .voyageAborted: .click
         case .stationContact, .probeLost: .warning
-        case .docked: .arrival
+        case .docked: .dockingLatch
         case .undocked, .probeReleased: .sealed
         case .probeArrived: .sphereChange
         case .softCapture: .contactLock

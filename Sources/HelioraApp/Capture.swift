@@ -42,7 +42,7 @@ struct Capture {
         try perturbationPages()
         try observatoryPages()
         try cinemaPages()
-        try immersionPages(); try showpiecePages(); try livingSolarPages()
+        try immersionPages(); try showpiecePages(); try livingSolarPages(); try deepSpaceMasteryPages()
         guard extras else { return }
         try page("07-solar-atlas") { m in m.tab = .atlas; m.selected = .saturn }
         try page("08-ship-engineering") { m in m.tab = .engineering; Capture.stageFlight(m) }
@@ -523,11 +523,11 @@ struct Capture {
             }
         }
         try both("01-station-docking") { m in
-            m.launchShowcasePreset(.orbitalStationDocking)
+            m.launchShowcasePreset(.dockingAlignment)
             m.activeShowcasePreset = nil
         }
         try both("02-saturn-eclipse") { m in
-            m.launchShowcasePreset(.saturnRingEclipse)
+            m.launchShowcasePreset(.saturnEclipseCME)
             m.activeShowcasePreset = nil
         }
         try both("03-solar-cme") { m in
@@ -545,11 +545,50 @@ struct Capture {
             m.solveMultiHop()
         }
         try both("05-mars-rover") { m in
-            m.launchShowcasePreset(.marsSurfaceRover)
+            m.deployRoverOutpost(.mars)
             m.activeShowcasePreset = nil
         }
         try both("06-showcase-director") { m in
-            m.launchShowcasePreset(.earthReentryAurora)
+            m.launchShowcasePreset(.saturnEclipseCME)
+        }
+    }
+
+    private func deepSpaceMasteryPages() throws {
+        func both(_ name: String, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] where wanted("v111-\(name)-\(dark ? "dark" : "light")") {
+                try page("v111-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    set(m)
+                    m.sync()
+                }
+            }
+        }
+        try both("01-comet-dual-tail") { m in
+            m.launchShowcasePreset(.cometDualTail)
+            m.activeShowcasePreset = nil
+        }
+        try both("02-enceladus-plumes") { m in
+            m.launchShowcasePreset(.enceladusPlumes)
+            m.activeShowcasePreset = nil
+        }
+        try both("03-docking-cam") { m in
+            m.launchShowcasePreset(.dockingAlignment)
+            m.activeShowcasePreset = nil
+        }
+        try both("04-titan-rover") { m in
+            m.launchShowcasePreset(.titanRoverOutpost)
+            m.activeShowcasePreset = nil
+        }
+        try both("05-mlx-spectral-aerobrake") { m in
+            m.launchShowcasePreset(.mlxSpectralAerobrake)
+            m.activeShowcasePreset = nil
+        }
+        try both("06-showcase-director") { m in
+            m.launchShowcasePreset(.saturnEclipseCME)
+        }
+        try both("07-luna-rover") { m in
+            m.deployRoverOutpost(.luna)
+            m.activeShowcasePreset = nil
         }
     }
 }

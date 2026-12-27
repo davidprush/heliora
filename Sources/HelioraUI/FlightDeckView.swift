@@ -9,6 +9,7 @@ struct FlightDeckView: View {
         ZStack {
             SceneView(model: model, kind: .flight)
             if model.deck == .preset(.andromeda) { Eyepiece() }
+            DockingAlignmentReticleView(model: model, store: model.telemetry)
             Color.black.opacity(model.curtain).allowsHitTesting(false)
             GeometryReader { g in
                 switch model.deck {
@@ -71,6 +72,7 @@ struct FlightHUD: View {
                     Caption("6-DOF navball")
                     Navball(t: t).environment(\.colorScheme, .dark).frame(width: 150, height: 150).frame(maxWidth: .infinity)
                     Text(t.hold == .free ? "Free attitude" : "Holding \(t.hold.title)").font(.system(size: 11)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                    NavballOrbitStrip(t: t)
                 }
                 .frame(width: 180).hudCard()
                 Spacer(minLength: 0)
@@ -82,13 +84,26 @@ struct FlightHUD: View {
                     ForEach(CameraPreset.allCases) { c in
                         Button { model.chooseCamera(c) } label: { pill(c.title, on: model.flightCamera.preset == c) }.buttonStyle(.plain)
                     }
+                    Button { model.showsSpectralDrawer.toggle(); if model.showsSpectralDrawer { model.refreshSpectralScan(); model.computeLiveAerobrakeCorridor(for: model.simulation.ship.reference) } } label: { pill("Spectral", on: model.showsSpectralDrawer) }.buttonStyle(.plain).help("MLX Live Spectral Scanner & Aerobraking Corridor")
                     Button { model.toggleMachine() } label: { pill("GPU", on: model.showsMachine) }.buttonStyle(.plain).help("Metal and MLX readings (\\ key)")
+                    AudioTogglePill(model: model)
                 }
                 Text(t.time + (t.paused ? " · Paused" : "") + (t.sunlight.share < 0.999 && t.shadedBy != nil ? " · In the shadow of \(t.shadedBy!.name)" : "")).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.primary).padding(.horizontal, 11).padding(.vertical, 4).glass().coversLabels()
                 if let a = t.advice, a.action != .hold { advice(a) }
                 AutopilotBanner(model: model)
                 ShowcaseDirectorBanner(model: model)
-                if model.showsMachine { MachinePanel(store: model.machine) { model.toggleMachine() }.frame(width: 238).hudCard().frame(maxWidth: .infinity, alignment: .trailing) }
+                HStack(alignment: .top, spacing: 8) {
+                    Spacer(minLength: 0)
+                    if model.showsSpectralDrawer {
+                        VStack(spacing: 8) {
+                            SpectralScannerPanel(model: model).frame(width: 332)
+                            LiveAerobrakeCorridorCard(model: model).frame(width: 332)
+                        }
+                    }
+                    if model.showsMachine {
+                        MachinePanel(store: model.machine) { model.toggleMachine() }.frame(width: 238).hudCard()
+                    }
+                }
                 Spacer(minLength: 0)
                 if model.science.scale { ScaleReader(store: model.explore, height: height).frame(maxWidth: 536, alignment: .leading) }
                 if let s = t.shadow, !t.rules.hasSystems { ShadowCard(report: s) }
