@@ -32,6 +32,11 @@ public struct Vent: Hashable, Sendable {
             Vent(name: "Baghdad Sulcus", latitude: -87, longitude: 330, speed: 0.33, share: 0.30, glow: 0),
             Vent(name: "Cairo Sulcus", latitude: -81, longitude: 140, speed: 0.26, share: 0.24, glow: 0),
             Vent(name: "Alexandria Sulcus", latitude: -76, longitude: 110, speed: 0.22, share: 0.18, glow: 0)]
+        case .triton: [
+            Vent(name: "Hili", latitude: -57.0, longitude: 35.0, speed: 0.22, share: 0.30, glow: 0),
+            Vent(name: "Mahilani", latitude: -50.5, longitude: 359.5, speed: 0.20, share: 0.26, glow: 0),
+            Vent(name: "Kibu", latitude: -62.0, longitude: 112.0, speed: 0.18, share: 0.24, glow: 0),
+            Vent(name: "Vodyanoy", latitude: -48.0, longitude: 210.0, speed: 0.17, share: 0.20, glow: 0)]
         default: []
         }
     }

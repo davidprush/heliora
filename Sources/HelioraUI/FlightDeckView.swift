@@ -115,6 +115,26 @@ struct FlightHUD: View {
                     if model.showsTelemetryLab {
                         TelemetryLabPanel(model: model).frame(width: 296)
                     }
+                    VStack(alignment: .trailing, spacing: 8) {
+                        if model.showsDemoDirectorPanel {
+                            DemoDirectorPanel(model: model).frame(width: 324)
+                        }
+                        if model.showsOrbitToSurfacePanel && model.simulation.orbitToSurface.isActive {
+                            OrbitToSurfaceHUDPanel(model: model).frame(width: 324)
+                        }
+                    }
+                    if model.showsTritonOuterPanel {
+                        OuterSystemTritonPanel(model: model).frame(width: 322)
+                    }
+                    if model.showsInterstellarCometPanel {
+                        InterstellarCometHUDPanel(model: model).frame(width: 316)
+                    }
+                    if model.showsContractPanel {
+                        OrbitalSurfaceContractPanel(model: model).frame(width: 302)
+                    }
+                    if model.showsCoopPanel {
+                        CoopFlightDeckPanel(model: model).frame(width: 326)
+                    }
                     if model.showsSurfaceOutpostPanel && model.simulation.surface.isLanded {
                         SurfaceOutpostPanel(model: model).frame(width: 296)
                     }
@@ -128,7 +148,11 @@ struct FlightHUD: View {
                 Spacer(minLength: 0)
                 if model.science.scale { ScaleReader(store: model.explore, height: height).frame(maxWidth: 536, alignment: .leading) }
                 if let s = t.shadow, !t.rules.hasSystems { ShadowCard(report: s) }
-                controls(t)
+                if model.showsFlightReplayBar && model.simulation.flightReplay.isActive {
+                    FlightReplayCinemaBar(model: model)
+                } else {
+                    controls(t)
+                }
             }.frame(maxWidth: .infinity)
             VStack(spacing: 10) {
                 if model.simulation.docking != nil, t.readings.regime == .space { DockingHUD(model: model, store: store) } else if t.readings.regime != .space { SurfaceCard(model: model, t: t) } else if !t.rules.hasSystems { TelescopeCard(model: model, t: t) }

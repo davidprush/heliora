@@ -47,6 +47,7 @@ enum SelfCheck {
         try livingSolar(model, window)
         try deepSpaceMastery(model, window)
         try orbitalFrontier112(model, window)
+        try frontiers113(model, window)
         model.shutDown()
         window.close()
         let elapsed = Date().timeIntervalSince(startedAt)
@@ -375,5 +376,43 @@ enum SelfCheck {
         model.exitCinemaMode()
         guard !model.simulation.systems.rules.hasSystems else { throw RendererError.render("Staging200 must stay parked") }
         log("Orbital Frontier 1.12.0 checks passed")
+    }
+
+    /// Verifies Heliora 1.13.0 subsystems: Orbit-to-Surface, Outer System, Flight Replay, Non-Combat LAN Co-Op, Demo Director & Staging200 parked.
+    private static func frontiers113(_ model: AppModel, _ window: NSWindow) throws {
+        model.stageOrbitToSurfaceShowcase(.mars, phase: .atmosphericEntry)
+        guard model.simulation.orbitToSurface.isActive, model.simulation.orbitToSurface.telemetry.plasmaSheathIntensity > 0.1 else {
+            throw RendererError.render("Orbit-to-Surface Mars entry failed")
+        }
+        let borealis = InterstellarComet.borealis2549.telemetry(at: InterstellarComet.borealis2549.perihelionTime)
+        guard borealis.isUnbound, borealis.eccentricity > 1.0, Vent.of(.triton).count >= 4 else {
+            throw RendererError.render("Outer system Triton / Interstellar Comet failed")
+        }
+        model.stageCinemaFlightReplayShowcase(world: .mars)
+        guard model.simulation.flightReplay.isActive, model.simulation.cinemaMode.letterbox else {
+            throw RendererError.render("3D Flight Replay + Cinema Mode failed")
+        }
+        model.stageLANCoopShowcase()
+        guard model.simulation.coopDeck.wingmanFormation, model.simulation.coopDeck.peers.count >= 2 else {
+            throw RendererError.render("Non-Combat LAN Co-Op showcase failed")
+        }
+        model.switchToSoloOffline()
+        guard model.simulation.coopDeck.mode == .soloOffline else {
+            throw RendererError.render("LAN Co-Op solo offline fallback failed")
+        }
+        for preset in DemoDirectorPreset.allCases {
+            model.launchDemoDirectorPreset(preset)
+            guard model.simulation.demoDirector.activePreset == preset else {
+                throw RendererError.render("Demo Director preset failed: \(preset.rawValue)")
+            }
+        }
+        model.resetDemoDirectorPreset()
+        guard model.simulation.demoDirector.resetCount >= 1 else {
+            throw RendererError.render("Demo Director instant reset failed")
+        }
+        guard !model.simulation.systems.rules.hasSystems else {
+            throw RendererError.render("Staging200 must stay parked")
+        }
+        log("Orbit-to-Surface Frontiers, Multi-Mac Co-Op & Demo Director 1.13.0 checks passed")
     }
 }

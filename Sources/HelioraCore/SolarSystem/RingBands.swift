@@ -18,6 +18,15 @@ public enum RingBands {
         Band(name: "Halo", inner: 92_000, outer: 122_500), Band(name: "Main", inner: 122_500, outer: 129_000),
         Band(name: "Amalthea Gossamer", inner: 129_000, outer: 182_000), Band(name: "Thebe Gossamer", inner: 129_000, outer: 226_000)
     ]
+    public static let uranus: [Band] = [
+        Band(name: "6 / 5 / 4", inner: 41_837, outer: 42_571), Band(name: "Alpha / Beta", inner: 44_718, outer: 45_661),
+        Band(name: "Eta / Gamma / Delta", inner: 47_176, outer: 48_300), Band(name: "Epsilon", inner: 51_149, outer: 51_250)
+    ]
+    public static let neptune: [Band] = [
+        Band(name: "Galle", inner: 41_900, outer: 43_900), Band(name: "Le Verrier", inner: 53_200, outer: 53_313),
+        Band(name: "Lassell", inner: 53_200, outer: 57_200), Band(name: "Arago", inner: 57_200, outer: 57_300),
+        Band(name: "Adams", inner: 62_932, outer: 62_982)
+    ]
 
     public static func band(_ km: Double) -> Band? { saturn.first { km >= $0.inner && km < $0.outer } }
 

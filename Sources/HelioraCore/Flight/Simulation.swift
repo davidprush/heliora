@@ -104,6 +104,16 @@ public final class Simulation {
     public var cinemaMode = CinemaModeState()
     /// Scripted 4K-ready Autopilot Showcase Tour state (1.12.0 Phase C).
     public var autopilotTour = AutopilotShowcaseTourState()
+    /// Seamless orbit-to-surface aerobraking & powered descent engine (1.13.0 Phase A).
+    public var orbitToSurface = OrbitToSurfaceEngine()
+    /// Structured multi-leg orbital-to-surface mission contracts (1.13.0 Phase A).
+    public var missionContracts = OrbitalSurfaceContractEngine()
+    /// Scrubbable 3D flight-path replay recorder integrated with Cinema Mode (1.13.0 Phase A).
+    public var flightReplay = FlightReplayRecorder()
+    /// Non-combat Multi-Mac LAN Co-Op flight deck state (1.13.0 Phase B).
+    public var coopDeck = CoopFlightDeckState()
+    /// Curated one-click Demo Director state with instant reset (1.13.0 Phase B).
+    public var demoDirector = DemoDirectorState()
 
     private var nodeRemaining: Vec3?
     private var warnedHot = false

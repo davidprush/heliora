@@ -364,6 +364,10 @@ public final class SceneBuilder {
         addRendezvousCorridor(sim, camera: camera, aspect: aspect, scale: scale, clock: clock, to: &scene)
         addLocalAsteroidCluster(sim, camera: camera, aspect: aspect, scale: scale, clock: clock, to: &scene)
         addActiveCometHeliora(sim, camera: camera, aspect: aspect, scale: scale, to: &scene)
+        addInterstellarCometBorealis(sim, camera: camera, aspect: aspect, scale: scale, to: &scene)
+        addOrbitToSurfaceEffects(sim, camera: camera, aspect: aspect, scale: scale, clock: clock, to: &scene)
+        addFlightPathReplayRibbon(sim, camera: camera, aspect: aspect, scale: scale, to: &scene)
+        addCoopWingmanFormation(sim, camera: camera, aspect: aspect, scale: scale, clock: clock, to: &scene)
         if options.showCanopyEffects, isInside {
             let cryoBodies: Set<BodyID> = [.europa, .titan, .enceladus, .pluto, .triton]
             let frost: Float = (sim.surface.isLanded && cryoBodies.contains(sim.ship.reference)) ? 0.85 : (cryoBodies.contains(sim.ship.reference) && sim.readings.clearance < 15 ? 0.45 : 0.0)

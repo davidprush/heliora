@@ -42,7 +42,7 @@ struct Capture {
         try perturbationPages()
         try observatoryPages()
         try cinemaPages()
-        try immersionPages(); try showpiecePages(); try livingSolarPages(); try deepSpaceMasteryPages(); try orbitalFrontierPhaseAPages(); try surfaceOutpostPhaseBPages(); try orbitalFrontierFinalPages()
+        try immersionPages(); try showpiecePages(); try livingSolarPages(); try deepSpaceMasteryPages(); try orbitalFrontierPhaseAPages(); try surfaceOutpostPhaseBPages(); try orbitalFrontierFinalPages(); try frontiersPhaseAPages(); try frontiersFinalPages()
         guard extras else { return }
         try page("07-solar-atlas") { m in m.tab = .atlas; m.selected = .saturn }
         try page("08-ship-engineering") { m in m.tab = .engineering; Capture.stageFlight(m) }
@@ -663,5 +663,46 @@ struct Capture {
         try both("05-zero-g-eva-rendezvous") { m in
             m.stageEVARendezvousShowcase()
         }
+    }
+
+    private func frontiersPhaseAPages() throws {
+        func both(_ name: String, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] where wanted("v113-pA-\(name)-\(dark ? "dark" : "light")") {
+                try page("v113-pA-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    set(m)
+                    m.sync()
+                }
+            }
+        }
+        try both("01-mars-aerobraking-descent") { m in
+            m.stageOrbitToSurfaceShowcase(.mars, phase: .atmosphericEntry)
+        }
+        try both("02-uranus-neptune-triton") { m in
+            m.stageUranusNeptuneTritonShowcase()
+        }
+        try both("03-interstellar-comet") { m in
+            m.stageInterstellarCometShowcase()
+        }
+        try both("04-cinema-flight-replay") { m in
+            m.stageCinemaFlightReplayShowcase(world: .mars)
+        }
+    }
+
+    private func frontiersFinalPages() throws {
+        func both(_ name: String, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] where wanted("v113-final-\(name)-\(dark ? "dark" : "light")") {
+                try page("v113-final-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    set(m)
+                    m.sync()
+                }
+            }
+        }
+        try both("01-lan-coop-wingman") { m in m.stageLANCoopShowcase() }
+        try both("02-demo-director-saturn-skim") { m in m.launchDemoDirectorPreset(.saturnRingSkim) }
+        try both("03-demo-director-mars-descent") { m in m.launchDemoDirectorPreset(.marsAerocaptureDescent) }
+        try both("04-triton-geysers-interstellar") { m in m.stageUranusNeptuneTritonShowcase() }
+        try both("05-cinema-replay-239") { m in m.stageCinemaFlightReplayShowcase(world: .mars) }
     }
 }

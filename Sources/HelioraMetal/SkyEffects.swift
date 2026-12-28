@@ -78,6 +78,11 @@ enum SkyEffects {
                 return PlumeInstance(origin: SIMD4(base.float, Float(body.radius * (2.0 + 0.5 * Double(i % 3)) * scale)), axis: SIMD4((out * 0.86 + light * 0.14).normalizedOrZero.float, Float(body.radius * (0.20 + 0.10 * Double(i % 2)) * scale)), color: SIMD4(0.92, 0.92, 0.98, 0.42 + 0.9 * forward), shape: SIMD4(2, Float(i) * 2.7, 0, 0))
             }
         case .europa: return [jet(-55, 95, lean: 0.05, height: 420, width: 110, color: ice, brightness: 0.50, seed: 5.5)]
+        case .triton:
+            // Voyager 2 dark-streaked backlit nitrogen cryo-geysers rising off Triton's south polar ice cap.
+            return Vent.of(.triton).enumerated().map { i, v in
+                jet(v.latitude, v.longitude, lean: 0.14 * Double(i - 1), height: 420 + 180 * Double(i % 2), width: 72, color: [0.68, 0.88, 1.18], brightness: 1.55, seed: 31.0 + Float(i) * 4.3)
+            } + [jet(-56, 30, lean: 0.12, height: 640, width: 165, color: [0.76, 0.90, 1.08], brightness: 0.88, seed: 47.0)]
         default: return []
         }
     }

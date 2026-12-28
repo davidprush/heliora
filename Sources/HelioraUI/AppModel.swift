@@ -196,6 +196,16 @@ public final class AppModel: ObservableObject {
     @Published public var showsAutopilotTourHUD: Bool = false
     @Published public var showsCinemaPanel: Bool = false
     @Published public var showsTelemetryLab: Bool = false
+    /// 1.13.0 Phase A HUD panel flags.
+    @Published public var showsOrbitToSurfacePanel: Bool = false
+    @Published public var showsTritonOuterPanel: Bool = false
+    @Published public var showsInterstellarCometPanel: Bool = false
+    @Published public var showsContractPanel: Bool = false
+    @Published public var showsFlightReplayBar: Bool = false
+    /// 1.13.0 Phase B Multi-Mac LAN Co-Op & Demo Director UI flags.
+    @Published public var showsCoopPanel: Bool = false
+    @Published public var showsDemoDirectorPanel: Bool = false
+    public let lanCoopTransport = LANCoopTransport()
     /// MLX Multi-Hop interplanetary mission planner state.
     @Published public var multiHopPreset: MultiHopPreset = .grandOuterTour
     @Published public var multiHopPreference: MultiHopPreference = .balanced

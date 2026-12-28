@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.13.0 Orbit-to-Surface Frontiers, Multi-Mac Co-Op & Demo Director (build 16)
+
+Seamless unbroken orbit-to-surface aerobraking and powered descent to Mars, Titan, Luna, and Europa surface outposts, outer-system visual expansion (Uranus & Neptune tilted rings, Triton nitrogen cryo-geysers, and hyperbolic interstellar comet 2I/2549 Borealis), multi-leg orbital-to-surface contracts with scrubbable 3D Cinema Mode flight-path replay, non-combat Multi-Mac LAN/Bonjour Co-Op flight decks with allied wingman formation, and a one-click Showcase Demo Director with narration cards and instant reset. Earlier flight recordings continue to replay bit-identically.
+
+### Added
+
+- **Seamless Orbit-to-Surface Atmospheric Entry, Aerobraking & Powered Descent:** Added OrbitToSurfaceEngine bridging orbital stations directly to Mars (*Jezero Ridge Outpost*), Titan (*Kraken Mare Outpost*), Luna (*Tranquillitatis Base*), and Europa (*Conamara Cryo-Post*) in one unbroken state machine, with Sutton-Graves stagnation heat flux, thermal heat-shield & ablator margin physics, Metal shock-cone plasma sheath, thermal ablation wake, retro-torch plumes, ground-effect dust kickup, and a blurred-glass entry HUD.
+- **Outer-System Showcase Expansion:** Added Neptune faint Adams/Le Verrier rings and heightened Uranus 97.8-degree tilted ring visibility, Voyager 2 backlit south-polar nitrogen cryo-geysers on Triton (Hili, Mahilani, Kibu, Vodyanoy), and unbound hyperbolic interstellar visitor 2I/2549 Borealis (e = 1.62, v_inf = 25.0 km/s, cyan-teal coma, twin ion & dust tails, hyperbolic trajectory arc).
+- **Multi-Leg Orbital-to-Surface Contracts & Scrubbable 3D Flight-Path Replay:** Added OrbitalSurfaceContractEngine (*Orbital Station Resupply*, *Europa Cryo-Sample Return*, *Mars Aerocapture Rescue*) and FlightReplayRecorder with a glowing Metal 3D trajectory ribbon, scrubbable timeline (0%-100%, 0.5x/1x/4x), and full Cinema Mode 2.39:1 letterbox integration.
+- **Multi-Mac LAN Co-Op Flight Deck (Non-Combat):** Added native Network.framework Bonjour (_heliora-coop._tcp) local-network discovery and deterministic Codable CoopSyncFrame state sync with Pilot, Astrogator, EVA, Rover, and Wingman roles, allied ISV Horizon echelon formation rendering, zero hardcoded hostnames or IP addresses, and clean Solo Offline fallback.
+- **One-Click Demo Director:** Added four curated showcase presets (*Saturn Ring Skim*, *Europa Plume Rover*, *Zero-G Station Docking*, *Mars Aerocapture*) with blurred-glass HUD narration cards and deterministic one-click Instant Reset.
+
 ## 1.12.0 Orbital Frontier, Surface Outposts & Apple Silicon Showcase (build 15)
 
 Interactive modular orbital station construction, Zero-G 6-DOF EVA suit & safety tether physics, MLX GPU orbital rendezvous solver, low-gravity modular surface outposts across Luna, Mars, Titan, and Europa with MLX terrain-aware rover pathfinding and Adaptive Mission Director, scripted 4K-ready Autopilot Showcase Tour, deterministic Photo/Cinema Mode with Metal post-process controls, and a Live Metal GPU & MLX Compute Telemetry Lab. Earlier flight recordings continue to replay bit-identically.

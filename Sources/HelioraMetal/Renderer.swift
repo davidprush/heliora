@@ -320,6 +320,7 @@ public final class Renderer {
         case .rover: b = try buffer(StationMesh.rover())
         case .beacon: b = try buffer(StationMesh.beacon())
         case .freighter: b = try buffer(StationMesh.freighter())
+        case .wingmanMeridian: b = try buffer(MeridianMesh.build())
         }
         meshes[m] = b
         return b
