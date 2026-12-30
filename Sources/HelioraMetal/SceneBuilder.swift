@@ -69,6 +69,7 @@ public struct RenderScene {
     var plumes: [PlumeInstance] = []
     var comets: [CometInstance] = []
     var auroras: [AuroraInstance] = []
+    var plasmaTori: [PlasmaTorusInstance] = []
     /// Bodies whose ground is fading in. They are drawn without depth, so the ground can cover them.
     var underlay: [SphereInstance] = []
     var terrain: TerrainScene?
@@ -160,7 +161,7 @@ public final class SceneBuilder {
         return scene
     }
 
-    func add(_ body: Body, center: Vec3, radius: Double, sun: Vec3, time: SimulationTime, clock: Double, to scene: inout RenderScene, size: SIMD2<Float>, brightness: Float = 1, sky: EphemerisSnapshot? = nil) {
+    func add(_ body: Body, center: Vec3, radius: Double, sun: Vec3, time: SimulationTime, clock: Double, to scene: inout RenderScene, size: SIMD2<Float>, brightness: Float = 1, sky: EphemerisSnapshot? = nil, showTorus: Bool = true) {
         let distance = center.length, look = BodyAppearance.of(body.id)
         let pixels = radius / max(distance, radius * 1e-3) / tan(scene.pose.fieldOfView.radians / 2) * Double(size.y) / 2
         if body.id == .sol {
@@ -191,6 +192,10 @@ public final class SceneBuilder {
         if let g = LandformList.shared.ranges[body.id] { s.ground = SIMD4(Float(g.lowerBound), Float(g.count), Float(body.radius), s.ground.w) }
         if scene.options.showEffects, pixels > 7 {
             if let a = SkyEffects.aurora(body.id, center: center, radius: radius, orientation: turn, sun: direction, wind: sky.map { SolarWind.around(body.id, in: $0) }) { scene.auroras.append(a) }
+            if showTorus, body.id == .jupiter, pixels > 28, center.length > radius * 3.5 {
+                let ioOffset = sky.map { $0[.io].position - $0[.jupiter].position }
+                scene.plasmaTori.append(SkyEffects.ioPlasmaTorus(center: center, radius: radius, orientation: turn, ioOffset: ioOffset, clock: clock))
+            }
             if pixels > 26 { addFountain(body, center: center, radius: radius, orientation: turn, sun: direction, clock: clock, to: &scene) }
             scene.plumes += SkyEffects.jets(body.id, center: center, scale: radius / body.radius, orientation: turn, sun: direction)
         }
@@ -682,7 +687,7 @@ public final class SceneBuilder {
         scene.frame.options.y *= 1.7
         for body in Catalog.bodies {
             let p = SceneBuilder.orreryCenter(body, eph) - camera, radius = SceneBuilder.orreryRadius(body), isMoon = body.parent != nil && body.parent != .sol
-            add(body, center: p, radius: radius, sun: -eph[body.id].position, time: sim.time, clock: clock, to: &scene, size: size, brightness: 0.95, sky: eph)
+            add(body, center: p, radius: radius, sun: -eph[body.id].position, time: sim.time, clock: clock, to: &scene, size: size, brightness: 0.95, sky: eph, showTorus: false)
             if body.kind == .comet { addComet(body.id, center: p, scale: nil, eph, clock: nil, to: &scene, size: size) }
             let close = isMoon ? p.length < 26 : true
             if options.showMarkers, close, let s = pose.project(p, aspect: aspect) {

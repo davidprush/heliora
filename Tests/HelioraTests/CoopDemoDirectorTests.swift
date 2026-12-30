@@ -84,7 +84,7 @@ final class CoopDemoDirectorTests: XCTestCase {
     // MARK: - 2. One-Click Demo Director Presets & Instant Reset
 
     func testDemoDirectorAllFourPresetsAndInstantReset() {
-        XCTAssertEqual(DemoDirectorPreset.allCases.count, 4)
+        XCTAssertEqual(DemoDirectorPreset.allCases.count, 5)
         var dir = DemoDirectorState()
         for preset in DemoDirectorPreset.allCases {
             dir.activate(preset)
@@ -104,20 +104,20 @@ final class CoopDemoDirectorTests: XCTestCase {
     // MARK: - 3. Self-Check JSON Report Version 1.13.0 (Build 16) Purity
 
     func testSelfCheckJSONReportVersion1130Build16() throws {
-        XCTAssertEqual(SelfCheckJSONReport.version, "1.13.0")
-        XCTAssertEqual(SelfCheckJSONReport.build, 16)
+        XCTAssertEqual(SelfCheckJSONReport.version, "1.14.0")
+        XCTAssertEqual(SelfCheckJSONReport.build, 21)
         let jsonText = try SelfCheckJSONReport.encodeJSON(tabs: ["Flight Deck", "Solar Orrery"], elapsedSeconds: 12.34)
         let data = try XCTUnwrap(jsonText.data(using: .utf8))
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(obj["status"] as? String, "passed")
-        XCTAssertEqual(obj["version"] as? String, "1.13.0")
-        XCTAssertEqual(obj["build"] as? Int, 16)
+        XCTAssertEqual(obj["version"] as? String, "1.14.0")
+        XCTAssertEqual(obj["build"] as? Int, 21)
         let subs = try XCTUnwrap(obj["subsystems"] as? [String: Any])
         XCTAssertEqual(subs["orbitToSurface"] as? Bool, true)
         XCTAssertEqual(subs["outerSystemTritonAndComet"] as? Bool, true)
         XCTAssertEqual(subs["flightPathReplay"] as? Bool, true)
         XCTAssertEqual(subs["lanCoopNonCombat"] as? Bool, true)
-        XCTAssertEqual(subs["demoDirector"] as? Int, 4)
+        XCTAssertEqual(subs["demoDirector"] as? Int, 5)
         XCTAssertEqual(subs["staging200Parked"] as? Bool, true)
     }
 }

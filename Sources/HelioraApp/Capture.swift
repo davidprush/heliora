@@ -42,7 +42,7 @@ struct Capture {
         try perturbationPages()
         try observatoryPages()
         try cinemaPages()
-        try immersionPages(); try showpiecePages(); try livingSolarPages(); try deepSpaceMasteryPages(); try orbitalFrontierPhaseAPages(); try surfaceOutpostPhaseBPages(); try orbitalFrontierFinalPages(); try frontiersPhaseAPages(); try frontiersFinalPages()
+        try immersionPages(); try showpiecePages(); try livingSolarPages(); try deepSpaceMasteryPages(); try orbitalFrontierPhaseAPages(); try surfaceOutpostPhaseBPages(); try orbitalFrontierFinalPages(); try frontiersPhaseAPages(); try frontiersFinalPages(); try jovian114Pages(); try jovian114r2Pages(); try jovian114r3Pages(); try jovian114r4Pages(); try jovian114r5Pages()
         guard extras else { return }
         try page("07-solar-atlas") { m in m.tab = .atlas; m.selected = .saturn }
         try page("08-ship-engineering") { m in m.tab = .engineering; Capture.stageFlight(m) }
@@ -704,5 +704,100 @@ struct Capture {
         try both("03-demo-director-mars-descent") { m in m.launchDemoDirectorPreset(.marsAerocaptureDescent) }
         try both("04-triton-geysers-interstellar") { m in m.stageUranusNeptuneTritonShowcase() }
         try both("05-cinema-replay-239") { m in m.stageCinemaFlightReplayShowcase(world: .mars) }
+    }
+
+    private func jovian114Pages() throws {
+        func both(_ name: String, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] where wanted("v114-\(name)-\(dark ? "dark" : "light")") {
+                try page("v114-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    set(m)
+                    m.sync()
+                }
+            }
+        }
+        try both("01-jupiter-aurora-grs") { m in m.stageJovianShowcase(mode: .auroraAndGRS, showHUD: false) }
+        try both("02-galilean-shadow-transit") { m in m.stageJovianShowcase(mode: .shadowTransit, showHUD: false) }
+        try both("03-io-plasma-torus") { m in m.stageJovianShowcase(mode: .ioPlasmaTorus, showHUD: false) }
+        try both("04-jovian-events-hud") { m in m.stageJovianShowcase(mode: .shadowTransit, showHUD: true) }
+        try both("05-performance-telemetry") { m in m.stagePerformanceTelemetryShowcase() }
+    }
+
+    private func jovian114r2Pages() throws {
+        func both(_ name: String, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] where wanted("v114r2-\(name)-\(dark ? "dark" : "light")") {
+                try page("v114r2-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    set(m)
+                    m.sync()
+                }
+            }
+        }
+        try both("01-jupiter-grs-hero") { m in m.stageJovianShowcase(mode: .auroraAndGRS, showHUD: false) }
+        try both("02-faint-ring-backlit") { m in m.stageJovianShowcase(mode: .faintRingBacklit, showHUD: false) }
+        try both("03-galilean-moons-closeup") { m in m.stageJovianShowcase(mode: .galileanMoons, showHUD: false) }
+        try both("04-shadow-transit") { m in m.stageJovianShowcase(mode: .shadowTransit, showHUD: false) }
+        try both("05-jovian-hud-context") { m in m.stageJovianShowcase(mode: .shadowTransit, showHUD: true) }
+
+        // Run a real 30-frame M1 2560x1600 benchmark of the live Jovian scene so Telemetry Lab shows genuine measured p95 & FPS.
+        var measuredTelemetry: (avgMs: Double, p95Ms: Double, fps: Double, ramMB: Double)? = nil
+        if wanted("v114r2-06-performance-telemetry-dark") || wanted("v114r2-06-performance-telemetry-light") {
+            let benchModel = AppModel(still: true)
+            benchModel.stagePerformanceTelemetryShowcase()
+            var opts = RenderOptions(); opts.samples = 4
+            let benchScene = SceneBuilder().jovianShowcase(mode: .auroraAndGRS, at: benchModel.jovianShowcaseTime, size: [2560, 1600], options: opts, clock: 40)
+            if let r = try? Renderer(), let stats = try? r.benchmark(name: "Jovian System", width: 2560, height: 1600, frames: 30, warmup: 10, scene: { _ in benchScene }) {
+                measuredTelemetry = (avgMs: stats.average, p95Ms: stats.p95, fps: 1000.0 / max(stats.average, 0.1), ramMB: Double(PerformanceBudget.processFootprintBytes()) / (1024.0 * 1024.0))
+            }
+        }
+        try both("06-performance-telemetry") { m in
+            m.stagePerformanceTelemetryShowcase()
+            m.benchmarkOverride = measuredTelemetry
+        }
+    }
+
+    private func jovian114r3Pages() throws {
+        func both(_ name: String, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] where wanted("v114r3-\(name)-\(dark ? "dark" : "light")") {
+                try page("v114r3-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    set(m)
+                    m.sync()
+                }
+            }
+        }
+        try both("01-jupiter-grs-hero") { m in m.stageJovianShowcase(mode: .auroraAndGRS, showHUD: false) }
+        try both("02-shadow-transit") { m in m.stageJovianShowcase(mode: .shadowTransit, showHUD: false) }
+        try both("03-shadow-transit-hud") { m in m.stageJovianShowcase(mode: .shadowTransit, showHUD: true) }
+    }
+
+    private func jovian114r4Pages() throws {
+        func both(_ name: String, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] where wanted("v114r4-\(name)-\(dark ? "dark" : "light")") {
+                try page("v114r4-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    set(m)
+                    m.sync()
+                }
+            }
+        }
+        try both("01-jupiter-grs-hero") { m in m.stageJovianShowcase(mode: .auroraAndGRS, showHUD: false) }
+        try both("02-shadow-transit") { m in m.stageJovianShowcase(mode: .shadowTransit, showHUD: false) }
+        try both("03-shadow-transit-hud") { m in m.stageJovianShowcase(mode: .shadowTransit, showHUD: true) }
+    }
+
+    private func jovian114r5Pages() throws {
+        func both(_ name: String, _ set: @escaping (AppModel) -> Void) throws {
+            for dark in [true, false] where wanted("v114r5-\(name)-\(dark ? "dark" : "light")") {
+                try page("v114r5-\(name)-\(dark ? "dark" : "light")", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    set(m)
+                    m.sync()
+                }
+            }
+        }
+        try both("01-jupiter-grs-hero") { m in m.stageJovianShowcase(mode: .auroraAndGRS, showHUD: false) }
+        try both("02-shadow-transit") { m in m.stageJovianShowcase(mode: .shadowTransit, showHUD: false) }
+        try both("03-shadow-transit-hud") { m in m.stageJovianShowcase(mode: .shadowTransit, showHUD: true) }
     }
 }

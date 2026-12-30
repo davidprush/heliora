@@ -156,7 +156,9 @@ enum Headless {
         func run(_ name: String, _ scene: @escaping (Int) -> RenderScene, warmup: Int = 30) throws {
             renderer.passClock?.reset()
             let line = try renderer.benchmark(name: name, width: 2560, height: 1600, frames: frames, warmup: warmup, scene: scene).line, t = renderer.passClock?.times.passes ?? [:]
-            print(line + " | " + FramePass.allCases.compactMap { p in t[p].map { String(format: "%@ %.2f", p.rawValue, $0) } }.joined(separator: ", "))
+            let ramMB = Double(PerformanceBudget.processFootprintBytes()) / (1024 * 1024)
+            let terrainMB = Double(renderer.terrainCacheBytes) / (1024 * 1024)
+            print(line + String(format: " | ram %.0f MB | terrain %.1f MB | ", ramMB, terrainMB) + FramePass.allCases.compactMap { p in t[p].map { String(format: "%@ %.2f", p.rawValue, $0) } }.joined(separator: ", "))
         }
         func core(_ name: String, _ scene: @escaping (Int) -> RenderScene) throws { if value(after: "--only").map(name.contains) ?? true { try run(name, scene) } }
         try core("Flight, low Earth orbit") { i in sim.step(realSeconds: 1 / 60); var rig = CameraRig.flight(.chase); rig.yaw += Double(i) * 0.004; return builder.flight(sim, rig: rig, size: size, options: options, clock: Double(i) / 60) }
@@ -170,6 +172,8 @@ enum Headless {
         try core("Solar Orrery with contacts") { i in game.step(realSeconds: 1 / 60); var rig = CameraRig.orrery; rig.yaw += Double(i) * 0.002; return builder.orrery(game, rig: rig, focus: .sol, size: size, options: options, clock: Double(i) / 60) }
         try core("Earth, full screen") { i in builder.portrait(.earth, size: size, options: options, clock: Double(i) / 60, longitude: Double(i) * 0.1, sun: [-0.62, 0.32, 0.72], fill: 0.9, sky: true) }
         try core("Saturn and its rings") { i in builder.portrait(.saturn, size: size, options: options, clock: Double(i) / 60, longitude: Double(i) * 0.1, latitude: 18, sun: [-0.62, 0.32, 0.72], fill: 0.95, sky: true) }
+        try core("Jovian System (GRS, Aurora & Io Torus)") { i in builder.jovianShowcase(mode: .auroraAndGRS, at: SimulationTime(seconds: SimulationTime.campaignStart.seconds + 3.2 * 3600 + Double(i) * 12), size: size, options: options, clock: Double(i) / 60) }
+        try core("Jovian System (Io Plasma Torus)") { i in builder.jovianShowcase(mode: .ioPlasmaTorus, at: SimulationTime(seconds: SimulationTime.campaignStart.seconds + 11.4 * 3600 + Double(i) * 12), size: size, options: options, clock: Double(i) / 60) }
         // Sim Phase 2.
         for (name, scene) in SurfaceScenes.timed(builder, size: size, options: options) {
             if let only = value(after: "--only"), !name.contains(only) { continue }

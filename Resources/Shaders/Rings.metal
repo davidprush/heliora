@@ -63,7 +63,7 @@ fragment SurfaceOut dustRingFragment(SphereOut in [[stage_in]], constant Frame &
         float soft = clamp(pixel, 0.0015, 0.05), main = smoothstep(122500 / R - soft, 122500 / R + soft * 2, side) * (1 - smoothstep(129000 / R - soft, 129000 / R + soft, side)); main *= 1 - 0.55 * exp(-pow((side - 128000 / R) / max(0.0035, pixel), 2.0)); main *= 0.85 + 0.35 * noise(noiseMap, float3(side * 160, 4.1, 0.7), pixel * 160).w;
         dusk = main * min(1 / max(abs(d.z), 0.02), 24.0) * 0.0185 * pastPlanet(s, o + d * cross_, sun); sum += float3(1.0, 0.70, 0.46) * dusk;
     }
-    float cosine = dot(w, s.sun.xyz), phase = 0.055 * ringLobe(-0.2, cosine) + 0.42 * min(ringLobe(0.80, cosine), 40.0); SurfaceOut out; out.color = float4(sum * phase * s.ring.z * 1.9, 0);
+    float cosine = dot(w, s.sun.xyz), phase = 0.11 + 0.065 * ringLobe(-0.2, cosine) + 0.44 * min(ringLobe(0.80, cosine), 40.0); SurfaceOut out; out.color = float4(sum * phase * s.ring.z * 1.9, 0);
     out.depth = saturate(frame.forward.w / max((t0 + t1) * 0.5 * s.center.w * dot(w, frame.forward.xyz), frame.forward.w)); return out;
 }
 
@@ -103,4 +103,62 @@ vertex IceOut iceCardVertex(uint id [[vertex_id]], uint instance [[instance_id]]
 fragment float4 iceCardFragment(IceOut in [[stage_in]], constant Frame &frame [[buffer(0)]], constant IceFrame &f [[buffer(1)]], texture3d<float> noiseMap [[texture(0)]]) {
     float2 q = in.uv; float wave = noise(noiseMap, float3(q * 0.9, 0) + in.seed).w, r2 = dot(q, q) * (1 + 0.55 * wave); if (r2 > 1) discard_fragment();
     float3 n = normalize(frame.right.xyz * q.x + frame.up.xyz * q.y - frame.forward.xyz * sqrt(1 - r2)); float4 g = noise(noiseMap, float3(q * 2.4, 1.7) + in.seed); n = normalize(n - (frame.right.xyz * g.x + frame.up.xyz * g.y) * 0.30); return float4(iceLight(f, in.color.rgb * (1 + 0.3 * g.w), n, in.view, in.color.a), 1);
+}
+
+
+// MARK: - Io Plasma Torus (tilted 9.6 deg with Jupiter's magnetic dipole)
+
+struct PlasmaTorus { float4 center, axisX, axisY, axisZ, color, shape; }; // center.w = R_J; axisX/Y/Z.w = inner/peak/outer R_J; shape = (halfHeight, ioAzimuth, clock, 0)
+
+vertex SphereOut torusVertex(uint id [[vertex_id]], uint instance [[instance_id]], constant Frame &frame [[buffer(0)]], constant PlasmaTorus *tori [[buffer(1)]]) {
+    constant PlasmaTorus &t = tori[instance];
+    return sphereQuad(id, instance, frame, t.center.xyz, t.center.w * t.axisZ.w * 1.06);
+}
+
+fragment SurfaceOut torusFragment(SphereOut in [[stage_in]], constant Frame &frame [[buffer(0)]], constant PlasmaTorus *tori [[buffer(1)]], texture3d<float> noiseMap [[texture(0)]]) {
+    constant PlasmaTorus &tor = tori[in.id];
+    float3 w = normalize(in.ray), c = tor.center.xyz / tor.center.w;
+    float3 o = -float3(dot(c, tor.axisX.xyz), dot(c, tor.axisY.xyz), dot(c, tor.axisZ.xyz));
+    float3 d = float3(dot(w, tor.axisX.xyz), dot(w, tor.axisY.xyz), dot(w, tor.axisZ.xyz));
+    float outer = tor.axisZ.w, tall = tor.shape.x * 2.2;
+    float A = dot(d.xy, d.xy), B = dot(o.xy, d.xy), C = dot(o.xy, o.xy) - outer * outer, disc = B * B - A * C;
+    if (disc < 0 || A < 1e-8) discard_fragment();
+    float q = sqrt(disc), t0 = max((-B - q) / A, 0.0), t1 = (-B + q) / A;
+    float dz = abs(d.z) < 1e-5 ? (d.z < 0 ? -1e-5 : 1e-5) : d.z;
+    float z0 = (-tall - o.z) / dz, z1 = (tall - o.z) / dz;
+    t0 = max(t0, min(z0, z1)); t1 = min(t1, max(z0, z1));
+    // Occlude behind Jupiter's sphere (radius ~1 R_J).
+    float qb = dot(o, d), qc = dot(o, o) - 0.99, hit = qb * qb - qc;
+    if (hit > 0) {
+        float th = -qb - sqrt(hit);
+        if (th > 0) t1 = min(t1, th);
+    }
+    if (t1 <= t0) discard_fragment();
+
+    const int steps = 12;
+    float dt = (t1 - t0) / float(steps), jitter = hash12(in.position.xy);
+    float rInner = tor.axisX.w, rPeak = tor.axisY.w, sigmaR = (outer - rInner) * 0.28, sigmaZ = tor.shape.x;
+    float ioAz = tor.shape.y, clock = tor.shape.z;
+    float cosIo = cos(ioAz), sinIo = sin(ioAz);
+    float3 sum = 0;
+    for (int i = 0; i < steps; i++) {
+        float3 p = o + d * (t0 + (float(i) + jitter) * dt);
+        float r = length(p.xy);
+        if (r < rInner * 0.85 || r > outer * 1.02) continue;
+        float dr = (r - rPeak) / sigmaR, dzp = p.z / sigmaZ;
+        float gauss = exp(-0.5 * (dr * dr + dzp * dzp));
+        if (gauss < 0.015) continue;
+        float invR = 1.0 / max(r, 1e-5);
+        float cx = p.x * invR, sy = p.y * invR;
+        float cosDelta = cx * cosIo + sy * sinIo;
+        float ribbon = 0.72 + 0.55 * exp(-2.5 * (1.0 - cosDelta));
+        float fil = 0.78 + 0.34 * noise(noiseMap, float3(cx * 1.6, sy * 1.6, r * 0.5 + clock * 0.025), 0.0).w;
+        float3 tint = mix(tor.color.rgb, float3(0.55, 0.88, 1.45), saturate(gauss * 1.1));
+        sum += tint * gauss * ribbon * fil * dt;
+    }
+    SurfaceOut out;
+    out.color = float4(sum * tor.color.w * 0.19, 0);
+    float mid = (t0 + t1) * 0.5 * tor.center.w * dot(w, frame.forward.xyz);
+    out.depth = saturate(frame.forward.w / max(mid, frame.forward.w));
+    return out;
 }

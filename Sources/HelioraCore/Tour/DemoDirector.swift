@@ -6,6 +6,7 @@ public enum DemoDirectorPreset: String, CaseIterable, Codable, Sendable, Identif
     case europaPlumeRover
     case zeroGStationDocking
     case marsAerocaptureDescent
+    case jovianSystem
 
     public var id: String { rawValue }
 
@@ -15,6 +16,7 @@ public enum DemoDirectorPreset: String, CaseIterable, Codable, Sendable, Identif
         case .europaPlumeRover: return "Europa Plume Rover"
         case .zeroGStationDocking: return "Zero-G Station Docking"
         case .marsAerocaptureDescent: return "Mars Aerocapture"
+        case .jovianSystem: return "Jovian System"
         }
     }
 
@@ -24,6 +26,7 @@ public enum DemoDirectorPreset: String, CaseIterable, Codable, Sendable, Identif
         case .europaPlumeRover: return "MLX Path · Cryo-Plumes"
         case .zeroGStationDocking: return "6-DOF EVA · PBR Station"
         case .marsAerocaptureDescent: return "Plasma Sheath · TPS"
+        case .jovianSystem: return "GRS · Aurora · Io Torus"
         }
     }
 
@@ -37,6 +40,8 @@ public enum DemoDirectorPreset: String, CaseIterable, Codable, Sendable, Identif
             return "Meridian Dock Zero-G Assembly & EVA"
         case .marsAerocaptureDescent:
             return "Hypersonic Mars Aerocapture to Jezero"
+        case .jovianSystem:
+            return "Jupiter's Bands, Polar Auroras & Io Torus"
         }
     }
 
@@ -50,6 +55,8 @@ public enum DemoDirectorPreset: String, CaseIterable, Codable, Sendable, Identif
             return "Sunlit modular orbital station with PBR solar wings, active docking bay beacons, cold-gas RCS puffs, and tethered 6-DOF EVA inspection."
         case .marsAerocaptureDescent:
             return "Unbroken orbit-to-surface corridor with live Sutton-Graves stagnation heating, ionized bow shock plasma sheath, and Jezero Ridge guidance."
+        case .jovianSystem:
+            return "9.925-hour zonal belts, anticyclonic Great Red Spot, UV-tinted polar aurora ovals, 9.6° tilted Io plasma torus, and real-time Galilean shadow transits."
         }
     }
 
@@ -59,6 +66,7 @@ public enum DemoDirectorPreset: String, CaseIterable, Codable, Sendable, Identif
         case .europaPlumeRover: return ["1.32 m/s² Gravity", "MLX A* Route", "Cryo-Vents"]
         case .zeroGStationDocking: return ["Modular PBR", "Tether Physics", "RCS Plumes"]
         case .marsAerocaptureDescent: return ["Mach 17.6 Entry", "TPS Ablator", "Unbroken Flight"]
+        case .jovianSystem: return ["1:2:4 Resonance", "9.6° Plasma Torus", "Shadow Transits"]
         }
     }
 }

@@ -51,6 +51,7 @@ struct PlumeInstance { var origin: SIMD4<Float>, axis: SIMD4<Float>, color: SIMD
 
 struct CometInstance { var bounds: SIMD4<Float>, head: SIMD4<Float>, axis: SIMD4<Float>, bend: SIMD4<Float>, color: SIMD4<Float> }
 struct AuroraInstance { var center: SIMD4<Float>, axis: SIMD4<Float>, low: SIMD4<Float>, high: SIMD4<Float>, shape: SIMD4<Float>, sun: SIMD4<Float> }
+struct PlasmaTorusInstance { var center: SIMD4<Float>, axisX: SIMD4<Float>, axisY: SIMD4<Float>, axisZ: SIMD4<Float>, color: SIMD4<Float>, shape: SIMD4<Float> }
 
 struct HullVertex {
     var x, y, z, material, nx, ny, nz, occlusion: Float

@@ -48,6 +48,7 @@ enum SelfCheck {
         try deepSpaceMastery(model, window)
         try orbitalFrontier112(model, window)
         try frontiers113(model, window)
+        try jovian114(model, window)
         model.shutDown()
         window.close()
         let elapsed = Date().timeIntervalSince(startedAt)
@@ -414,5 +415,33 @@ enum SelfCheck {
             throw RendererError.render("Staging200 must stay parked")
         }
         log("Orbit-to-Surface Frontiers, Multi-Mac Co-Op & Demo Director 1.13.0 checks passed")
+    }
+
+    /// Verifies Heliora 1.14.0 subsystems: Jovian System realism, 1:2:4 Laplace resonance, 9.6 deg Io plasma torus,
+    /// real transit/shadow-transit/eclipse/occultation forecasting, Demo Director Jovian preset & Staging200 parked.
+    private static func jovian114(_ model: AppModel, _ window: NSWindow) throws {
+        let res = JovianSystem.laplaceResonance(at: SimulationTime.campaignStart)
+        guard abs(JovianSystem.jupiterRotationPeriodHours - 9.925) < 0.02,
+              abs(JovianSystem.ioTorusTiltDegrees - 9.6) < 0.01,
+              abs(res.meanMotionRelationDegPerDay) < 0.05 else {
+            throw RendererError.render("Jovian physical constants or 1:2:4 Laplace resonance out of tolerance")
+        }
+        let events = JovianSystem.upcomingEvents(after: SimulationTime.campaignStart, limit: 12, spanDays: 14.0)
+        guard events.count >= 4, events.contains(where: { $0.kind == .shadowTransit }), events.contains(where: { $0.kind == .eclipse }) else {
+            throw RendererError.render("Jovian upcoming events forecast incomplete")
+        }
+        model.stageJovianShowcase(mode: .auroraAndGRS, showHUD: true)
+        guard model.activeJovianViewMode == .auroraAndGRS, model.showsJovianEventsPanel else {
+            throw RendererError.render("Jovian GRS & Aurora showcase failed")
+        }
+        model.stageJovianShowcase(mode: .shadowTransit, showHUD: true)
+        model.stageJovianShowcase(mode: .ioPlasmaTorus, showHUD: true)
+        model.launchDemoDirectorPreset(.jovianSystem)
+        guard model.simulation.demoDirector.activePreset == .jovianSystem else {
+            throw RendererError.render("Demo Director Jovian System preset failed")
+        }
+        model.exitJovianShowcase()
+        guard !model.simulation.systems.rules.hasSystems else { throw RendererError.render("Staging200 must stay parked") }
+        log("Jovian System & M1 Performance 1.14.0 checks passed")
     }
 }

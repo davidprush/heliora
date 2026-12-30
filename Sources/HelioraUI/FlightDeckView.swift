@@ -112,6 +112,9 @@ struct FlightHUD: View {
                     if model.showsCinemaPanel && model.simulation.cinemaMode.isActive {
                         CinemaModePanel(model: model).frame(width: 304)
                     }
+                    if model.showsJovianEventsPanel {
+                        JovianSystemHUDPanel(model: model).frame(width: 336)
+                    }
                     if model.showsTelemetryLab {
                         TelemetryLabPanel(model: model).frame(width: 296)
                     }

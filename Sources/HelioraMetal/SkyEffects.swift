@@ -96,7 +96,7 @@ enum SkyEffects {
     /// Only the Earth's lights are this bright to the eye. The giants shine mostly in ultraviolet and infrared, shown here in soft visible colours.
     static let ovals: [BodyID: Oval] = [
         .earth: Oval(tilt: 9.4, longitude: -72.7, angle: 20, height: 0.056, low: [0.10, 1.25, 0.52], high: [0.16, 0.92, 1.15], brightness: 0.82),
-        .jupiter: Oval(tilt: 10.3, longitude: -159, angle: 14, height: 0.030, low: [0.42, 0.50, 1.25], high: [0.86, 0.34, 1.10], brightness: 0.60),
+        .jupiter: Oval(tilt: 9.6, longitude: -159, angle: 14.5, height: 0.036, low: [0.46, 0.62, 1.45], high: [0.95, 0.36, 1.30], brightness: 0.92),
         .saturn: Oval(tilt: 0.1, longitude: 0, angle: 14, height: 0.030, low: [0.95, 0.36, 0.60], high: [0.55, 0.28, 1.10], brightness: 0.36),
         .uranus: Oval(tilt: 58.6, longitude: 60, angle: 16, height: 0.034, low: [0.36, 0.96, 0.90], high: [0.40, 0.50, 1.20], brightness: 0.36),
         .neptune: Oval(tilt: 47, longitude: -72, angle: 17, height: 0.034, low: [0.34, 0.80, 1.05], high: [0.50, 0.42, 1.20], brightness: 0.36)
@@ -108,5 +108,27 @@ enum SkyEffects {
         let force = Float(wind?.activity ?? 0.4), wide = o.angle + 6 * Double(force - 0.4), e = axis.cross(abs(axis.z) < 0.9 ? Vec3(0, 0, 1) : Vec3(1, 0, 0)).normalizedOrZero, night = -sun.normalizedOrZero
         return AuroraInstance(center: SIMD4(center.float, Float(radius)), axis: SIMD4(axis.float, Float(wide.radians)), low: SIMD4(o.low, o.brightness * (0.62 + 0.95 * force)), high: SIMD4(o.high, o.height * (0.82 + 0.45 * force)),
                               shape: SIMD4(Float(Catalog.position(of: id)) * 2.7, force, Float(atan2(night.dot(axis.cross(e)), night.dot(e))), 0), sun: SIMD4(sun.normalizedOrZero.float, 0))
+    }
+
+    // MARK: Io Plasma Torus
+
+    /// Builds Jupiter's 9.6 deg magnetically tilted Io plasma torus (ionized S+/S++/O+ glow peaking at 5.90 R_J).
+    static func ioPlasmaTorus(center: Vec3, radius: Double, orientation q: simd_quatd, ioOffset: Vec3?, clock: Double, brightness: Float = 0.82) -> PlasmaTorusInstance {
+        let axisZ = JovianSystem.ioTorusAxis(orientation: q)
+        let ref = abs(axisZ.z) < 0.9 ? Vec3(0, 0, 1) : Vec3(1, 0, 0)
+        let axisX = axisZ.cross(ref).normalizedOrZero
+        let axisY = axisZ.cross(axisX).normalizedOrZero
+        var ioAz: Float = 0
+        if let ioOffset, ioOffset.length > 1e-6 {
+            ioAz = Float(atan2(ioOffset.dot(axisY), ioOffset.dot(axisX)))
+        }
+        return PlasmaTorusInstance(
+            center: SIMD4(center.float, Float(radius)),
+            axisX: SIMD4(axisX.float, Float(JovianSystem.ioTorusInnerRadii)),
+            axisY: SIMD4(axisY.float, Float(JovianSystem.ioTorusPeakRadii)),
+            axisZ: SIMD4(axisZ.float, Float(JovianSystem.ioTorusOuterRadii)),
+            color: SIMD4(0.38, 0.56, 1.38, brightness),
+            shape: SIMD4(Float(JovianSystem.ioTorusHalfHeightRadii), ioAz, Float(clock), 0)
+        )
     }
 }

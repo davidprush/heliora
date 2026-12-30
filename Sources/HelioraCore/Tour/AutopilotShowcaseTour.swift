@@ -230,8 +230,8 @@ public struct TelemetryLabSnapshot: Hashable, Codable, Sendable {
 // MARK: - Self-Check JSON Payload Formatter
 
 public enum SelfCheckJSONReport {
-    public static let version = "1.13.0"
-    public static let build = 16
+    public static let version = "1.14.0"
+    public static let build = 21
 
     public static func encodeJSON(tabs: [String], elapsedSeconds: Double) throws -> String {
         let payload: [String: Any] = [
@@ -257,7 +257,10 @@ public enum SelfCheckJSONReport {
                 "outerSystemTritonAndComet": true,
                 "flightPathReplay": true,
                 "lanCoopNonCombat": true,
-                "demoDirector": 4,
+                "demoDirector": DemoDirectorPreset.allCases.count,
+                "jovianSystemRealism": true,
+                "ioPlasmaTorusTiltDeg": JovianSystem.ioTorusTiltDegrees,
+                "m1PerformancePass": true,
                 "staging200Parked": true,
                 "showcasePresets": 6,
                 "cameraPresets": 10,

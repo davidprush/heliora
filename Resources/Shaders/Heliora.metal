@@ -319,20 +319,22 @@ static Surface icySurface(constant Sphere &s, float3 n, texture3d<float> t, floa
     Surface o; o.glow = 0; o.gloss = 0.25; float bright = 0; float seed = s.axisX.w;
     float3 q = n + seed; float4 broad = fbm(t, q * 2.4, 5, 0.55), fine = fbm(t, q * 16, 4, 0.6);
     o.albedo = s.colorA.rgb * (1 + 0.35 * fine.w + 0.25 * broad.w); o.slope = fine.xyz * 0.04; o.relief = s.axisZ.w;
-    if (kind == 7) {            // Europa: long red-brown fractures
-        float3 w = q * 1.6 + broad.xyz * 0.05;
+    if (kind == 7) {            // Europa: bright ice crisscrossed by long red-brown hydrated-salt lineae
+        float3 w = q * 1.65 + broad.xyz * 0.05;
         float cracks = 0;
-        for (int i = 0; i < 4; i++) { float v = abs(noise(t, w * (1.0 + 0.9 * i) + float3(i * 4.1, 0, i * 2.7)).w); cracks += (1 - smoothstep(0.006, 0.042, v)) * (1 - 0.15 * i); }
-        o.albedo = mix(o.albedo, s.colorB.rgb, saturate(cracks * 0.8)); o.albedo = mix(o.albedo, s.colorC.rgb, smoothstep(0.0, 0.35, broad.w) * 0.55);
+        for (int i = 0; i < 5; i++) { float v = abs(noise(t, w * (1.0 + 0.85 * i) + float3(i * 4.1, i * 1.3, i * 2.7)).w); cracks += (1 - smoothstep(0.005, 0.038, v)) * (1 - 0.12 * i); }
+        o.albedo = mix(o.albedo, s.colorB.rgb, saturate(cracks * 0.94)); o.albedo = mix(o.albedo, s.colorC.rgb, smoothstep(0.0, 0.35, broad.w) * 0.48);
         o.slope += broad.xyz * 0.03;
     } else if (kind == 8) {     // Enceladus: clean ice, young and smooth in the south
         float4 pits = craters(q, 5, 4, 0.35 * smoothstep(-0.4, 0.4, n.z), pixel, bright);
         o.slope += pits.xyz * 0.3 + broad.xyz * 0.05;
-    } else {                    // Ganymede and Triton: patchwork of dark plains and grooved bright ice
+    } else {                    // Ganymede and Triton: dark ancient regions & bright parallel grooved sulci
         float4 pits = craters(q, 6, 4, 0.40, pixel, bright);
         float edge = smoothstep(-0.03, 0.05, broad.w + 0.08 * fine.w);
-        float groove = sin(dot(q, float3(31, 17, 23)) + 14 * broad.w) * 0.5 + 0.5;
-        o.albedo = mix(s.colorB.rgb * (1 + 0.5 * fine.w), s.colorA.rgb * (0.86 + 0.14 * groove), edge) + bright * 0.30;
+        float groove1 = sin(dot(q, float3(34, 19, 25)) + 14 * broad.w) * 0.5 + 0.5;
+        float groove2 = sin(dot(q, float3(-21, 31, 17)) + 10 * broad.w) * 0.5 + 0.5;
+        float groove = mix(groove1, groove2, 0.35);
+        o.albedo = mix(s.colorB.rgb * (0.92 + 0.45 * fine.w), s.colorA.rgb * (0.76 + 0.28 * groove), edge) + bright * 0.34;
         o.albedo = mix(o.albedo, s.colorC.rgb, smoothstep(0.55, 0.85, abs(n.z) + 0.2 * broad.w) * 0.7);
         o.slope += pits.xyz * 0.32;
     }
@@ -350,7 +352,7 @@ static Surface ioSurface(constant Sphere &s, float3 n, texture3d<float> t) {
         float d = distance(p, id + 0.5 + (h - 0.5) * 0.6) + fine.w * 0.10;
         if (h.x > 0.55) continue;
         float r = 0.06 + 0.12 * h.y;
-        o.albedo = mix(o.albedo, float3(0.80, 0.24, 0.08), exp(-pow((d - r * 2.2) / (r * 0.55), 2.0)) * 0.55 * h.z);
+        o.albedo = mix(o.albedo, float3(0.86, 0.22, 0.06), exp(-pow((d - r * 2.2) / (r * 0.60), 2.0)) * 0.78 * h.z);
         float pool = 1 - smoothstep(r * 0.6, r, d);
         o.albedo = mix(o.albedo, float3(0.05, 0.035, 0.03), pool * 0.9);
         o.glow += float3(1.7, 0.42, 0.06) * pool * pow(saturate(0.55 + fine.w), 3.0) * step(0.55, h.z) * 1.4;
@@ -379,22 +381,37 @@ static Surface gasGiant(constant Sphere &s, float3 n, texture3d<float> t, int ki
     // Zonal winds: neighbouring belts drift at different rates.
     float jet = sin(n.z * 17) * 0.5 + sin(n.z * 41) * 0.2, turn = time * 0.004 * jet;
     float3 q = float3(n.x * cos(turn) - n.y * sin(turn), n.x * sin(turn) + n.y * cos(turn), n.z);
-    if (kind == 4) {            // Jupiter
-        float4 swirl = fbm(t, float3(q.xy * 3.2, q.z * 9) + 2.7, 4, 0.55);
-        float4 curl = fbm(t, float3(q.xy * 7, q.z * 21) + swirl.xyz * 0.16, 4, 0.58);
-        float lat = q.z + 0.020 * swirl.w + 0.016 * curl.w;
-        float band = noise(t, float3(1.3, 4.1, lat * 9.5)).w * 1.35 + noise(t, float3(5.3, 2.1, lat * 23)).w * 0.55;
-        band += -0.55 * exp(-pow((lat - 0.17) * 13, 2.0)) - 0.60 * exp(-pow((lat + 0.19) * 12, 2.0)) + 0.45 * exp(-pow(lat * 9, 2.0));
-        float streak = fbm(t, float3(q.xy * 5, lat * 62) + curl.xyz * 0.10, 4, 0.6).w;
-        float v = saturate(0.55 + band * 0.62 + streak * 0.42 + curl.w * 0.20);
-        o.albedo = v < 0.35 ? mix(float3(0.36, 0.17, 0.085), float3(0.66, 0.38, 0.20), v / 0.35) : mix3(float3(0.66, 0.38, 0.20), float3(0.86, 0.69, 0.50), float3(0.97, 0.91, 0.80), (v - 0.35) / 0.65);
-        // Great Red Spot, with its pale hollow.
+    if (kind == 4) {            // Jupiter: 9.925 h zonal jets, NEB/SEB festoons, GRS anticyclone & Juno polar cyclones
+        float4 swirl = fbm(t, float3(q.xy * 3.4, q.z * 9.5) + 2.7, 4, 0.55);
+        float4 curl = fbm(t, float3(q.xy * 7.5, q.z * 23.0) + swirl.xyz * 0.18, 4, 0.58);
+        float lat = q.z + 0.022 * swirl.w + 0.017 * curl.w;
+        float band = noise(t, float3(1.3, 4.1, lat * 9.5)).w * 1.35 + noise(t, float3(5.3, 2.1, lat * 25.0)).w * 0.60;
+        // North & South Equatorial Belts (deep rust/umber) flanking bright Equatorial Zone, plus temperate belts.
+        band += -0.62 * exp(-pow((lat - 0.17) * 13.5, 2.0)) - 0.66 * exp(-pow((lat + 0.19) * 12.0, 2.0)) + 0.52 * exp(-pow(lat * 9.5, 2.0));
+        band += -0.34 * exp(-pow((lat - 0.42) * 18.0, 2.0)) - 0.30 * exp(-pow((lat + 0.46) * 16.0, 2.0));
+        float streak = fbm(t, float3(q.xy * 5.2, lat * 66.0) + curl.xyz * 0.12, 4, 0.6).w;
+        float v = saturate(0.55 + band * 0.64 + streak * 0.44 + curl.w * 0.22);
+        o.albedo = v < 0.35 ? mix(float3(0.34, 0.15, 0.075), float3(0.68, 0.37, 0.19), v / 0.35) : mix3(float3(0.68, 0.37, 0.19), float3(0.88, 0.71, 0.52), float3(0.98, 0.93, 0.83), (v - 0.35) / 0.65);
+        // Blue-grey hot-spot festoons along the NEB/EZ boundary.
+        float festoonLon = atan2(q.y, q.x) * 6.0 / M_PI_F;
+        float festoon = exp(-pow((lat - 0.095 + 0.018 * sin(festoonLon * M_PI_F)) * 34.0, 2.0)) * saturate(0.45 + curl.w * 1.4);
+        o.albedo = mix(o.albedo, float3(0.42, 0.49, 0.58), festoon * 0.42);
+        // Great Red Spot at ~22 deg S, sized to ~16,000 x 12,000 km on Jupiter's 71,492 km equator, rotating with System III (870.536 deg/day).
+        // d = 1 is the oval edge: longitude half-width 0.1119 rad, n.z half-height 0.0778.
+        // East-west = 2 * 0.1119 * 71492 = 16,000 km. North-south = 2 * 0.0778 / cos(22.02 deg) * 71492 = 12,000 km.
         float lon = atan2(q.y, q.x) - 2.2; lon -= 2 * M_PI_F * round(lon / (2 * M_PI_F));
-        float2 e = float2(lon * 0.93 / 0.21, (n.z + 0.375) / 0.105); float d = length(e), a = atan2(e.y, e.x);
-        float coil = noise(t, float3(d * 3.4 + a * 0.6 - time * 0.01, d * 5, 3)).w;
-        o.albedo = mix(o.albedo, float3(0.95, 0.86, 0.72), (1 - smoothstep(1.0, 1.55, d)) * 0.8);
-        o.albedo = mix(o.albedo, mix(float3(0.70, 0.22, 0.10), float3(0.88, 0.45, 0.26), saturate(0.45 + coil * 1.3)), 1 - smoothstep(0.86, 1.06, d));
-        o.albedo = mix(o.albedo, float3(0.44, 0.40, 0.42), smoothstep(0.62, 1.0, abs(n.z)) * 0.6);
+        float2 e = float2(lon * 0.927 / 0.1119, (n.z + 0.375) / 0.0778); float d = length(e), a = atan2(e.y, e.x);
+        float spiral = noise(t, float3(d * 4.5 + a * 1.05 - time * 0.014, d * 6.0 - a * 0.40, 3.0)).w;
+        float collar = exp(-pow((d - 0.78) / 0.22, 2.0));
+        float wake = exp(-pow((n.z + 0.375) / 0.085, 2.0)) * smoothstep(0.05, 0.28, lon) * smoothstep(0.95, 0.26, lon) * saturate(0.5 + curl.w * 1.5);
+        o.albedo = mix(o.albedo, float3(0.97, 0.91, 0.80), (1 - smoothstep(1.0, 1.55, d)) * 0.88);
+        o.albedo = mix(o.albedo, float3(0.86, 0.54, 0.36), wake * 0.50);
+        float3 grsColor = mix3(float3(0.64, 0.14, 0.06), float3(0.86, 0.33, 0.16), float3(0.96, 0.57, 0.36), saturate(0.36 + spiral * 1.35 + collar * 0.28));
+        o.albedo = mix(o.albedo, grsColor, 1 - smoothstep(0.82, 1.04, d));
+        // Juno-inspired slate-blue polar cyclones.
+        float polar = smoothstep(0.64, 0.98, abs(n.z));
+        float polarEddy = saturate(0.5 + curl.w * 1.4);
+        o.albedo = mix(o.albedo, mix(float3(0.30, 0.36, 0.46), float3(0.48, 0.52, 0.58), polarEddy), polar * 0.68);
         // White ovals in the southern temperate belt.
         float beads = atan2(q.y, q.x) * 7 / M_PI_F, oval = length(float2((fract(beads) - 0.5) * 2.6, (n.z + 0.56) / 0.030));
         o.albedo = mix(o.albedo, float3(0.97, 0.93, 0.86), (1 - smoothstep(0.55, 1.0, oval)) * step(0.35, hash11(floor(beads) + 9)));

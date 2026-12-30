@@ -408,7 +408,7 @@ final class RockField: @unchecked Sendable {
                 let tile = CubeTile.holding(p, level: level)
                 guard seen.insert(tile).inserted else { continue }
                 if patches[tile] == nil {
-                    guard complete || made < 10 else { continue }
+                    guard complete || (made < 4 && (p * r - anchor.camera).dot(forward) > -size * 1.5) else { continue }
                     made += 1
                     let s = RockField.fill(tile, field, count: Int(count * look.stones), small: small, large: large).sorted { $0.size > $1.size }, c = s.isEmpty ? .zero : s.reduce(Vec3.zero) { $0 + $1.place } / Double(s.count)
                     patches[tile] = Patch(stones: s, centre: c, radius: s.map { ($0.place - c).length }.max() ?? 0)

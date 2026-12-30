@@ -7,13 +7,13 @@
 ![Swift](https://img.shields.io/badge/Swift-6.2%20%7C%20SwiftUI%20%7C%20Metal-F05138)
 ![License](https://img.shields.io/github/license/davidprush/heliora)
 
-![Heliora 1.13.0 Demo Director Saturn Ring Skim in Dark mode](docs/screenshots/hero-dark.png)
+![Heliora 1.14.0 Jupiter Great Red Spot and polar aurora in Dark mode](docs/screenshots/heliora-1.14.0-b21-01-jupiter-grs-hero-dark.png)
 
 ## At a Glance
 
 | Field | Value |
 | --- | --- |
-| Current Release | `v1.13.0` (build `16`) |
+| Current Release | `v1.14.0` (build `21`) |
 | Platform | macOS 15+ (Apple Silicon / `arm64` only) |
 | Stack | Swift 6.2, SwiftUI, Metal, `mlx-swift`, AVFoundation, Network.framework (userland, no Python or sudo) |
 | CLI Helper | None (standalone GUI app with deterministic showcase & render launch flags) |
@@ -26,36 +26,42 @@ Heliora brings hard-science 2549 solar-system spaceflight directly to Apple Sili
 
 ## Features
 
+### New in 1.14.0: Jovian System
+
+- **Realistic Jupiter & the Galilean Moons:** Jupiter's 9.925-hour rotation drives zonal-wind belts, a brick-and-salmon anticyclonic Great Red Spot, faint rings, and UV-tinted polar aurora ovals. Io, Europa, Ganymede, and Callisto follow the Galilean 1:2:4 Laplace resonance, with detailed close-up surfaces, while the volumetric Io plasma torus follows Jupiter's 9.6° magnetic tilt.
+- **Jovian System HUD & Events:** Switch between *GRS & Aurora*, *Shadow Transit*, and *Io Torus*, or jump from the blurred-glass Light/Dark HUD to upcoming shadow transits, disk transits, eclipses, and occultations computed from real ephemerides.
+- **Apple Silicon Performance & Telemetry:** Pre-cached Metal pipelines, cached render pass descriptors, view-frustum culling, and throttled terrain rock streaming reduce frame-time spikes. Telemetry Lab and `--benchmark-metal` report RAM, GPU terrain-cache usage, and rolling frame-time p95. Earlier flight recordings continue to replay bit-identically.
+
 - **Seamless Orbit-to-Surface Entry & Descent:** Unbroken state machine from orbital stations to surface outposts on Mars (*Jezero Ridge*), Titan (*Kraken Mare*), Luna (*Tranquillitatis*), and Europa (*Conamara Chaos*), complete with Sutton-Graves heat-flux physics, Metal shock-cone plasma sheaths, thermal ablation wakes, and retro-torch landing plumes.
 - **Multi-Mac LAN Co-Op Flight Deck:** Native `Network.framework` Bonjour (`_heliora-coop._tcp`) local discovery and deterministic `CoopSyncFrame` sync across Pilot, Astrogator, EVA, Rover, and Wingman roles with allied *ISV Horizon* formation flight and instant Solo Offline fallback.
-- **One-Click Demo Director:** Four curated deterministic showcases (*Saturn Ring Skim*, *Europa Plume Rover*, *Zero-G Station Docking*, *Mars Aerocapture*) with blurred-glass narration cards and one-click Instant Reset.
+- **One-Click Demo Director:** Five curated deterministic showcases (*Jovian System*, *Saturn Ring Skim*, *Europa Plume Rover*, *Zero-G Station Docking*, *Mars Aerocapture*) with blurred-glass narration cards and one-click Instant Reset.
 - **Outer-System & Interstellar Phenomena:** Backlit Neptune and 97.8° Uranus ring systems, Voyager 2 south-polar nitrogen cryo-geysers on Triton, active Comet C/2549 Heliora, and unbound hyperbolic visitor *2I/2549 Borealis* (`e = 1.62`, `v_inf = 25.0 km/s`).
 - **On-Device MLX GPU Solvers:** Real-time 64-band `0.40–4.20 µm` Spectral & Anomaly Scanner, MLX Aerobraking Corridor solver, and multi-leg interplanetary Maneuver Planner with porkchop plots and gravity-assist savings.
 - **3D Flight-Path Replay & 2.39:1 Cinema Mode:** Scrubbable glowing Metal 3D trajectory ribbon (`0.5x / 1x / 4x`) paired with widescreen Cinema Mode and procedural spatial audio.
 
 ## Screenshots
 
-| Multi-Mac LAN Co-Op Wingman (Dark) | Demo Director — Saturn Ring Skim (Light) |
+| Jupiter Great Red Spot & Polar Aurora (Light) | Io Shadow Transit (Dark) |
 | --- | --- |
-| ![Heliora Multi-Mac LAN Co-Op Wingman in Dark mode](docs/screenshots/v113-lan-coop-wingman-dark.png) | ![Heliora Demo Director Saturn Ring Skim in Light mode](docs/screenshots/v113-demo-director-saturn-skim-light.png) |
+| ![Heliora 1.14.0 Jupiter Great Red Spot and polar aurora in Light mode](docs/screenshots/heliora-1.14.0-b21-01-jupiter-grs-hero-light.png) | ![Heliora 1.14.0 Io shadow transit across Jupiter in Dark mode](docs/screenshots/heliora-1.14.0-b21-02-shadow-transit-dark.png) |
 
-| Orbit-to-Surface Mars Descent (Dark) | Triton Cryo-Geysers & 2I/2549 Borealis (Dark) |
+| Io Shadow Transit (Light) | Jovian System HUD & Upcoming Events (Dark) |
 | --- | --- |
-| ![Heliora Mars atmospheric entry and powered descent in Dark mode](docs/screenshots/v113-demo-director-mars-descent-dark.png) | ![Heliora Triton south-polar cryo-geysers and interstellar visitor in Dark mode](docs/screenshots/v113-triton-geysers-interstellar-dark.png) |
+| ![Heliora 1.14.0 Io shadow transit across Jupiter in Light mode](docs/screenshots/heliora-1.14.0-b21-02-shadow-transit-light.png) | ![Heliora 1.14.0 Jovian System HUD and upcoming events in Dark mode](docs/screenshots/heliora-1.14.0-b21-03-shadow-transit-hud-dark.png) |
 
-| 3D Flight-Path Replay & 2.39:1 Cinema Mode (Light) |
+| Jovian System HUD & Upcoming Events (Light) |
 | --- |
-| ![Heliora 3D Flight-Path Replay in 2.39:1 Cinema Mode in Light mode](docs/screenshots/v113-cinema-replay-239-light.png) |
+| ![Heliora 1.14.0 Jovian System HUD and upcoming events in Light mode](docs/screenshots/heliora-1.14.0-b21-03-shadow-transit-hud-light.png) |
 
 ## Requirements & Installation
 
 ### Download the DMG (Recommended)
 
-1. Download `Heliora-1.13.0.dmg` and `SHA256SUMS` from [Releases](https://github.com/davidprush/heliora/releases/latest).
+1. Download `Heliora-1.14.0.dmg` and `Heliora-1.14.0.dmg.sha256` from [Releases](https://github.com/davidprush/heliora/releases/latest).
 2. Verify the checksum and drag `Heliora.app` into `/Applications`:
    ```zsh
-   shasum -a 256 -c SHA256SUMS
-   open Heliora-1.13.0.dmg
+   shasum -a 256 -c Heliora-1.14.0.dmg.sha256
+   open Heliora-1.14.0.dmg
    ```
 3. Launch **Heliora** from `/Applications`. Because releases are ad-hoc signed, use Right-Click → **Open** on first launch if macOS prompts.
 
@@ -69,7 +75,8 @@ swift test
 
 ## Quick Start & Usage
 
-1. Open **Heliora** and click **Presets** or **Showcase** in the top-left bar to launch any Demo Director preset (*Saturn Ring Skim*, *Europa Plume Rover*, *Zero-G Station Docking*, or *Mars Aerocapture*).
+1. Open **Heliora** and click **Presets** or **Showcase** in the top-left bar to launch any Demo Director preset (*Jovian System*, *Saturn Ring Skim*, *Europa Plume Rover*, *Zero-G Station Docking*, or *Mars Aerocapture*).
+   Expected result: choosing **Jovian System** opens the Jovian showcase, where the Jovian System HUD shows Jupiter's rotation, the Io plasma torus tilt, the Laplace resonance, and upcoming Jovian events.
 2. Use `W A S D Q E` for attitude, `↑ / ↓` for throttle, `Space` for SAS hold, `Tab` to cycle targets, `, / .` for time warp, and `C` to cycle cameras (*Chase*, *Orbit*, *Cockpit*, *Docking*, *EVA*, *Rover*, *Flyby*).
 3. To verify the headless simulation and orbital test suite from the terminal:
    ```zsh
@@ -85,7 +92,7 @@ Heliora separates headless physics, GPU math, Metal rendering, audio, input, and
 heliora/
 ├── Package.swift              # Swift 6.2 manifest (macOS 15+, arm64, mlx-swift)
 ├── Sources/
-│   ├── HelioraCore/           # Orbital mechanics, entry physics, contracts, replay, LAN co-op frames
+│   ├── HelioraCore/           # Orbital mechanics, Jovian system, entry physics, contracts, replay, LAN co-op frames
 │   ├── HelioraMLX/            # MLX GPU spectral scanner, aerobraking corridor & maneuver sweeps
 │   ├── HelioraMetal/          # Metal shaders, planetary relief, rings, plumes, plasma & 3D ribbons
 │   ├── HelioraAudio/          # Procedural AVFoundation thruster, cockpit & ambient synthesis
@@ -96,7 +103,7 @@ heliora/
 ├── Resources/                 # Procedural textures, sky catalog & app icon assets
 ├── scripts/                   # build_dmg.sh, make_relief.py, make_sky.py
 ├── docs/screenshots/          # Curated Retina Light/Dark release screenshots
-├── CHANGELOG.md               # Release history through 1.13.0
+├── CHANGELOG.md               # Release history through 1.14.0
 ├── CONTRIBUTING.md            # Development, testing & privacy rules
 ├── GROK_CONTEXT.md            # Structured technical orientation for AI coding agents
 ├── LICENSE                    # MIT License

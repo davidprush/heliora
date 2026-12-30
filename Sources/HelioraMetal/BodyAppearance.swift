@@ -54,7 +54,7 @@ public struct BodyAppearance: Sendable {
         .io: .init(kind: .io, a: .zero, b: .zero, c: .zero, relief: 0.8, tint: [0.96, 0.84, 0.40]),
         .europa: .init(kind: .europa, a: [0.86, 0.82, 0.74, 0], b: [0.40, 0.17, 0.07, 0], c: [0.66, 0.46, 0.30, 0], relief: 0.5, seed: 2.2, tint: [0.90, 0.84, 0.74]),
         .ganymede: .init(kind: .patchwork, a: [0.60, 0.56, 0.50, 0], b: [0.27, 0.235, 0.20, 0], c: [0.76, 0.78, 0.80, 0], relief: 0.8, seed: 4.6, tint: [0.72, 0.66, 0.58]),
-        .callisto: .rock([0.30, 0.26, 0.215], [0.17, 0.145, 0.12], rays: 1.0, craters: 0.92, relief: 1.0, seed: 6.4, tint: [0.56, 0.49, 0.42]),
+        .callisto: .rock([0.30, 0.26, 0.215], [0.16, 0.135, 0.11], rays: 1.35, craters: 0.96, relief: 1.0, seed: 6.4, tint: [0.56, 0.49, 0.42]),
         .mimas: .rock([0.74, 0.74, 0.73], [0.58, 0.58, 0.58], rays: 0.2, craters: 0.95, relief: 1.5, seed: 8.1, tint: [0.84, 0.84, 0.84]),
         .enceladus: .init(kind: .enceladus, a: [0.95, 0.97, 1.0, 0], b: [0.36, 0.66, 0.80, 0], c: .zero, relief: 0.7, seed: 1.9, tint: [0.94, 0.98, 1.0]),
         .tethys: .rock([0.84, 0.84, 0.82], [0.68, 0.68, 0.67], rays: 0.2, craters: 0.80, relief: 1.1, seed: 9.3, tint: [0.90, 0.90, 0.88]),

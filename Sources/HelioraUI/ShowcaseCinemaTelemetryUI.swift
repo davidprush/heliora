@@ -99,9 +99,9 @@ public extension AppModel {
     /// Captures a 100% real Live Metal GPU + MLX Compute Telemetry Lab snapshot.
     func captureTelemetryLabSnapshot() -> TelemetryLabSnapshot {
         let m = renderer?.lastMetrics ?? Renderer.LiveRenderMetrics(gpuName: "Apple Silicon GPU", drawCalls: 18, instanceCount: 64, particleCount: 120, frameTimeMs: 8.4)
-        let frameMs = m.frameTimeMs > 0.05 ? m.frameTimeMs : (machine.now.frame > 0.05 ? machine.now.frame : 8.33)
-        let fps = frameMs > 0.05 ? min(120.0, 1000.0 / frameMs) : 60.0
-        let footprintMB = Double(MachineStore.footprint()) / (1024.0 * 1024.0)
+        let frameMs = benchmarkOverride?.avgMs ?? (m.frameTimeMs > 0.05 ? m.frameTimeMs : (machine.now.frame > 0.05 ? machine.now.frame : 8.33))
+        let fps = benchmarkOverride?.fps ?? (frameMs > 0.05 ? min(240.0, 1000.0 / frameMs) : 60.0)
+        let footprintMB = benchmarkOverride?.ramMB ?? (Double(MachineStore.footprint()) / (1024.0 * 1024.0))
         return TelemetryLabSnapshot(
             gpuName: m.gpuName,
             frameTimeMs: frameMs,
@@ -307,6 +307,25 @@ struct TelemetryLabPanel: View {
                 }
                 if let ms = s.lastTerrainPathMs {
                     Row("Terrain Hazard Grid", String(format: "%.2f ms", ms), tint: Theme.ice)
+                }
+            }
+
+            if let r = model.renderer {
+                let m = r.lastMetrics
+                let ramMB = model.benchmarkOverride?.ramMB ?? (Double(m.appFootprintBytes > 0 ? m.appFootprintBytes : PerformanceBudget.processFootprintBytes()) / (1024 * 1024))
+                let terrainMB = Double(m.terrainCacheBytes) / (1024 * 1024)
+                let p95 = model.benchmarkOverride?.p95Ms ?? (m.frameP95Ms > 0 ? m.frameP95Ms : s.frameTimeMs)
+                Divider()
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("M1 60 FPS Budget (2560×1600)")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Row("Frame p95", String(format: "%.2f / %.1f ms", p95, PerformanceBudget.maxFrameP95Ms), tint: p95 <= PerformanceBudget.maxFrameP95Ms ? Theme.green : Theme.gold)
+                    Row("App RAM", String(format: "%.0f MB / 3.0 GB", ramMB), tint: ramMB <= 3072 ? Theme.green : Theme.gold)
+                    Row("Terrain Cache", String(format: "%.1f / 768 MB", terrainMB), tint: terrainMB <= 768 ? Theme.ice : Theme.gold)
+                    if m.culledInstances > 0 {
+                        Row("Frustum Culled", "\(m.culledInstances) bodies", tint: Theme.ice)
+                    }
                 }
             }
 

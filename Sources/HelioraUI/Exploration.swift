@@ -327,6 +327,7 @@ extension AppModel {
     public func deckScene(_ size: SIMD2<Float>, clock: Double = 40) -> RenderScene {
         stillClock = clock
         updateCabin(0)
+        if deck == .flight, let mode = activeJovianViewMode { return scenes.jovianShowcase(mode: mode, at: jovianShowcaseTime, size: size, options: outsideOptions, clock: clock) }
         return deck == .flight ? scenes.flight(simulation, rig: flightCamera, pose: stillPose ?? outsidePose, size: size, options: outsideOptions, clock: clock) : stageScene(size)
     }
 

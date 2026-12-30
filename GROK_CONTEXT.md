@@ -5,7 +5,7 @@
 ## 1. Project Identity
 
 - **Name:** Heliora (`com.heliora.app`)
-- **Current Release:** `v1.13.0` (build `16`)
+- **Current Release:** `v1.14.0` (build `21`)
 - **Platform:** Native macOS 15+ on Apple Silicon (`arm64`)
 - **Language & Frameworks:** Swift 6.2, SwiftUI, Metal, `mlx-swift` (`>= 0.33.0`), AVFoundation, Network.framework.
 - **Purpose:** Hard-science 2549 solar-system spaceflight simulator featuring Newtonian orbital mechanics, seamless orbit-to-surface atmospheric entry and rover exploration, MLX GPU science/maneuver solvers, 3D replay, Demo Director showcases, and non-combat multi-Mac LAN co-op.
@@ -24,6 +24,13 @@ Defined in `Package.swift`:
 | `HelioraUI` | Library | SwiftUI 6-tab workspace (*Flight Deck*, *Solar Orrery*, *Maneuver Planner*, *Solar Atlas*, *Ship Engineering*, *Settings*) with blurred-glass HUD chrome. |
 | `HelioraApp` | Executable | Thin macOS entry point and deterministic showcase/render launch harness. |
 | `HelioraTests` | Test Target | Headless physics, MLX, entry, contract, replay, and LAN frame test suite. |
+
+### Jovian System (1.14.0)
+
+- `Sources/HelioraCore/SolarSystem/JovianSystem.swift`: Jupiter's 9.925-hour sidereal rotation, Galilean 1:2:4 Laplace resonance, 9.6° tilted Io plasma torus geometry, and chronological `upcomingEvents` (shadow transits, disk transits, eclipses, occultations).
+- `Sources/HelioraMetal/JovianScenes.swift`, `Resources/Shaders/Heliora.metal`, and `Resources/Shaders/Rings.metal`: Jovian scenes, Jupiter atmosphere and auroras, Galilean moon detail, and the volumetric Io plasma torus.
+- `Sources/HelioraUI/JovianSystemUI.swift` and `Sources/HelioraCore/Tour/DemoDirector.swift`: Light/Dark Jovian HUD with one-click event jumps and the `jovianSystem` Demo Director preset. Tests are in `Tests/HelioraTests/JovianSystemTests.swift`.
+- Performance work includes pre-cached Metal pipelines, cached render pass descriptors, frustum culling, a 60-slot frame-time ring buffer, and a limit of four live RockField patches per frame. Preserve bit-identical replay of earlier flight recordings.
 
 ## 3. Data Paths & Network Boundaries
 
@@ -48,7 +55,7 @@ swift build -c release
 ## 5. Visual & Asset Standards
 
 - **HUD Chrome:** Blurred-transparency dark/light adaptive HUD panels; preserve readability across System Light and System Dark appearances.
-- **Screenshots:** Keep `docs/screenshots/` curated to `1` Retina hero + `4–6` representative Light/Dark views. Prune superseded version folders from `docs/screenshots/` before pushing; never delete local preview folders outside the git repository.
+- **Screenshots:** Keep `docs/screenshots/` curated to 4–6 Retina Light/Dark images in total (including the hero). Prune superseded version folders from `docs/screenshots/` before pushing; never delete local preview folders outside the git repository.
 
 ## 6. Explicit Non-Goals
 

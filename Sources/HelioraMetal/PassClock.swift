@@ -85,6 +85,8 @@ public final class PassClock: @unchecked Sendable {
         if let (buffer, i) = clock?.slot(pass) {
             let a = d.sampleBufferAttachments[0]!
             a.sampleBuffer = buffer; a.startOfVertexSampleIndex = i; a.endOfVertexSampleIndex = MTLCounterDontSample; a.startOfFragmentSampleIndex = MTLCounterDontSample; a.endOfFragmentSampleIndex = i + 1
+        } else if d.sampleBufferAttachments[0]?.sampleBuffer != nil {
+            d.sampleBufferAttachments[0]?.sampleBuffer = nil
         }
         return commands.makeRenderCommandEncoder(descriptor: d)
     }

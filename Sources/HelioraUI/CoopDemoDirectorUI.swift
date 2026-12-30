@@ -15,6 +15,8 @@ public extension AppModel {
         showsFlightReplayBar = false
         showsCoopPanel = false
         showsDemoDirectorPanel = false
+        showsJovianEventsPanel = false
+        activeJovianViewMode = nil
         showsSpectralDrawer = false
         showsStationBuilder = false
         showsEVAPanel = false
@@ -145,6 +147,9 @@ public extension AppModel {
         case .marsAerocaptureDescent:
             stageOrbitToSurfaceShowcase(.mars, phase: .atmosphericEntry)
             showsOrbitToSurfacePanel = true
+            showsDemoDirectorPanel = true
+        case .jovianSystem:
+            stageJovianShowcase(mode: .auroraAndGRS, showHUD: false)
             showsDemoDirectorPanel = true
         }
 

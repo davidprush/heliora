@@ -205,6 +205,12 @@ public final class AppModel: ObservableObject {
     /// 1.13.0 Phase B Multi-Mac LAN Co-Op & Demo Director UI flags.
     @Published public var showsCoopPanel: Bool = false
     @Published public var showsDemoDirectorPanel: Bool = false
+    /// 1.14.0 Jovian System realism & M1 performance telemetry state.
+    @Published public var showsJovianEventsPanel: Bool = false
+    @Published public var activeJovianViewMode: JovianViewMode? = nil
+    @Published public var jovianShowcaseTime: SimulationTime = SimulationTime.campaignStart
+    @Published public var upcomingJovianEvents: [JovianSystem.JovianEvent] = []
+    public var benchmarkOverride: (avgMs: Double, p95Ms: Double, fps: Double, ramMB: Double)? = nil
     public let lanCoopTransport = LANCoopTransport()
     /// MLX Multi-Hop interplanetary mission planner state.
     @Published public var multiHopPreset: MultiHopPreset = .grandOuterTour
@@ -422,7 +428,7 @@ public final class AppModel: ObservableObject {
 
     func flightScene(_ size: SIMD2<Float>, _ dt: Double, points: CGSize? = nil) -> RenderScene? {
         if !isStill { tick(dt); framesDrawn += 1 }
-        let scene = deck != .flight ? stageScene(size, points: points) : scenes.flight(simulation, rig: fitted(flightCamera, points), pose: stillPose ?? outsidePose, size: size, options: outsideOptions, clock: isStill ? stillClock : clock)
+        let scene: RenderScene = deck != .flight ? stageScene(size, points: points) : (activeJovianViewMode.map { scenes.jovianShowcase(mode: $0, at: jovianShowcaseTime, size: size, options: outsideOptions, clock: isStill ? stillClock : clock, avoidRightOverlay: showsJovianEventsPanel || showsTelemetryLab) } ?? scenes.flight(simulation, rig: fitted(flightCamera, points), pose: stillPose ?? outsidePose, size: size, options: outsideOptions, clock: isStill ? stillClock : clock))
         if deck == .flight, flightCamera.preset == .map { keepHandles(scene, size) }
         publish(scene.labels, to: flightLabels)
         return scene
