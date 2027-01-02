@@ -104,14 +104,14 @@ final class CoopDemoDirectorTests: XCTestCase {
     // MARK: - 3. Self-Check JSON Report Version 1.13.0 (Build 16) Purity
 
     func testSelfCheckJSONReportVersion1130Build16() throws {
-        XCTAssertEqual(SelfCheckJSONReport.version, "1.14.0")
-        XCTAssertEqual(SelfCheckJSONReport.build, 21)
+        XCTAssertEqual(SelfCheckJSONReport.version, "1.16.0")
+        XCTAssertEqual(SelfCheckJSONReport.build, 31)
         let jsonText = try SelfCheckJSONReport.encodeJSON(tabs: ["Flight Deck", "Solar Orrery"], elapsedSeconds: 12.34)
         let data = try XCTUnwrap(jsonText.data(using: .utf8))
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(obj["status"] as? String, "passed")
-        XCTAssertEqual(obj["version"] as? String, "1.14.0")
-        XCTAssertEqual(obj["build"] as? Int, 21)
+        XCTAssertEqual(obj["version"] as? String, "1.16.0")
+        XCTAssertEqual(obj["build"] as? Int, 31)
         let subs = try XCTUnwrap(obj["subsystems"] as? [String: Any])
         XCTAssertEqual(subs["orbitToSurface"] as? Bool, true)
         XCTAssertEqual(subs["outerSystemTritonAndComet"] as? Bool, true)

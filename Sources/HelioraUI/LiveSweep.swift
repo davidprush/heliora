@@ -24,7 +24,7 @@ public struct SweepRoute: Hashable, Identifiable, Sendable {
 
 /// Searches a whole launch window again whenever its dates change, and keeps the best trip.
 public final class SweepDesk: ObservableObject {
-    @Published public var route = SweepRoute.all[0]
+    @Published public var route = SweepRoute.all[0] { didSet { if route != oldValue { generation &+= 1; cachedKey = nil; cachedAnswer = nil; pendingKey = nil; queuedEarly = nil } } }
     /// Start of the window in days from now, and its length.
     @Published public var wait = 0.0
     @Published public var span = SweepRoute.all[0].span
@@ -41,6 +41,9 @@ public final class SweepDesk: ObservableObject {
     var side = 64
     /// Time of one sweep, eased a little, and what ran it.
     @Published public internal(set) var milliseconds = 0.0
+    @Published public private(set) var displayedTime: SimulationTime?
+    public var isUpdating: Bool { isBusy || early != nil }
+    public var statusSummary: String { guard let t = displayedTime else { return "Calculating…" }; return isUpdating ? "Updating · showing \(Readout.date(t))" : "Current · \(Readout.date(t))" }
     @Published public internal(set) var engine = ""
     @Published public internal(set) var runs = 0
     /// Draws the plot too. Measurements of the scene alone leave it out.
@@ -48,9 +51,25 @@ public final class SweepDesk: ObservableObject {
     /// Shows each answer one frame later, as the live app does, but never leaves a frame out. For measurements.
     public var runsAhead = false
 
-    var solver: any TrajectorySweeper { didSet { engine = solver.name; milliseconds = 0; runs = 0 } }
+    var solver: any TrajectorySweeper { didSet { generation &+= 1; engine = solver.name; milliseconds = 0; runs = 0; cachedKey = nil; cachedAnswer = nil; pendingKey = nil; queuedEarly = nil } }
     private let line = DispatchQueue(label: "heliora.sweep", qos: .userInitiated)
     private var isBusy = false, next: (SweepRequest, Double)?, last: SweepRequest?
+    /// Last finished sweep. Reused when the request and the inputs that shape its answer have not changed.
+    private var cachedKey: CacheKey?
+    private var cachedAnswer: Answer?
+    /// Key of the sweep currently running off the main thread so unchanged requests are not launched twice.
+    private var pendingKey: CacheKey?
+    public private(set) var generation = 0
+    public private(set) var droppedStaleSweeps = 0
+    public func invalidate() { generation &+= 1; cachedKey = nil; cachedAnswer = nil; pendingKey = nil; early = nil; queuedEarly = nil; next = nil }
+    private struct CacheKey: Equatable {
+        var request: SweepRequest
+        var pick: SIMD2<Double>?
+        var draws: Bool
+        var polishes: Bool
+        var parking: Double?
+        var solver: ObjectIdentifier
+    }
 
     init(_ solver: any TrajectorySweeper) { self.solver = solver; engine = solver.name }
 
@@ -77,40 +96,109 @@ public final class SweepDesk: ObservableObject {
         let plan = pick.flatMap { s.plan(column: Int(($0.x * Double(wide)).rounded()), row: Int(($0.y * Double(high)).rounded())) } ?? (pick == nil ? (polishes ? s.polished() : nil) ?? s.best.flatMap { s.plan(column: $0.column, row: $0.row) } : nil)
         return Answer(result: s, chop: chop, picture: chop.flatMap { PorkchopPicture.make($0, .total, width: 288, height: 240) }, plan: plan, budget: plan?.budget(parking: parking), nearby: s.nearby(), ms: s.milliseconds, serial: 0)
     }
-    private func take(_ a: Answer?, _ r: SweepRequest) {
+    private func take(_ a: Answer?, _ r: SweepRequest, counted: Bool = true) {
         last = r
+        if a != nil { displayedTime = r.departures.first }
         guard let a else { return }
-        result = a.result; plan = a.plan; budget = a.budget; nearby = a.nearby; runs += 1
+        result = a.result; plan = a.plan; budget = a.budget; nearby = a.nearby; if counted { runs += 1 }
         if drawsPlot { chop = a.chop; picture = a.picture }
         milliseconds = milliseconds == 0 || runs < 4 ? a.ms : milliseconds * 0.9 + a.ms * 0.1
     }
 
     /// Sweeps the window again. With waits the answer is there on return; otherwise the newest dates always win.
+    private func key(for r: SweepRequest, parking: Double?) -> CacheKey {
+        CacheKey(request: r, pick: pick, draws: drawsPlot, polishes: polishes, parking: parking, solver: ObjectIdentifier(solver))
+    }
+
+    private func remember(_ a: Answer?, _ key: CacheKey) {
+        guard let a else { return }
+        cachedKey = key
+        cachedAnswer = a
+    }
+
     func solve(from now: SimulationTime, parking: Double? = nil, waits: Bool) {
+        if runsAhead { harvestEarly() }
         let r = request(from: now, parking: parking)
-        if runsAhead, waits { ahead(r, parking); return }
-        if waits { take(SweepDesk.work(solver, r, draws: drawsPlot, pick: pick, parking: parking, polishes: polishes), r); return }
+        let cacheKey = key(for: r, parking: parking)
+        if let cachedKey, cachedKey == cacheKey, let cachedAnswer {
+            take(cachedAnswer, r, counted: false)
+            return
+        }
+        if runsAhead, waits { ahead(r, key: cacheKey, parking: parking); return }
+        if waits {
+            let a = SweepDesk.work(solver, r, draws: drawsPlot, pick: pick, parking: parking, polishes: polishes)
+            remember(a, cacheKey)
+            take(a, r)
+            return
+        }
+        if pendingKey == cacheKey { return }
         next = (r, parking ?? 0)
         run()
     }
     private final class Box: @unchecked Sendable { var answer: Answer?; let done = DispatchSemaphore(value: 0) }
-    private var early: (box: Box, request: SweepRequest)?
-    /// Takes the answer to the last dates and starts on the new ones, while the picture is drawn.
-    private func ahead(_ r: SweepRequest, _ parking: Double?) {
-        if let e = early { e.box.done.wait(); take(e.box.answer, e.request) }
-        let b = Box(), solver = solver, pick = pick, draws = drawsPlot; early = (b, r)
-        line.async { b.answer = SweepDesk.work(solver, r, draws: draws, pick: pick, parking: parking); b.done.signal() }
+    private var early: (box: Box, request: SweepRequest, key: CacheKey, generation: Int)?
+    private var queuedEarly: (request: SweepRequest, key: CacheKey, parking: Double?, generation: Int)?
+    /// Takes a finished background sweep without blocking the caller, and starts any queued successor.
+    private func harvestEarly() {
+        guard let e = early, e.box.done.wait(timeout: .now()) == .success else { return }
+        early = nil
+        if pendingKey == e.key { pendingKey = nil }
+        if e.generation == generation && e.key.solver == ObjectIdentifier(solver) {
+            remember(e.box.answer, e.key)
+            take(e.box.answer, e.request)
+        } else {
+            droppedStaleSweeps += 1
+        }
+        if let q = queuedEarly {
+            queuedEarly = nil
+            if q.generation == generation && q.key.solver == ObjectIdentifier(solver) && cachedKey != q.key {
+                startEarly(q.request, key: q.key, parking: q.parking)
+            }
+        }
+    }
+    private func startEarly(_ r: SweepRequest, key cacheKey: CacheKey, parking: Double?) {
+        let b = Box(), solver = solver, pick = pick, draws = drawsPlot, polishes = polishes
+        let gen = generation
+        early = (b, r, cacheKey, gen)
+        pendingKey = cacheKey
+        line.async {
+            b.answer = SweepDesk.work(solver, r, draws: draws, pick: pick, parking: parking, polishes: polishes)
+            b.done.signal()
+        }
+    }
+    /// Starts a new sweep off the main thread without blocking; keeps the last finished result on screen until ready.
+    private func ahead(_ r: SweepRequest, key cacheKey: CacheKey, parking: Double?) {
+        harvestEarly()
+        if let cachedKey, cachedKey == cacheKey, let cachedAnswer {
+            take(cachedAnswer, r, counted: false)
+            return
+        }
+        if early?.key == cacheKey { return }
+        if early != nil {
+            queuedEarly = (r, cacheKey, parking, generation)
+            return
+        }
+        startEarly(r, key: cacheKey, parking: parking)
     }
     private func run() {
         guard !isBusy, let (r, p) = next else { return }
-        next = nil; isBusy = true
-        let solver = solver, pick = pick, draws = drawsPlot, parking = p > 0 ? p : nil, polishes = polishes
+        next = nil
+        let parking = p > 0 ? p : nil
+        let cacheKey = key(for: r, parking: parking)
+        if let cachedKey, cachedKey == cacheKey, let cachedAnswer {
+            take(cachedAnswer, r, counted: false)
+            return
+        }
+        isBusy = true
+        pendingKey = cacheKey
+        let solver = solver, pick = pick, draws = drawsPlot, polishes = polishes, gen = generation
         line.async { [weak self] in
             let a = SweepDesk.work(solver, r, draws: draws, pick: pick, parking: parking, polishes: polishes)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.isBusy = false
-                if solver === self.solver { self.take(a, r) }
+                if self.pendingKey == cacheKey { self.pendingKey = nil }
+                if solver === self.solver && gen == self.generation { self.remember(a, cacheKey); self.take(a, r) } else { self.droppedStaleSweeps += 1 }
                 self.run()
             }
         }
@@ -130,7 +218,13 @@ extension AppModel {
         sweep.wait = 390 * (1 - cos(run.skimTime * 2 * .pi / 48))
         sweep.side = 36
         stage.setTime(ExplorationPreset.transferSweep.date + sweep.wait * Astro.day)
+        // Search the window only when its two-second step changes, so an unchanged sweep is reused.
+        let step = 1.0 / max(0.25, activeQualityProfile.liveSweepUpdateHz)
+        let held = (run.skimTime / step).rounded(.down) * step
+        let heldWait = sweep.wait
+        sweep.wait = 390 * (1 - cos(held * 2 * .pi / 48))
         sweep.solve(from: ExplorationPreset.transferSweep.date, waits: isStill)
+        sweep.wait = heldWait
     }
 }
 
@@ -139,6 +233,7 @@ struct SweepSpeed: View {
     @ObservedObject var desk: SweepDesk
     var body: some View {
         VStack(spacing: 3) {
+            SmallRow("Status", desk.statusSummary)
             SmallRow("Solver", desk.engine)
             SmallRow("Date combinations", desk.evaluations.formatted())
             SmallRow("Time of one sweep", String(format: "%.2f ms", desk.milliseconds))

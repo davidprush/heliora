@@ -62,10 +62,16 @@ struct Caption: View {
     @Environment(\.colorScheme) private var scheme
     let text: String
     var gold = false
-    init(_ text: String, gold: Bool = false) { self.text = text; self.gold = gold }
+    var minimumScale: CGFloat = 1
+    init(_ text: String, gold: Bool = false, minimumScale: CGFloat = 1) {
+        self.text = text
+        self.gold = gold
+        self.minimumScale = minimumScale
+    }
     var body: some View {
         Text(text.uppercased()).font(.system(size: 10, weight: .semibold)).fontWidth(.expanded).tracking(0.7)
             .foregroundStyle(gold ? Theme.goldText(scheme) : Theme.caption(scheme)).lineLimit(1)
+            .minimumScaleFactor(minimumScale)
     }
 }
 

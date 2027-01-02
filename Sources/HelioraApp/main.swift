@@ -5,7 +5,21 @@ setvbuf(stdout, nil, _IOLBF, 0)
 let arguments = CommandLine.arguments
 do {
     if arguments.contains("--benchmark-metal") {
-        try Headless.benchmark(frames: Headless.value(after: "--frames").flatMap(Int.init) ?? 300)
+        try Headless.benchmark(frames: Headless.value(after: "--frames").flatMap(Int.init) ?? 300, extended: arguments.contains("--extended"), format: Headless.value(after: "--format"))
+        exit(0)
+    }
+    if arguments.contains("--coop-smoke-host") {
+        let port = UInt16(Headless.value(after: "--port") ?? "47820") ?? 47820
+        let code = Headless.value(after: "--code") ?? "482915"
+        let dur = Int(Headless.value(after: "--duration") ?? "30") ?? 30
+        try CoopSmoke.runHost(port: port, code: code, bindLoopbackOnly: arguments.contains("--loopback"), durationSeconds: dur)
+        exit(0)
+    }
+    if arguments.contains("--coop-smoke-client") {
+        guard let host = Headless.value(after: "--host") else { throw RendererError.render("--coop-smoke-client needs --host") }
+        let port = UInt16(Headless.value(after: "--port") ?? "47820") ?? 47820
+        let code = Headless.value(after: "--code") ?? "482915"
+        try CoopSmoke.runClient(host: host, port: port, code: code)
         exit(0)
     }
     if arguments.contains("--self-check") {
@@ -38,7 +52,7 @@ do {
 }
 
 if arguments.contains("--help") {
-    print("Heliora [--capture-screenshots <folder>] [--all-pages] [--only <name>] [--showcase-stop <number> [--leg <number>] [--share <0 to 1>] [--light]] | [--benchmark-metal] [--frames <count>] [--only <name>] | [--render-scenes <folder>] [--only <name>] [--showcase-times <seconds,seconds>] | [--verify-recording <file>] | [--self-check [--json]]")
+    print("Heliora [--capture-screenshots <folder>] [--all-pages] [--only <name>] [--showcase-stop <number> [--leg <number>] [--share <0 to 1>] [--light]] | [--benchmark-metal] [--extended] [--format json|csv] [--frames <count>] [--only <name>] | [--render-scenes <folder>] [--only <name>] [--showcase-times <seconds,seconds>] | [--verify-recording <file>] | [--self-check [--json]]")
     exit(0)
 }
 

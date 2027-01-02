@@ -186,13 +186,73 @@ final class ShowcaseTests: XCTestCase {
 
     func testTheSweepFollowsItsWindow() throws {
         let m = AppModel(still: true); m.explore(.transferSweep); m.holdScene(at: 0); let first = try XCTUnwrap(m.sweep.result), runs = m.sweep.runs; XCTAssertGreaterThanOrEqual(first.request.evaluations, 10_000)
-        for _ in 0..<120 { m.playDeck(1.0 / 60) }
-        XCTAssertGreaterThanOrEqual(m.sweep.runs, runs + 100, "A new search in every frame"); let later = try XCTUnwrap(m.sweep.result); XCTAssertNotEqual(first.request.departures.first, later.request.departures.first)
+        for _ in 0..<20 { m.playDeck(1.0 / 60) }
+        XCTAssertEqual(m.sweep.runs, runs, "An unchanged launch window is reused instead of swept again")
+        XCTAssertEqual(m.sweep.result?.request.departures.first, first.request.departures.first)
+        for _ in 0..<180 { m.playDeck(1.0 / 60) }
+        XCTAssertGreaterThan(m.sweep.runs, runs, "The window is searched again when it moves")
+        XCTAssertLessThan(m.sweep.runs, runs + 20, "The sweep does not recompute on every frame")
+        let later = try XCTUnwrap(m.sweep.result); XCTAssertNotEqual(first.request.departures.first, later.request.departures.first)
+        let held = m.sweep.runs
+        for _ in 0..<30 { m.playDeck(1.0 / 60) }
+        XCTAssertEqual(m.sweep.runs, held, "Frames inside the same two-second step reuse the cached sweep")
         let plan = try XCTUnwrap(m.sweep.plan); XCTAssertEqual(plan.bodies.first, .earth); XCTAssertEqual(plan.bodies.last, .mars); XCTAssertTrue((60...900).contains(plan.duration / Astro.day)); XCTAssertGreaterThan(m.sweep.milliseconds, 0); XCTAssertGreaterThan(m.sweep.perSecond, 1e6)
     }
     func testThePlannerPageSweepsAnyRoute() throws {
         let m = AppModel(still: true)
         for r in SweepRoute.all { m.setSweep(route: r); XCTAssertNotNil(m.sweep.result, r.title); XCTAssertEqual(m.sweep.result?.request.evaluations, m.sweep.evaluations); if let p = m.sweep.plan { XCTAssertEqual(p.bodies, r.bodies) } }
         m.setSweep(route: SweepRoute.all[0]); m.setSweep(wait: 0, span: 800); let best = try XCTUnwrap(m.sweep.plan); m.pickSweep(SIMD2(0.9, 0.5)); if let p = m.sweep.plan { XCTAssertNotEqual(p.departure, best.departure) }; m.pickSweep(nil); XCTAssertEqual(m.sweep.plan?.departure, best.departure)
+    }
+    func testRunsAheadCoalescesAndStaysDeterministic() throws {
+        // Determinism and exact parity on a 3-body CPU sweep.
+        let req = SweepRequest(from: .earth, via: .mars, to: .jupiter, start: ExplorationPreset.transferSweep.date, span: 900 * Astro.day, side: 32)
+        let first = CPUTrajectorySweeper().sweep(req), second = CPUTrajectorySweeper().sweep(req)
+        XCTAssertEqual(first.cells, second.cells, "3-body CPU sweep must be deterministic")
+        XCTAssertNotNil(first.best)
+
+        // runsAhead must not duplicate an in-flight sweep or stall on repeated frames inside the same window.
+        let m = AppModel(still: true)
+        m.sweep.drawsPlot = false
+        m.overlapCompute()
+        m.explore(.transferSweep)
+        m.chooseView(2)
+        for _ in 0..<240 {
+            m.playDeck(1.0 / 60)
+            Thread.sleep(forTimeInterval: 0.002)
+        }
+        XCTAssertNotNil(m.sweep.result)
+        XCTAssertGreaterThan(m.sweep.runs, 0)
+        XCTAssertLessThan(m.sweep.runs, 10, "Background runsAhead sweep must coalesce instead of duplicating work")
+    }
+    func testDetailScaleMatchesInteractiveAndBenchmarkScenes() {
+        let size = SIMD2<Float>(1280, 800), options = RenderOptions()
+        let builder = SceneBuilder()
+        // Core orbital flight stays at full scale.
+        let leo = Simulation(); leo.issue(.place(.earth, altitude: 420)); leo.step(realSeconds: 1 / 60)
+        XCTAssertEqual(builder.flight(leo, rig: .flight(.chase), size: size, options: options, clock: 0).detailScale, 1.0)
+        // Earth sea hover scales to 0.76.
+        let sea = Simulation(); sea.issue(.place(.earth, altitude: 0.01)); sea.step(realSeconds: 1 / 60)
+        XCTAssertEqual(builder.flight(sea, rig: .flight(.chase), size: size, options: options, clock: 0).detailScale, 0.76, accuracy: 1e-6)
+        // Mars touchdown scales to 0.84.
+        let mars = Simulation(); mars.issue(.place(.mars, altitude: 0.02)); mars.step(realSeconds: 1 / 60)
+        XCTAssertEqual(builder.flight(mars, rig: .flight(.chase), size: size, options: options, clock: 0).detailScale, 0.84, accuracy: 1e-6)
+        // Interactive Auroras preset scales to 0.84, while Jovian showcase stays at 1.0.
+        let m = AppModel(still: true)
+        m.settings.graphics.qualityTier = .classic
+        m.explore(.auroras)
+        XCTAssertEqual(m.deckScene(size, clock: 0).detailScale, 0.84, accuracy: 1e-6)
+        let jovian = AppModel(still: true)
+        jovian.stageJovianShowcase(mode: .auroraAndGRS, showHUD: false)
+        XCTAssertEqual(jovian.deckScene(size, clock: 0).detailScale, 1.0, accuracy: 1e-6)
+        // Earth entry and Venus entry under Classic/default allowSceneDetailReduction
+        let entry = AppModel(still: true); entry.explore(.entryEarth)
+        entry.settings.graphics.qualityTier = .classic
+        XCTAssertEqual(entry.deckScene(size, clock: 0).detailScale, 0.84, accuracy: 1e-6)
+        // High tier keeps detailScale at 1.0 even on Earth entry and Earth sea hover
+        var highOpts = options; highOpts.allowSceneDetailReduction = false; highOpts.qualityTier = .high; highOpts.atmosphereSteps = 16
+        XCTAssertEqual(builder.flight(sea, rig: .flight(.chase), size: size, options: highOpts, clock: 0).detailScale, 1.0, accuracy: 1e-6)
+        XCTAssertEqual(builder.flight(mars, rig: .flight(.chase), size: size, options: highOpts, clock: 0).detailScale, 1.0, accuracy: 1e-6)
+        entry.settings.graphics.qualityTier = .high
+        XCTAssertEqual(entry.deckScene(size, clock: 0).detailScale, 1.0, accuracy: 1e-6)
     }
 }

@@ -1,5 +1,102 @@
 # Changelog
 
+## 1.16.0 Co-Op Lobby Overlay (build 31) — 2027-01-02
+
+### Changed
+
+- The **Cross-Network Co-Op Lobby** opens as a centered overlay on the Flight Deck from all three entry points: **Flight → Cross-Network Co-Op Lobby**, ⌥⌘L, and the Flight Deck button. It is no longer part of the center column, and opening it does not move the other panels.
+- Press Esc or use the lobby's close button to close the overlay and return to the Flight Deck. Closing the overlay keeps the current co-op session.
+- On narrow windows, the camera toolbar wraps onto two rows so the left and right Flight Deck panels remain fully visible. Wider windows keep the single row.
+- Build number is 31.
+
+### Fixed
+
+- The lobby's **LAN Bonjour** connection label can wrap onto two lines and is no longer truncated.
+
+## 1.16.0 Flight Deck Entry Points (build 30) — 2027-01-02
+
+### Added
+
+- **Exploration Expeditions** can be opened from **Explore → Exploration Expeditions**, the shortcut ⌥⌘E, or the **Exploration Expeditions** button on the Flight Deck.
+- **Photo Mode** can be opened from **View → Photo Mode**, the shortcut ⌥⌘P, or the **Photo Mode** button on the Flight Deck.
+- **Cross-Network Co-Op Lobby** can be opened from **Flight → Cross-Network Co-Op Lobby**, the shortcut ⌥⌘L, or the **Cross-Network Co-Op Lobby** button on the Flight Deck.
+- The three Flight Deck buttons use the existing glass pill style and sit under the camera row.
+
+### Changed
+
+- Build number is 30. The 1.16.0 interface design is otherwise unchanged.
+
+## 1.16.0 Adaptive Quality, Guided Expeditions & Photo Mode (build 29) — 2027-01-02
+
+Heliora 1.16.0 adds hardware-based graphics tiers, adaptive quality, guided exploration expeditions, and Photo Mode, with smoother rendering on Apple Silicon. Earlier flight recordings continue to replay bit-identically.
+
+### Added
+
+- **Graphics Tiers:** Automatic hardware selection and Essential, Balanced, High, Classic, and Custom settings; adaptive render scaling; 60 fps default pacing and support for 120 Hz displays; migration of 1.15.0 graphics settings.
+- **Exploration Expeditions:** *Earth to the Moon*, *Mars Descent*, and *Saturn's Backlit Rings*, with objectives, Flight Log entries, and restoration of the previous flight.
+- **Photo Mode:** Adjustable field of view, Hide HUD, Full Frame and 2.39:1 framing, high-quality 28-step atmospheric export on High, postcards, and clean local PNG export.
+- **Encrypted Expedition Synchronization:** `ExpeditionSyncCue` shares expedition start, completion, and exit with paired co-op Macs.
+
+### Changed
+
+- **Render Pipeline Preparation:** Every frame-path render and compute pipeline goes through `PipelineRegistry` and is prewarmed, using a persistent `MTLBinaryArchive`.
+- **Performance:** Adaptive quality, per-tier terrain streaming budgets, and per-tier live-sweep cadence now apply during flight. Nearby transfer corridors are cached, and deck benchmarks honor the selected tier profile and sample settings.
+- **Metal 4:** Metal 4 command submission is deferred; Heliora continues to use Metal 3.2. See [docs/METAL4-EVALUATION.md](docs/METAL4-EVALUATION.md).
+
+### Fixed
+
+- Removed cold-start and first-use rendering spikes on Apple M1 and M5, and improved live-sweep performance for M1 seat sweeps.
+- Live Sweep now advances its generation when a new sweep starts and discards stale results.
+- `--self-check --json` reports the version and build number from the app bundle.
+
+### Verification
+
+- Both test configurations executed 450 tests with 0 failures.
+- Released DMG: `Heliora-1.16.0-build29.dmg`, SHA-256 `004484ba481179a8210cc08d8ab637917fc99c09e03a275b7550c661aa9a9266`.
+- Tests carried over to the next version are listed in [docs/NEXT_VERSION_TESTS.md](docs/NEXT_VERSION_TESTS.md).
+
+## 1.16.0 build 28
+
+- Deck and live scenes now start new particle kinds without blocking the frame, matching the benchmark builder. This removes the fast-tour and Mars-transfer-window scene-build spikes that returned after the non-blocking init was limited to the benchmark builder.
+- Showcase sweep reuse stays on the tested two-second step; the tier cadence field is not applied there.
+- Essential tier internal render scale lowered from 0.85 to 0.72 for the base M1, from the build 25 M1 report.
+
+## 1.16.0 (build 26) — 2027-01-02
+
+- **M5 Optimization & Hitch Removal:** Added `FrameProfiler` (`os_signpost` + per-frame/cold-start tracing), `PipelineRegistry` with persistent `MTLBinaryArchive` (keyed by OS/GPU/shader SHA-256), prewarming of scene/surface/terrain/air/grain pipelines, per-tier `StreamingBudget` + memory-pressure cache trimming, and non-blocking `ParticleDesk` initialization. Eliminated isolated spikes across all 4 spike scenes.
+- **Automatic Quality Tiers & 120 Hz Pacing:** Added `HardwareProfile` (M1/<16 GB → Essential, M1 Pro+/M2–M4 → Balanced, M5+ → High, unknown → Essential), `RenderQualityProfile` (Classic, Essential, Balanced, High, High 120), `AdaptiveQualityController`, `DisplayPacing` (60 fps default, Automatic 120 Hz on M5+ 120 Hz displays), and 1.15.0 `GraphicsSettings` migration. High tier renders at full 1.0 internal scale in every scene with 16-step atmospheres.
+- **Metal 4 Evaluation:** Evaluated `MTLGPUFamily.metal4` / `apple10` on Apple M5; deferred Metal 4 command submission (recorded in `docs/METAL4-EVALUATION.md`) because CPU encoding is 0.14–0.28 ms (< 6% of frame time).
+- **Enhancements:** Added three guided Exploration Expeditions (Earth to the Moon, Mars Descent, Saturn's Backlit Rings) with Flight Log entries and flight restoration; clearer/smoother Live Sweep status and solver/generation validation; and Photo Mode (FOV, Hide HUD, Full Frame / 2.39:1, High-tier 28-step export, clean local PNG with private metadata stripped, local-only freeze in co-op).
+- **Fixes:** Widened right-edge Flight Deck orbit readout column (248 → 274 pt), extended `detailScale` test coverage, and changed `scripts/build_dmg.sh` default to `JOBS=2`.
+
+
+## 1.15.0 Cross-Network Tailscale Co-Op, Shared Exploration & Performance (build 23)
+
+Wires the Co-Op Lobby and Pair a Mac views end-to-end to `CrossNetworkCoopTransport`, replaces the fallback probe with real Network.framework TCP socket probing and timeouts, records real simulation details on saved Flight Postcards, aligns `BenchmarkCatalog` entry scene names with `--benchmark-metal` output, and optimizes the 3-body transfer sweep and sweep queue QoS on Apple Silicon M1. Earlier flight recordings continue to replay bit-identically.
+
+### Changed
+
+- **Live UI Transport Wiring:** Wired `AppModel` (`AppModelCrossNetwork.swift`) and `CrossNetworkCoopUI` directly to `CrossNetworkCoopTransport` for Find -> Compare (4 astronomy symbols + 6 digits) -> Allow pairing, ordered TCP fallback connection, Shared Demo Director cue broadcast/receive, and immediate disconnect on Revoke.
+- **Real TCP Fallback Probing:** Added `OrderedFallbackResolver.probeTCP` and `resolveTCP` using real `NWConnection` probes with enforced deadline timeouts.
+- **Real Flight Postcards & Benchmark Catalog:** `saveFlightPostcard()` now saves actual reference body, surface/altitude state, computed 2549 Sol, and live crew callsigns; fixed the 3 atmospheric entry scene names in `BenchmarkCatalog`.
+- **Transfer Sweep Performance & M1 Core Scheduling:** Transposed and precomputed per-leg terms with early-out pruning in `CPUTrajectorySweeper.sweep` (bit-identical output) and pinned `SweepDesk`'s worker queue to `.userInteractive` to eliminate M1 E-core bimodal frame spikes on Seat 3.
+
+## 1.15.0 Cross-Network Tailscale Co-Op, Shared Exploration & Performance (build 22)
+
+Brings encrypted cross-network Co-Op over Tailscale and LAN with a Scintora-aligned Find, Compare, Allow pairing flow, mutual Curve25519 authentication, ChaCha20-Poly1305 session encryption, strict ordered LAN-first fallback, Shared Demo Director, non-combat Co-Op Exploration Challenges, Guided Tour & Flight Log with Postcards, and a unified Solar System Sky Events calendar, alongside an extended Metal benchmark harness and targeted performance improvements. Earlier flight recordings continue to replay bit-identically.
+
+### Added
+
+- **Cross-Network Co-Op & Pairing (Tailscale + LAN):** Added `PeerIdentity` (Curve25519 signing + key agreement stored locally in macOS Keychain), `PeerAllowlistStore` (`~/Library/Application Support/Heliora/Peers/allowlist.json`), one-time 6-digit PAKE-style `PairingHandshake` with 120-second TTL and 5-attempt cap, and `EncryptedSessionCipher` (mutual Ed25519/X25519 authentication + ChaCha20-Poly1305 with strictly monotonic nonces and replay protection).
+- **Scintora-Style Find, Compare, Allow Pairing UI:** Added `CrossNetworkCoopLobbyPanel` and `PeerPairingPanel` with 3-step Find -> Compare (4 astronomy symbols + 6-digit number) -> Allow pairing, explicit peer permission selection, one-click Revoke, LAN-only mode, and Legacy LAN peer toggle (default off).
+- **Ordered LAN-First Fallback, Interpolation & Reconnect:** Added `OrderedFallbackResolver` (LAN Bonjour 3s -> last LAN 2s -> Tailscale 5s -> Manual on port 47820), `RemoteShipInterpolator` (100 ms interpolation, bounded 250 ms extrapolation, median RTT, adaptive 20/10 Hz send rate), `ReconnectStateMachine` (30s retry window with authoritative resync), and `SharedDirectorCue` for synchronized Demo Director sessions.
+- **Shared Exploration & Tours:** Added 6 non-combat Co-Op Exploration Challenges (`CoopChallengeEngine`), 5-chapter offline Guided Tour (`GuidedTourState`), local `FlightLogStore` with Postcards, and `SkyEventsCalendar` merging Jovian and Solar System sky events.
+- **Extended Metal Benchmark Harness:** Added `--extended` and `--format json|csv` to `--benchmark-metal` via `BenchmarkCatalog`, covering all 8 core scenes plus 9 extended scenes with clock-mode classification.
+
+### Changed
+
+- **Cached Structure Shadow Pass Descriptor:** Cached `MTLRenderPassDescriptor` in `Renderer.drawStructureShadow` to eliminate per-frame descriptor allocation.
+
 ## 1.14.0 Jovian System Realism & M1 Performance Pass (build 21)
 
 Physically accurate Jovian System showcase with enhanced 9.925-hour zonal-wind Jupiter atmosphere, anticyclonic Great Red Spot detail, faint ring visibility, UV-tinted polar aurora ovals, 9.6-degree magnetically tilted volumetric Io plasma torus, Galilean 1:2:4 Laplace orbital resonance, real ephemeris-computed shadow transits/eclipses/transits/occultations with an Upcoming Jovian Events HUD and Demo Director preset, plus a targeted Apple Silicon M1 performance pass (pre-cached Metal pipelines, cached render pass descriptors, view-frustum culling, and live RAM/terrain-cache/p95 telemetry). Earlier flight recordings continue to replay bit-identically.

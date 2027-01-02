@@ -20,6 +20,7 @@ public final class HelioraMetalView: MTKView, MTKViewDelegate {
     public var onPull: ((SIMD2<Double>, Bool) -> Void)?
     public var onRelease: (() -> Void)?
     public var onHover: ((SIMD2<Double>, Double) -> Void)?
+    public var onFrameTiming: ((Double) -> Void)?
     private let renderer: Renderer
     private var last = CACurrentMediaTime()
     private var dragged = false, holds = false
@@ -71,7 +72,14 @@ public final class HelioraMetalView: MTKView, MTKViewDelegate {
         guard HelioraMetalView.drawsWhenHidden || window?.occlusionState.contains(.visible) == true, drawableSize.width > 16, drawableSize.height > 16,
               let scene = makeScene?(SIMD2(Float(drawableSize.width), Float(drawableSize.height)), dt),
               let drawable = currentDrawable, let commands = renderer.queue.makeCommandBuffer() else { return }
+        let frameStart = CACurrentMediaTime()
         do { try renderer.encode(scene, into: drawable.texture, commands: commands, scale: renderScale) } catch { commands.commit(); return }
+        if let report = onFrameTiming {
+            commands.addCompletedHandler { buf in
+                let gpuMs = (buf.gpuEndTime > buf.gpuStartTime) ? (buf.gpuEndTime - buf.gpuStartTime) * 1000.0 : (CACurrentMediaTime() - frameStart) * 1000.0
+                DispatchQueue.main.async { report(gpuMs) }
+            }
+        }
         commands.present(drawable)
         commands.commit()
     }

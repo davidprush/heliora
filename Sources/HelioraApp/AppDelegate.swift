@@ -69,6 +69,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func mute(_ sender: Any?) { model.toggleSound() }
     @objc func machine(_ sender: Any?) { model.toggleMachine() }
     @objc func camera(_ sender: Any?) { model.perform(.cycleCamera) }
+    @objc func openDeckFeature(_ sender: NSMenuItem) {
+        guard DeckFeature.allCases.indices.contains(sender.tag) else { return }
+        model.openDeckFeature(DeckFeature.allCases[sender.tag])
+    }
 }
 
 enum MainMenu {
@@ -97,17 +101,17 @@ enum MainMenu {
             item("New Flight", #selector(AppDelegate.newFlight(_:)), "n", target: d, tag: 0), item("New Flight, Full Systems", #selector(AppDelegate.newFlight(_:)), "n", [.command, .shift], target: d, tag: 1), item("New Hardcore Sim Flight", #selector(AppDelegate.newFlight(_:)), "n", [.command, .option], target: d, tag: 2), .separator(),
             item("Launch Target Drone", #selector(AppDelegate.launchDrone(_:)), "d", target: d), item("Record Flight", #selector(AppDelegate.record(_:)), target: d), .separator(),
             item("Refuel", #selector(AppDelegate.refuel(_:)), "r", target: d), .separator(),
-            item("Pause or Resume", #selector(AppDelegate.pause(_:)), "p", target: d), item("Next Target", #selector(AppDelegate.nextTarget(_:)), "t", target: d), item("Next Camera", #selector(AppDelegate.camera(_:)), "k", target: d)
+            item("Pause or Resume", #selector(AppDelegate.pause(_:)), "p", target: d), item("Next Target", #selector(AppDelegate.nextTarget(_:)), "t", target: d), item("Next Camera", #selector(AppDelegate.camera(_:)), "k", target: d), .separator(), item(DeckFeature.crossNetworkLobby.menuTitle, #selector(AppDelegate.openDeckFeature(_:)), DeckFeature.crossNetworkLobby.shortcutKey, [.command, .option], target: d, tag: 2)
         ])
         flight.delegate = d
         d.menuNeedsUpdate(flight)
-        let explore = menu("Explore", [item("Start Showcase", #selector(AppDelegate.showcase(_:)), "s", [.command, .shift], target: d), item("Return to Free Flight", #selector(AppDelegate.freeFlight(_:)), target: d), .separator()]
+        let explore = menu("Explore", [item(DeckFeature.expeditions.menuTitle, #selector(AppDelegate.openDeckFeature(_:)), DeckFeature.expeditions.shortcutKey, [.command, .option], target: d, tag: 0), item("Start Showcase", #selector(AppDelegate.showcase(_:)), "s", [.command, .shift], target: d), item("Return to Free Flight", #selector(AppDelegate.freeFlight(_:)), target: d), .separator()]
             + ExplorationPreset.allCases.enumerated().map { item($1.title, #selector(AppDelegate.preset(_:)), $0 < 10 ? "\(($0 + 1) % 10)" : "", [.command, .option], target: d, tag: $0) } + [.separator()]
             + ["Orbital Elements", "Eclipses and Shadows", "Lagrange Points", "Distance and Scale", "All Science", "Minimal"].enumerated().map { item($1, #selector(AppDelegate.overlay(_:)), target: d, tag: $0) } + [.separator()]
             + ["Constellations", "Equatorial Grid", "Ecliptic Grid", "Star and Deep-Sky Names"].enumerated().map { item($1, #selector(AppDelegate.skyOverlay(_:)), target: d, tag: $0) })
         explore.delegate = d
         _ = menu("View", AppTab.allCases.enumerated().map { item($1.title, #selector(AppDelegate.openTab(_:)), "\($0 + 1)", target: d, tag: $0) }
-            + [.separator(), item("Metal and MLX Readings", #selector(AppDelegate.machine(_:)), "g", [.command, .shift], target: d), item("Sound On or Off", #selector(AppDelegate.mute(_:)), "m", [.command, .shift], target: d), .separator(), item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
+            + [.separator(), item("Metal and MLX Readings", #selector(AppDelegate.machine(_:)), "g", [.command, .shift], target: d), item("Sound On or Off", #selector(AppDelegate.mute(_:)), "m", [.command, .shift], target: d), item(DeckFeature.photoMode.menuTitle, #selector(AppDelegate.openDeckFeature(_:)), DeckFeature.photoMode.shortcutKey, [.command, .option], target: d, tag: 1), .separator(), item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
         NSApp.windowsMenu = menu("Window", [item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Zoom", #selector(NSWindow.performZoom(_:))), item("Close", #selector(NSWindow.performClose(_:)), "w")])
         return bar
     }

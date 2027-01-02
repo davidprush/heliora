@@ -1,5 +1,7 @@
 # Heliora roadmap
 
+Current release, Jan 2, 2027: **1.16.0 build 31** adds adaptive graphics tiers, guided exploration expeditions, and Photo Mode. See the [Changelog](../CHANGELOG.md) and [tests for the next version](NEXT_VERSION_TESTS.md).
+
 Status, Dec 27, 2026: all three phases of the **Simulation Enhancement Track are built**, and so are the astrodynamics tools of 1.4.0, the precision perturbations of 1.5.0, the real sky of 1.6.0, the light, materials and effects of 1.7.0, the volumetric clouds, live particles and trip sweeps of 1.8.0, and the entries, erupting moons, aerobraking and working flight deck of 1.9.0, which await their desk test. The 2.0.0 game (combat, co-op and the Dyson campaign) is **parked** after Milestone 1 as a low-priority, long-term option.
 
 ## 0. Direction: the simulator comes first

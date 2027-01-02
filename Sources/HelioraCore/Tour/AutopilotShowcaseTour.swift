@@ -230,8 +230,18 @@ public struct TelemetryLabSnapshot: Hashable, Codable, Sendable {
 // MARK: - Self-Check JSON Payload Formatter
 
 public enum SelfCheckJSONReport {
-    public static let version = "1.14.0"
-    public static let build = 21
+    public static let fallbackVersion = "1.16.0"
+    public static let fallbackBuild = 31
+    public static var version: String {
+        if Bundle.main.bundleIdentifier == "com.heliora.app",
+           let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, !v.isEmpty { return v }
+        return fallbackVersion
+    }
+    public static var build: Int {
+        if Bundle.main.bundleIdentifier == "com.heliora.app",
+           let s = Bundle.main.infoDictionary?["CFBundleVersion"] as? String, let b = Int(s) { return b }
+        return fallbackBuild
+    }
 
     public static func encodeJSON(tabs: [String], elapsedSeconds: Double) throws -> String {
         let payload: [String: Any] = [

@@ -34,8 +34,11 @@ struct SceneView: View {
     }
 
     private func configure(_ v: HelioraMetalView, _ points: CGSize) {
-        v.renderScale = model.settings.graphics.resolutionScale
-        v.preferredFramesPerSecond = model.settings.graphics.frameCap
+        model.renderer?.applyQualityProfile(model.activeQualityProfile)
+        v.renderScale = model.activeRenderScale
+        v.onFrameTiming = { ms in model.recordLiveFrame(frameMs: ms) }
+        let displayHz = DisplayPacing.displayMaxHz(for: v.window)
+        v.preferredFramesPerSecond = model.effectiveTargetFPS(displayMaxHz: displayHz)
         if kind == .telescope {
             // A small picture that changes slowly needs half the frames.
             v.preferredFramesPerSecond = min(30, model.settings.graphics.frameCap); v.renderScale = 1; v.isInset = true

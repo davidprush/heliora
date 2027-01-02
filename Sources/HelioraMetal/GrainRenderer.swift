@@ -41,10 +41,10 @@ final class GrainRenderer {
     /// Particles in the last frame, and the ring lumps that were in view in the last finished one.
     private(set) var held = 0, inView = 0
 
-    init(device: MTLDevice, library: MTLLibrary) throws {
+    init(device: MTLDevice, library: MTLLibrary, registry: PipelineRegistry) throws {
         self.device = device
         guard let f = library.makeFunction(name: "grainCull") else { throw RendererError.shader("grainCull is missing") }
-        cull = try device.makeComputePipelineState(function: f)
+        cull = try registry.makeComputePipeline(function: f)
         meshes = try [2, 1, 0].map { level in
             let m = ShardMesh.build(level: level, seed: 1.7).flatMap { [$0.x, $0.y, $0.z] }
             guard let b = device.makeBuffer(bytes: m, length: m.count * 4) else { throw RendererError.render("no buffer memory") }

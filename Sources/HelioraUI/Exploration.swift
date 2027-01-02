@@ -328,7 +328,16 @@ extension AppModel {
         stillClock = clock
         updateCabin(0)
         if deck == .flight, let mode = activeJovianViewMode { return scenes.jovianShowcase(mode: mode, at: jovianShowcaseTime, size: size, options: outsideOptions, clock: clock) }
-        return deck == .flight ? scenes.flight(simulation, rig: flightCamera, pose: stillPose ?? outsidePose, size: size, options: outsideOptions, clock: clock) : stageScene(size)
+        var scene = deck == .flight ? scenes.flight(simulation, rig: flightCamera, pose: stillPose ?? outsidePose, size: size, options: outsideOptions, clock: clock) : stageScene(size)
+        if scene.options.allowSceneDetailReduction {
+            if case .preset(let p) = deck, p == .auroras || p == .entryEarth || p == .entryVenus {
+                scene.detailScale = 0.84
+            }
+            if case .showcase = deck, ShowcaseTour.standard.stops.indices.contains(run.director.stop), ShowcaseTour.standard.stops[run.director.stop].title == "The outer frontier" {
+                scene.detailScale = 0.84
+            }
+        }
+        return scene
     }
 
     /// Puts a moving scene at a moment, for still pictures.

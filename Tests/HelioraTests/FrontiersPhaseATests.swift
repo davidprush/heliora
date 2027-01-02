@@ -151,7 +151,7 @@ final class FrontiersPhaseATests: XCTestCase {
         XCTAssertGreaterThan(recorder.scrubProgress, 0.25)
 
         // Verify Cinema Mode 2.39:1 letterbox flag remains active and produces opaque bars in PostUniforms
-        var sim = Simulation()
+        let sim = Simulation()
         sim.cinemaMode.isActive = true
         sim.cinemaMode.letterbox = true
         sim.flightReplay = recorder

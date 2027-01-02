@@ -118,18 +118,18 @@ struct SettingsView: View {
 
     private var graphics: some View {
         section("Graphics", "sparkles", spacing: 9) {
-            Caption("Preset")
-            HStack(spacing: 8) {
-                preset("Performance", 0.7, .low, 2)
-                preset("Balanced", 1, .balanced, 4)
-                preset("Showcase", 1, .ultra, 4)
+            Caption("Quality tier")
+            VStack(spacing: 5) {
+                Choice(options: [QualityTierChoice.automatic, .essential, .balanced].map { ($0, $0.title) }, selection: $model.settings.graphics.qualityTier, stretch: true)
+                Choice(options: [QualityTierChoice.high, .classic].map { ($0, $0.title) }, selection: $model.settings.graphics.qualityTier, stretch: true)
             }
-            slider("Resolution scale", $model.settings.graphics.resolutionScale, 0.5...1)
+            note("\(model.hardwareSummary) · Active: \(model.activeQualityProfile.name)")
+            slider("Resolution scale", Binding(get: { model.settings.graphics.resolutionScale }, set: { model.settings.graphics.resolutionScale = $0; model.settings.graphics.qualityTier = .custom }), 0.5...1)
             Caption("Atmosphere quality")
-            Choice(options: AtmosphereQuality.allCases.map { ($0, $0.title) }, selection: $model.settings.graphics.atmosphere, stretch: true)
+            Choice(options: AtmosphereQuality.allCases.map { ($0, $0.title) }, selection: Binding(get: { model.settings.graphics.atmosphere }, set: { model.settings.graphics.atmosphere = $0; model.settings.graphics.qualityTier = .custom }), stretch: true)
             slider("Bloom", $model.settings.graphics.bloom, 0...1)
-            HStack { Text("Anti-aliasing").font(.system(size: 13)); Spacer(); Choice(options: [(1, "Off"), (2, "2×"), (4, "4×")], selection: $model.settings.graphics.samples) }
-            HStack { Text("Frame rate cap").font(.system(size: 13)); Spacer(); Choice(options: [(30, "30"), (60, "60"), (120, "120")], selection: $model.settings.graphics.frameCap) }
+            HStack { Text("Anti-aliasing").font(.system(size: 13)); Spacer(); Choice(options: [(1, "Off"), (2, "2×"), (4, "4×")], selection: Binding(get: { model.settings.graphics.samples }, set: { model.settings.graphics.samples = $0; model.settings.graphics.qualityTier = .custom })) }
+            HStack { Text("Frame rate cap").font(.system(size: 13)); Spacer(); Choice(options: FrameCapMode.allCases.map { ($0, $0.title) }, selection: Binding(get: { model.settings.graphics.frameCapMode }, set: { model.settings.graphics.frameCapMode = $0; model.settings.graphics.frameCap = $0.legacyCap })) }
             Caption("Compute")
             Choice(options: ComputePreference.allCases.map { ($0, $0.title) }, selection: $model.settings.graphics.compute, stretch: true)
             note("In use: \(model.computeName). Particles and trip searches. No AI model.")
@@ -137,14 +137,6 @@ struct SettingsView: View {
         }
     }
 
-    private func preset(_ name: String, _ scale: Double, _ air: AtmosphereQuality, _ samples: Int) -> some View {
-        let g = model.settings.graphics
-        return ActionButton(name, primary: g.resolutionScale == scale && g.atmosphere == air && g.samples == samples) {
-            var g = model.settings.graphics
-            g.resolutionScale = scale; g.atmosphere = air; g.samples = samples
-            model.settings.graphics = g
-        }
-    }
 
     private func show(_ name: String, _ on: Binding<Bool>) -> some View {
         ActionButton(name, icon: on.wrappedValue ? "eye.fill" : "eye.slash", primary: on.wrappedValue) { on.wrappedValue.toggle() }.accessibilityValue(on.wrappedValue ? "Shown" : "Hidden")

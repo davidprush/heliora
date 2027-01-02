@@ -42,7 +42,7 @@ struct Capture {
         try perturbationPages()
         try observatoryPages()
         try cinemaPages()
-        try immersionPages(); try showpiecePages(); try livingSolarPages(); try deepSpaceMasteryPages(); try orbitalFrontierPhaseAPages(); try surfaceOutpostPhaseBPages(); try orbitalFrontierFinalPages(); try frontiersPhaseAPages(); try frontiersFinalPages(); try jovian114Pages(); try jovian114r2Pages(); try jovian114r3Pages(); try jovian114r4Pages(); try jovian114r5Pages()
+        try immersionPages(); try showpiecePages(); try livingSolarPages(); try deepSpaceMasteryPages(); try orbitalFrontierPhaseAPages(); try surfaceOutpostPhaseBPages(); try orbitalFrontierFinalPages(); try frontiersPhaseAPages(); try frontiersFinalPages(); try jovian114Pages(); try jovian114r2Pages(); try jovian114r3Pages(); try jovian114r4Pages(); try jovian114r5Pages(); try v115Pages(); try v115r2Pages(); try v115r3Pages(); try v115r4Pages(); try v115r5Pages(); try v116b26Pages()
         guard extras else { return }
         try page("07-solar-atlas") { m in m.tab = .atlas; m.selected = .saturn }
         try page("08-ship-engineering") { m in m.tab = .engineering; Capture.stageFlight(m) }
@@ -429,6 +429,42 @@ struct Capture {
         s.issue(.track(s.systems.tracks.first { $0.name == "Corrigan Bay" }?.id)); fly(m, 1); m.sync()
     }
 
+
+    private func v115Pages() throws {
+        try page("v115-01-tailscale-coop-lobby-dark", dark: true) { m in
+            m.settings.appearance = .dark
+            m.tab = .flight; Capture.stageFlight(m); m.stage115LobbyPreview()
+        }
+        try page("v115-01-tailscale-coop-lobby-light", dark: false) { m in
+            m.settings.appearance = .light
+            m.tab = .flight; Capture.stageFlight(m); m.stage115LobbyPreview()
+        }
+        try page("v115-02-peer-pairing-dark", dark: true) { m in
+            m.settings.appearance = .dark
+            m.tab = .flight; Capture.stageFlight(m); m.stage115PairingPreview()
+        }
+        try page("v115-02-peer-pairing-light", dark: false) { m in
+            m.settings.appearance = .light
+            m.tab = .flight; Capture.stageFlight(m); m.stage115PairingPreview()
+        }
+        try page("v115-03-coop-challenges-dark", dark: true) { m in
+            m.settings.appearance = .dark
+            m.tab = .flight; Capture.stageFlight(m); m.stage115ChallengesPreview()
+        }
+        try page("v115-03-coop-challenges-light", dark: false) { m in
+            m.settings.appearance = .light
+            m.tab = .flight; Capture.stageFlight(m); m.stage115ChallengesPreview()
+        }
+        try page("v115-04-guided-tour-flight-log-dark", dark: true) { m in
+            m.settings.appearance = .dark
+            m.tab = .flight; Capture.stageFlight(m); m.stage115GuidedTourPreview()
+        }
+        try page("v115-04-guided-tour-flight-log-light", dark: false) { m in
+            m.settings.appearance = .light
+            m.tab = .flight; Capture.stageFlight(m); m.stage115GuidedTourPreview()
+        }
+    }
+
     private func wanted(_ name: String) -> Bool { only.map(name.contains) ?? true }
 
     private func page(_ name: String, dark: Bool = true, _ prepare: (AppModel) -> Void) throws {
@@ -799,5 +835,205 @@ struct Capture {
         try both("01-jupiter-grs-hero") { m in m.stageJovianShowcase(mode: .auroraAndGRS, showHUD: false) }
         try both("02-shadow-transit") { m in m.stageJovianShowcase(mode: .shadowTransit, showHUD: false) }
         try both("03-shadow-transit-hud") { m in m.stageJovianShowcase(mode: .shadowTransit, showHUD: true) }
+    }
+
+    private func v115r2Pages() throws {
+        try page("v115r2-01-tailscale-coop-lobby-dark", dark: true) { m in
+            m.settings.appearance = .dark
+            m.tab = .flight; Capture.stageFlight(m); m.stage115LobbyPreview()
+        }
+        try page("v115r2-01-tailscale-coop-lobby-light", dark: false) { m in
+            m.settings.appearance = .light
+            m.tab = .flight; Capture.stageFlight(m); m.stage115LobbyPreview()
+        }
+        try page("v115r2-02-peer-pairing-dark", dark: true) { m in
+            m.settings.appearance = .dark
+            m.tab = .flight; Capture.stageFlight(m); m.stage115PairingPreview()
+        }
+        try page("v115r2-02-peer-pairing-light", dark: false) { m in
+            m.settings.appearance = .light
+            m.tab = .flight; Capture.stageFlight(m); m.stage115PairingPreview()
+        }
+        try page("v115r2-03-guided-tour-flight-log-dark", dark: true) { m in
+            m.settings.appearance = .dark
+            m.tab = .flight; Capture.stageFlight(m); m.stage115GuidedTourPreview()
+        }
+        try page("v115r2-03-guided-tour-flight-log-light", dark: false) { m in
+            m.settings.appearance = .light
+            m.tab = .flight; Capture.stageFlight(m); m.stage115GuidedTourPreview()
+        }
+        for dark in [true, false] {
+            let suffix = dark ? "dark" : "light"
+            if wanted("v115r2-ref-jupiter-grs-hero-\(suffix)") {
+                try page("v115r2-ref-jupiter-grs-hero-\(suffix)", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    m.stageJovianShowcase(mode: .auroraAndGRS, showHUD: false)
+                    m.sync()
+                }
+            }
+            if wanted("v115r2-ref-shadow-transit-\(suffix)") {
+                try page("v115r2-ref-shadow-transit-\(suffix)", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    m.stageJovianShowcase(mode: .shadowTransit, showHUD: false)
+                    m.sync()
+                }
+            }
+        }
+    }
+
+    private func v115r3Pages() throws {
+        try page("v115r3-01-tailscale-coop-lobby-dark", dark: true) { m in
+            m.settings.appearance = .dark
+            m.tab = .flight; Capture.stageFlight(m); m.stage115LobbyPreview()
+        }
+        try page("v115r3-01-tailscale-coop-lobby-light", dark: false) { m in
+            m.settings.appearance = .light
+            m.tab = .flight; Capture.stageFlight(m); m.stage115LobbyPreview()
+        }
+        try page("v115r3-02-peer-pairing-dark", dark: true) { m in
+            m.settings.appearance = .dark
+            m.tab = .flight; Capture.stageFlight(m); m.stage115PairingPreview()
+        }
+        try page("v115r3-02-peer-pairing-light", dark: false) { m in
+            m.settings.appearance = .light
+            m.tab = .flight; Capture.stageFlight(m); m.stage115PairingPreview()
+        }
+        try page("v115r3-03-guided-tour-flight-log-dark", dark: true) { m in
+            m.settings.appearance = .dark
+            m.tab = .flight; Capture.stageFlight(m); m.stage115GuidedTourPreview()
+        }
+        try page("v115r3-03-guided-tour-flight-log-light", dark: false) { m in
+            m.settings.appearance = .light
+            m.tab = .flight; Capture.stageFlight(m); m.stage115GuidedTourPreview()
+        }
+    }
+
+    private func v115r4Pages() throws {
+        try page("v115r4-01-tailscale-coop-lobby-dark", dark: true) { m in
+            m.settings.appearance = .dark
+            m.tab = .flight; Capture.stageFlight(m); m.stage115LobbyPreview()
+        }
+        try page("v115r4-01-tailscale-coop-lobby-light", dark: false) { m in
+            m.settings.appearance = .light
+            m.tab = .flight; Capture.stageFlight(m); m.stage115LobbyPreview()
+        }
+        try page("v115r4-02-peer-pairing-dark", dark: true) { m in
+            m.settings.appearance = .dark
+            m.tab = .flight; Capture.stageFlight(m); m.stage115PairingPreview()
+        }
+        try page("v115r4-02-peer-pairing-light", dark: false) { m in
+            m.settings.appearance = .light
+            m.tab = .flight; Capture.stageFlight(m); m.stage115PairingPreview()
+        }
+        try page("v115r4-03-guided-tour-flight-log-dark", dark: true) { m in
+            m.settings.appearance = .dark
+            m.tab = .flight; Capture.stageFlight(m); m.stage115GuidedTourPreview()
+        }
+        try page("v115r4-03-guided-tour-flight-log-light", dark: false) { m in
+            m.settings.appearance = .light
+            m.tab = .flight; Capture.stageFlight(m); m.stage115GuidedTourPreview()
+        }
+        for dark in [true, false] {
+            let suffix = dark ? "dark" : "light"
+            if wanted("v115r4-ref-jupiter-grs-hero-\(suffix)") {
+                try page("v115r4-ref-jupiter-grs-hero-\(suffix)", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    m.stageJovianShowcase(mode: .auroraAndGRS, showHUD: false)
+                    m.sync()
+                }
+            }
+            if wanted("v115r4-ref-shadow-transit-\(suffix)") {
+                try page("v115r4-ref-shadow-transit-\(suffix)", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    m.stageJovianShowcase(mode: .shadowTransit, showHUD: false)
+                    m.sync()
+                }
+            }
+        }
+    }
+
+    private func v115r5Pages() throws {
+        try page("v115r5-01-tailscale-coop-lobby-dark", dark: true) { m in
+            m.settings.appearance = .dark
+            m.tab = .flight; Capture.stageFlight(m); m.stage115LobbyPreview()
+        }
+        try page("v115r5-01-tailscale-coop-lobby-light", dark: false) { m in
+            m.settings.appearance = .light
+            m.tab = .flight; Capture.stageFlight(m); m.stage115LobbyPreview()
+        }
+        try page("v115r5-02-peer-pairing-dark", dark: true) { m in
+            m.settings.appearance = .dark
+            m.tab = .flight; Capture.stageFlight(m); m.stage115PairingPreview()
+        }
+        try page("v115r5-02-peer-pairing-light", dark: false) { m in
+            m.settings.appearance = .light
+            m.tab = .flight; Capture.stageFlight(m); m.stage115PairingPreview()
+        }
+        try page("v115r5-03-guided-tour-flight-log-dark", dark: true) { m in
+            m.settings.appearance = .dark
+            m.tab = .flight; Capture.stageFlight(m); m.stage115GuidedTourPreview()
+        }
+        try page("v115r5-03-guided-tour-flight-log-light", dark: false) { m in
+            m.settings.appearance = .light
+            m.tab = .flight; Capture.stageFlight(m); m.stage115GuidedTourPreview()
+        }
+        for dark in [true, false] {
+            let suffix = dark ? "dark" : "light"
+            if wanted("v115r5-ref-jupiter-grs-hero-\(suffix)") {
+                try page("v115r5-ref-jupiter-grs-hero-\(suffix)", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    m.stageJovianShowcase(mode: .auroraAndGRS, showHUD: false)
+                    m.sync()
+                }
+            }
+            if wanted("v115r5-ref-shadow-transit-\(suffix)") {
+                try page("v115r5-ref-shadow-transit-\(suffix)", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    m.stageJovianShowcase(mode: .shadowTransit, showHUD: false)
+                    m.sync()
+                }
+            }
+        }
+    }
+
+    private func v116b26Pages() throws {
+        for dark in [true, false] {
+            let s = dark ? "dark" : "light"
+            if wanted("v116-b27-01-settings-graphics-\(s)") {
+                try page("v116-b27-01-settings-graphics-\(s)", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    m.tab = .settings
+                }
+            }
+            if wanted("v116-b27-02-expeditions-\(s)") {
+                try page("v116-b27-02-expeditions-\(s)", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    m.tab = .flight; Capture.stageFlight(m)
+                    m.showsExpeditionsPanel = true
+                }
+            }
+            if wanted("v116-b27-03-photo-mode-\(s)") {
+                try page("v116-b27-03-photo-mode-\(s)", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    m.tab = .flight; Capture.stageFlight(m)
+                    m.enterPhotoMode()
+                }
+            }
+            if wanted("v116-b27-04-high-earth-entry-\(s)") {
+                try page("v116-b27-04-high-earth-entry-\(s)", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    m.settings.graphics.qualityTier = .high
+                    m.explore(.entryEarth)
+                }
+            }
+            if wanted("v116-b27-05-classic-ref-jupiter-\(s)") {
+                try page("v116-b27-05-classic-ref-jupiter-\(s)", dark: dark) { m in
+                    m.settings.appearance = dark ? .dark : .light
+                    m.settings.graphics.qualityTier = .classic
+                    m.stageJovianShowcase(mode: .auroraAndGRS, showHUD: false)
+                    m.sync()
+                }
+            }
+        }
     }
 }

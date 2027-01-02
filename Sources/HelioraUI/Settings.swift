@@ -13,6 +13,8 @@ public enum AtmosphereQuality: String, CaseIterable, Codable, Identifiable {
 
 public struct GraphicsSettings: Codable, Hashable {
     /// Share of the display's own resolution, 0.5 to 1.
+    public var qualityTier = QualityTierChoice.automatic
+    public var frameCapMode = FrameCapMode.fps60
     public var resolutionScale = 1.0
     public var atmosphere = AtmosphereQuality.balanced
     public var bloom = 0.62
@@ -33,7 +35,7 @@ public struct GraphicsSettings: Codable, Hashable {
     public var showCanopyEffects = true
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case resolutionScale, atmosphere, bloom, samples, frameCap, compute, showEffects, showParticles, showFlightDeck, showMachine, cabinMotion, showTrafficTransponders, showCanopyEffects }
+    private enum CodingKeys: String, CodingKey { case qualityTier, frameCapMode, resolutionScale, atmosphere, bloom, samples, frameCap, compute, showEffects, showParticles, showFlightDeck, showMachine, cabinMotion, showTrafficTransponders, showCanopyEffects }
     /// Settings saved by an earlier version lack the newer keys, which then keep their defaults.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -41,12 +43,51 @@ public struct GraphicsSettings: Codable, Hashable {
         bloom = try c.decode(Double.self, forKey: .bloom); samples = try c.decode(Int.self, forKey: .samples); frameCap = try c.decode(Int.self, forKey: .frameCap)
         compute = try c.decode(ComputePreference.self, forKey: .compute); showEffects = try c.decodeIfPresent(Bool.self, forKey: .showEffects) ?? true
         showParticles = try c.decodeIfPresent(Bool.self, forKey: .showParticles) ?? true; showFlightDeck = try c.decodeIfPresent(Bool.self, forKey: .showFlightDeck) ?? true; showMachine = try c.decodeIfPresent(Bool.self, forKey: .showMachine) ?? false; cabinMotion = try c.decodeIfPresent(Bool.self, forKey: .cabinMotion) ?? true; showTrafficTransponders = try c.decodeIfPresent(Bool.self, forKey: .showTrafficTransponders) ?? true; showCanopyEffects = try c.decodeIfPresent(Bool.self, forKey: .showCanopyEffects) ?? true
+        if let savedTier = try c.decodeIfPresent(QualityTierChoice.self, forKey: .qualityTier) {
+            qualityTier = savedTier
+        } else {
+            // Migrate 1.15.0 settings: default values adopt Automatic; non-default choices become Custom.
+            let matchesLegacyDefaults = abs(resolutionScale - 1.0) < 1e-6 && atmosphere == .balanced && samples == 4 && frameCap == 60
+            qualityTier = matchesLegacyDefaults ? .automatic : .custom
+        }
+        frameCapMode = try c.decodeIfPresent(FrameCapMode.self, forKey: .frameCapMode) ?? FrameCapMode.fromLegacyCap(frameCap)
     }
 
-    public func options(showOrbits: Bool, showTrajectory: Bool, showMarkers: Bool) -> RenderOptions {
+    public func resolvedTier(for hardware: HardwareProfile) -> QualityTier {
+        switch qualityTier {
+        case .automatic: return hardware.defaultTier
+        case .essential: return .essential
+        case .balanced: return .balanced
+        case .high: return .high
+        case .classic: return .classic
+        case .custom: return hardware.defaultTier
+        }
+    }
+
+    public func effectiveProfile(for hardware: HardwareProfile, highRefresh: Bool = false) -> RenderQualityProfile {
+        if qualityTier == .custom {
+            var p = RenderQualityProfile.forTier(hardware.defaultTier, highRefresh: highRefresh)
+            p.internalScale = resolutionScale
+            p.atmosphereSteps = atmosphere.steps
+            p.samples = samples
+            p.name = "Custom"
+            return p
+        }
+        return RenderQualityProfile.forTier(resolvedTier(for: hardware), highRefresh: highRefresh)
+    }
+
+    public func options(showOrbits: Bool, showTrajectory: Bool, showMarkers: Bool, profile: RenderQualityProfile? = nil) -> RenderOptions {
         var o = RenderOptions()
-        o.atmosphereSteps = atmosphere.steps
-        o.bloom = bloom; o.samples = samples; o.showEffects = showEffects; o.showParticles = showParticles; o.showFlightDeck = showFlightDeck
+        if let profile {
+            o.atmosphereSteps = profile.atmosphereSteps
+            o.samples = profile.samples
+            o.allowSceneDetailReduction = profile.allowSceneDetailReduction
+            o.qualityTier = profile.tier
+        } else {
+            o.atmosphereSteps = atmosphere.steps
+            o.samples = samples
+        }
+        o.bloom = bloom; o.showEffects = showEffects; o.showParticles = showParticles; o.showFlightDeck = showFlightDeck
         o.showOrbits = showOrbits; o.showTrajectory = showTrajectory; o.showMarkers = showMarkers; o.showTrafficTransponders = showTrafficTransponders; o.showCanopyEffects = showCanopyEffects
         return o
     }

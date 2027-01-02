@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import HelioraCore
 import HelioraMetal
+import HelioraMLX
 import HelioraUI
 import ImageIO
 import UniformTypeIdentifiers
@@ -142,25 +143,75 @@ enum Headless {
     }
 
     /// Times whole frames on the GPU: finished pictures, one after another, with nothing shown on screen.
-    static func benchmark(frames: Int) throws {
+    static func benchmark(frames: Int, extended: Bool = false, format: String? = nil) throws {
         // The app draws on a thread of this quality, so the measurement does too.
         pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
         let renderer = try Renderer(), builder = ShowcaseStages.builder(), size = SIMD2<Float>(2560, 1600)
+        let recordPath = value(after: "--record-frames")
+        let spikeLimit = value(after: "--fail-on-spike").flatMap(Double.init)
+        let spikeRepeat = max(1, value(after: "--spike-repeat").flatMap(Int.init) ?? 1)
+        let profiler = try recordPath.map { try FrameProfiler(outputPath: $0) }
+        renderer.profiler = profiler
+        var worstInFlightMs = 0.0
+        var worstInFlightScene = ""
         // Particle steps overlap the drawing, as they do in the app, and none is left out.
-        builder.particles.runsAhead = true
-        var options = GraphicsSettings().options(showOrbits: true, showTrajectory: true, showMarkers: true)
-        options.samples = 4
-        print("Heliora Metal benchmark · \(renderer.device.name) · 2560x1600 · \(frames) frames a scene · 4x MSAA · particles and sweeps on \(builder.particles.engine.name)")
+        builder.particles.runsAhead = true; builder.particles.nonBlockingInit = true
+        let caps = DisplayPacing.detectCapabilities(device: renderer.device)
+        let hw = HardwareProfile.detect(capabilities: caps)
+        let tierArg = value(after: "--tier")?.lowercased() ?? "classic"
+        let profile: RenderQualityProfile = {
+            switch tierArg {
+            case "auto", "automatic": return RenderQualityProfile.forTier(hw.defaultTier)
+            case "essential": return .essential
+            case "balanced": return .balanced
+            case "high": return .high
+            case "high120": return .high120
+            default: return .classic
+            }
+        }()
+        let backendArg = value(after: "--backend")?.lowercased() ?? "cpu"
+        if backendArg == "mlx" {
+            builder.particles.engine = ComputeBackends.particles(.gpu)
+        }
+        renderer.applyQualityProfile(profile)
+        let options = GraphicsSettings().options(showOrbits: true, showTrajectory: true, showMarkers: true, profile: profile)
+        print("Heliora Metal benchmark · \(renderer.device.name) · 2560x1600 · \(frames) frames a scene · \(profile.samples)x MSAA · tier \(profile.name) (auto \(hw.defaultTier.title)) · particles and sweeps on \(builder.particles.engine.name)")
         renderer.passClock?.isOn = !CommandLine.arguments.contains("--no-pass-times")
         let sim = Simulation()
-        func run(_ name: String, _ scene: @escaping (Int) -> RenderScene, warmup: Int = 30) throws {
-            renderer.passClock?.reset()
-            let line = try renderer.benchmark(name: name, width: 2560, height: 1600, frames: frames, warmup: warmup, scene: scene).line, t = renderer.passClock?.times.passes ?? [:]
-            let ramMB = Double(PerformanceBudget.processFootprintBytes()) / (1024 * 1024)
-            let terrainMB = Double(renderer.terrainCacheBytes) / (1024 * 1024)
-            print(line + String(format: " | ram %.0f MB | terrain %.1f MB | ", ramMB, terrainMB) + FramePass.allCases.compactMap { p in t[p].map { String(format: "%@ %.2f", p.rawValue, $0) } }.joined(separator: ", "))
+        let fmt = format?.lowercased()
+        if fmt == "csv" { print(BenchmarkRecord.csvHeader) }
+        func emit(_ stats: FrameStatistics, set: BenchmarkRecord.SceneSet, ramMB: Double, terrainMB: Double, passes: [FramePass: Double]) throws {
+            let rec = BenchmarkRecord(
+                scene: stats.name, set: set, device: stats.device, width: stats.width, height: stats.height, frames: stats.frames,
+                avgMs: stats.average, p50Ms: stats.p50, p95Ms: stats.p95, p99Ms: stats.p99, maxMs: stats.worst,
+                gpuAvgMs: stats.gpuAverage, fps: stats.framesPerSecond, ramMB: ramMB, terrainMB: terrainMB
+            )
+            if fmt == "json" {
+                print(try rec.jsonLine())
+            } else if fmt == "csv" {
+                print(rec.csvLine)
+            } else {
+                print(stats.line + String(format: " | ram %.0f MB | terrain %.1f MB | ", ramMB, terrainMB) + FramePass.allCases.compactMap { p in passes[p].map { String(format: "%@ %.2f", p.rawValue, $0) } }.joined(separator: ", "))
+            }
         }
-        func core(_ name: String, _ scene: @escaping (Int) -> RenderScene) throws { if value(after: "--only").map(name.contains) ?? true { try run(name, scene) } }
+        func run(_ name: String, _ scene: @escaping (Int) -> RenderScene, warmup: Int = 30, set: BenchmarkRecord.SceneSet = .extended) throws {
+            for rep in 0..<spikeRepeat {
+                let label = spikeRepeat > 1 ? "\(name) [run \(rep + 1)]" : name
+                renderer.passClock?.reset()
+                let stats = try renderer.benchmark(name: label, width: 2560, height: 1600, frames: frames, warmup: warmup, scale: profile.internalScale, scene: scene)
+                if stats.worst > worstInFlightMs { worstInFlightMs = stats.worst; worstInFlightScene = label }
+                let t = renderer.passClock?.times.passes ?? [:]
+                let ramMB = Double(PerformanceBudget.processFootprintBytes()) / (1024 * 1024)
+                let terrainMB = Double(renderer.terrainCacheBytes) / (1024 * 1024)
+                try emit(stats, set: set, ramMB: ramMB, terrainMB: terrainMB, passes: t)
+            }
+        }
+        func core(_ name: String, _ scene: @escaping (Int) -> RenderScene) throws {
+            if value(after: "--only").map(name.contains) ?? true {
+                let s: BenchmarkRecord.SceneSet = BenchmarkCatalog.coreScenes.contains(name) ? .core : .extended
+                try run(name, scene, set: s)
+            }
+        }
         try core("Flight, low Earth orbit") { i in sim.step(realSeconds: 1 / 60); var rig = CameraRig.flight(.chase); rig.yaw += Double(i) * 0.004; return builder.flight(sim, rig: rig, size: size, options: options, clock: Double(i) / 60) }
         try core("Solar Orrery") { i in var rig = CameraRig.orrery; rig.yaw += Double(i) * 0.002; return builder.orrery(sim, rig: rig, focus: .sol, size: size, options: options, clock: Double(i) / 60) }
         // The same views with full systems: folded and moving radiators, damage, radar and a dozen tracks.
@@ -196,13 +247,14 @@ enum Headless {
             let scene = make()
             try run(name) { i in scene(Double(i) / 60) }
         }
-        if value(after: "--only") == nil { try run("Jupiter's rings, backlit") { i in builder.closeUp(.jupiter, at: SimulationTime.campaignStart, phase: 172, tilt: 3.2, fill: 0.62, size: size, options: options, clock: Double(i) / 60) } }
+        if value(after: "--only").map("Jupiter's rings, backlit".contains) ?? true { try run("Jupiter's rings, backlit") { i in builder.closeUp(.jupiter, at: SimulationTime.campaignStart, phase: 172, tilt: 3.2, fill: 0.62, size: size, options: options, clock: Double(i) / 60) } }
         // Sim Phase 3: the tour in real time at its heavier stops, the whole tour in fast motion, every preset, and all overlays at once.
         var drive: AppModel?
         func deck(_ name: String, step: Double = 1 / 60, _ prepare: (AppModel) -> Void) throws {
             if let only = value(after: "--only"), !name.contains(only) { return }
             let m = AppModel(still: true)
-            m.settings.graphics.samples = 4
+            m.settings.graphics.qualityTier = QualityTierChoice(rawValue: profile.tier.rawValue) ?? .automatic
+            m.settings.graphics.samples = profile.samples
             // The app draws the plot beside the scene on another thread, so it is not part of a frame.
             m.sweep.drawsPlot = false; m.overlapCompute()
             prepare(m)
@@ -239,23 +291,42 @@ enum Headless {
         try deck("Preset, Galilean moons with all overlays") { $0.explore(.galilean); $0.chooseView(1); $0.science = .all }
         let ground = renderer.terrainUse
         print(String(format: "terrain cache %.0f MB, %d tiles held | sky and clouds %.0f MB", Double(ground.bytes) / 1048576, ground.held, Double(renderer.skyBytes) / 1048576))
-        if value(after: "--only") != nil { return }
+        if value(after: "--only") != nil && !extended { return }
         // Sim Phase 1.
         let sky = Dictionary(uniqueKeysWithValues: skyScenes(builder, size: size, options: options))
         for (name, key) in [("Lunar eclipse", "sky-lunar-eclipse"), ("Io shadow on Jupiter", "sky-io-shadow"), ("Saturn, backlit rings", "sky-saturn-backlit"), ("Enceladus plumes", "sky-enceladus"), ("Earth aurora", "sky-aurora-earth"), ("Halley, both tails", "sky-comet"), ("Halley, near the coma", "sky-comet-near")] {
+            if let only = value(after: "--only"), !name.contains(only) { continue }
             try run(name) { i in sky[key]!(Double(i) / 60) }
         }
         let scope = SIMD2<Float>(452, 290), saturn = Telescope.fitting(arcseconds: SceneBuilder.telescopeWidth(.saturn, from: sim.shipState.position, in: sim.ephemeris))
-        try run("Telescope, full screen") { i in builder.telescope(sim, target: .saturn, power: saturn, size: size, options: options, clock: Double(i) / 60) }
-        print(try renderer.benchmark(name: "Flight Deck with telescope inset", width: 2560, height: 1600, frames: frames, inset: (SIMD2(452, 290), { i in builder.telescope(sim, target: .saturn, power: saturn, size: scope, options: options, clock: Double(i) / 60) })) { i in
-            sim.step(realSeconds: 1 / 60)
-            var rig = CameraRig.flight(.chase)
-            rig.yaw += Double(i) * 0.004
-            return builder.flight(sim, rig: rig, size: size, options: options, clock: Double(i) / 60)
-        }.line)
+        if value(after: "--only").map("Telescope, full screen".contains) ?? true {
+            try run("Telescope, full screen") { i in builder.telescope(sim, target: .saturn, power: saturn, size: size, options: options, clock: Double(i) / 60) }
+        }
+        if value(after: "--only").map("Flight Deck with telescope inset".contains) ?? true {
+            let stats = try renderer.benchmark(name: "Flight Deck with telescope inset", width: 2560, height: 1600, frames: frames, inset: (SIMD2(452, 290), { i in builder.telescope(sim, target: .saturn, power: saturn, size: scope, options: options, clock: Double(i) / 60) })) { i in
+                sim.step(realSeconds: 1 / 60)
+                var rig = CameraRig.flight(.chase)
+                rig.yaw += Double(i) * 0.004
+                return builder.flight(sim, rig: rig, size: size, options: options, clock: Double(i) / 60)
+            }
+            let ramMB = Double(PerformanceBudget.processFootprintBytes()) / (1024 * 1024)
+            let terrainMB = Double(renderer.terrainCacheBytes) / (1024 * 1024)
+            try emit(stats, set: .extended, ramMB: ramMB, terrainMB: terrainMB, passes: [:])
+        }
         // The orrery with Halley's tails and the Lagrange points on show.
-        let comet = Simulation()
-        comet.issue(.jump((SkyEvents.perihelion(of: .halley, after: comet.time)?.time ?? comet.time) + -24 * 86400)); comet.step(realSeconds: 1 / 60)
-        try run("Solar Orrery with comet tails") { i in var rig = CameraRig.orrery; rig.distance = 52; rig.yaw += Double(i) * 0.002; return builder.orrery(comet, rig: rig, focus: .sol, size: size, options: options, clock: Double(i) / 60) }
+        if value(after: "--only").map("Solar Orrery with comet tails".contains) ?? true {
+            let comet = Simulation()
+            comet.issue(.jump((SkyEvents.perihelion(of: .halley, after: comet.time)?.time ?? comet.time) + -24 * 86400)); comet.step(realSeconds: 1 / 60)
+            try run("Solar Orrery with comet tails") { i in var rig = CameraRig.orrery; rig.distance = 52; rig.yaw += Double(i) * 0.002; return builder.orrery(comet, rig: rig, focus: .sol, size: size, options: options, clock: Double(i) / 60) }
+        }
+        if let profiler {
+            profiler.flush()
+            let s = profiler.summary(rendererInitMs: renderer.initMilliseconds, framePathPipelineCompiles: renderer.framePathPipelineCompiles, budgetMs: spikeLimit ?? 16.7)
+            let msg = String(format: "cold-start summary: init=%.2f ms firstFrame=%.2f ms warmupWorst=%.2f ms inFlightWorst=%.2f ms pipelineCompiles=%d spikes=%d\n", s.rendererInitMs, s.firstFrameMs, s.warmupWorstMs, s.inFlightWorstMs, s.framePathPipelineCompiles, s.spikesOverBudget)
+            FileHandle.standardError.write(Data(msg.utf8))
+        }
+        if let spikeLimit, worstInFlightMs >= spikeLimit {
+            throw RendererError.render(String(format: "Spike regression: %@ reached %.2f ms (limit %.2f ms)", worstInFlightScene, worstInFlightMs, spikeLimit))
+        }
     }
 }

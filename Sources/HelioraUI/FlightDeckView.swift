@@ -19,7 +19,18 @@ struct FlightDeckView: View {
                 case .preset(let p): PresetHUD(model: model, store: model.explore, preset: p, height: g.size.height).padding(12)
                 }
             }
-        }.labelSpace()
+        }
+        .overlay {
+            if model.showsCrossNetLobbyPanel {
+                CrossNetworkCoopLobbyPanel(model: model)
+                    .contentShape(Rectangle())
+                    .flightLayout("lobby")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            }
+        }
+        .flightLayout("deck")
+        .collectFlightLayout()
+        .labelSpace()
     }
 }
 
@@ -79,14 +90,31 @@ struct FlightHUD: View {
                 telemetryCard(t).frame(width: 212)
                 }
             }.frame(width: 240, alignment: .leading)
+            .flightLayout("left")
             VStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    ForEach(CameraPreset.allCases) { c in
-                        Button { model.chooseCamera(c) } label: { pill(c.title, on: model.flightCamera.preset == c) }.buttonStyle(.plain)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        cameraButtons(Array(CameraPreset.allCases))
+                        cameraTools
                     }
-                    Button { model.showsSpectralDrawer.toggle(); if model.showsSpectralDrawer { model.refreshSpectralScan(); model.computeLiveAerobrakeCorridor(for: model.simulation.ship.reference) } } label: { pill("Spectral", on: model.showsSpectralDrawer) }.buttonStyle(.plain).help("MLX Live Spectral Scanner & Aerobraking Corridor")
-                    Button { model.toggleMachine() } label: { pill("GPU", on: model.showsMachine) }.buttonStyle(.plain).help("Metal and MLX readings (\\ key)")
-                    AudioTogglePill(model: model)
+                    VStack(spacing: 6) {
+                        HStack(spacing: 6) {
+                            cameraButtons(Array(CameraPreset.allCases.prefix(5)))
+                        }
+                        HStack(spacing: 6) {
+                            cameraButtons(Array(CameraPreset.allCases.dropFirst(5)))
+                            cameraTools
+                        }
+                    }
+                }
+                .flightLayout("cameras")
+                HStack(spacing: 6) {
+                    ForEach(DeckFeature.allCases, id: \.self) { feature in
+                        Button { model.openDeckFeature(feature) } label: { pill(feature.buttonTitle, on: model.isDeckFeatureOpen(feature)) }
+                            .buttonStyle(.plain)
+                            .help("\(feature.menuTitle) (\(feature.shortcutLabel))")
+                            .accessibilityLabel(feature.buttonTitle)
+                    }
                 }
                 Text(t.time + (t.paused ? " · Paused" : "") + (t.sunlight.share < 0.999 && t.shadedBy != nil ? " · In the shadow of \(t.shadedBy!.name)" : "")).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.primary).padding(.horizontal, 11).padding(.vertical, 4).glass().coversLabels()
                 if let a = t.advice, a.action != .hold { advice(a) }
@@ -138,6 +166,18 @@ struct FlightHUD: View {
                     if model.showsCoopPanel {
                         CoopFlightDeckPanel(model: model).frame(width: 326)
                     }
+                    if model.showsPeerPairingPanel {
+                        PeerPairingPanel(model: model)
+                    }
+                    if model.showsCoopChallengesPanel {
+                        CoopChallengesPanel(model: model)
+                    }
+                    if model.showsExpeditionsPanel {
+                        ExpeditionPanel(model: model)
+                    }
+                    if model.showsGuidedTourPanel {
+                        GuidedTourFlightLogPanel(model: model)
+                    }
                     if model.showsSurfaceOutpostPanel && model.simulation.surface.isLanded {
                         SurfaceOutpostPanel(model: model).frame(width: 296)
                     }
@@ -151,12 +191,15 @@ struct FlightHUD: View {
                 Spacer(minLength: 0)
                 if model.science.scale { ScaleReader(store: model.explore, height: height).frame(maxWidth: 536, alignment: .leading) }
                 if let s = t.shadow, !t.rules.hasSystems { ShadowCard(report: s) }
-                if model.showsFlightReplayBar && model.simulation.flightReplay.isActive {
+                if model.photoMode.isActive {
+                    PhotoModePanel(model: model)
+                } else if model.showsFlightReplayBar && model.simulation.flightReplay.isActive {
                     FlightReplayCinemaBar(model: model)
                 } else {
                     controls(t)
                 }
             }.frame(maxWidth: .infinity)
+            .flightLayout("center")
             VStack(spacing: 10) {
                 if model.simulation.docking != nil, t.readings.regime == .space { DockingHUD(model: model, store: store) } else if t.readings.regime != .space { SurfaceCard(model: model, t: t) } else if !t.rules.hasSystems { TelescopeCard(model: model, t: t) }
                 if model.showsVoyage { VoyageCard(model: model, store: store).hudCard() }
@@ -164,8 +207,21 @@ struct FlightHUD: View {
                 if t.rules.hasSystems { contactsCard(t) }
                 Spacer(minLength: 0)
                 if t.transfer == nil, t.readings.regime == .space, t.node == nil || t.rules.hasSystems, model.simulation.docking == nil, !model.showsVoyage { orbitCard(t) }
-            }.frame(width: 248)
+            }.frame(width: 274)
+            .flightLayout("right")
         }
+    }
+
+    @ViewBuilder private func cameraButtons(_ cameras: [CameraPreset]) -> some View {
+        ForEach(cameras) { c in
+            Button { model.chooseCamera(c) } label: { pill(c.title, on: model.flightCamera.preset == c) }.buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder private var cameraTools: some View {
+        Button { model.showsSpectralDrawer.toggle(); if model.showsSpectralDrawer { model.refreshSpectralScan(); model.computeLiveAerobrakeCorridor(for: model.simulation.ship.reference) } } label: { pill("Spectral", on: model.showsSpectralDrawer) }.buttonStyle(.plain).help("MLX Live Spectral Scanner & Aerobraking Corridor")
+        Button { model.toggleMachine() } label: { pill("GPU", on: model.showsMachine) }.buttonStyle(.plain).help("Metal and MLX readings (\\ key)")
+        AudioTogglePill(model: model)
     }
 
     private func pill(_ text: String, on: Bool, wide: Bool = false) -> some View {
@@ -418,5 +474,15 @@ struct Navball: View {
             context.stroke(wings, with: .color(Theme.gold), lineWidth: 2.4)
         }
         .accessibilityLabel("Navball")
+    }
+}
+
+extension AppModel {
+    func isDeckFeatureOpen(_ feature: DeckFeature) -> Bool {
+        switch feature {
+        case .expeditions: showsExpeditionsPanel
+        case .photoMode: photoMode.isActive
+        case .crossNetworkLobby: showsCrossNetLobbyPanel
+        }
     }
 }

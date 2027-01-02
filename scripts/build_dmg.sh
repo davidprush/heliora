@@ -5,13 +5,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 DIST="$ROOT/dist"
 APP="$DIST/Heliora.app"
-VERSION="1.14.0"
+VERSION="1.16.0"
 RELEASE="$VERSION"
-BUILD="21"
-NAME="Heliora-$RELEASE.dmg"
+BUILD="31"
+NAME="Heliora-$RELEASE-build$BUILD.dmg"
 DMG="$DIST/$NAME"
-SUMS="$DIST/SHA256SUMS-$RELEASE.txt"
-JOBS="${JOBS:-4}"
+SUMS="$DIST/SHA256SUMS-$RELEASE-build$BUILD.txt"
+JOBS="${JOBS:-2}"
 cd "$ROOT"
 
 # Source paths compiled into messages must not name the machine that built them.

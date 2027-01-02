@@ -40,7 +40,7 @@ extension AppModel {
         refreshMachine()
     }
     /// Lets particles and sweeps run beside the drawing, as they do in the live app, without leaving any out. For measurements.
-    public func overlapCompute() { scenes.particles.runsAhead = true; sweep.runsAhead = true }
+    public func overlapCompute() { scenes.particles.runsAhead = true; scenes.particles.nonBlockingInit = true; sweep.runsAhead = true }
     /// What the particles and the sweep of the scene on show took, in one line.
     public var computeLine: String? {
         let e = scenes.particles.engine, l = scenes.particles.load; var out: [String] = []

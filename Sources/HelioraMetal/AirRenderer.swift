@@ -31,11 +31,11 @@ final class AirRenderer {
         return true
     }
 
-    init(device: MTLDevice, library: MTLLibrary) throws {
+    init(device: MTLDevice, library: MTLLibrary, registry: PipelineRegistry) throws {
         self.device = device
         func compute(_ n: String) throws -> MTLComputePipelineState {
             guard let f = library.makeFunction(name: n) else { throw RendererError.shader("\(n) is missing") }
-            return try device.makeComputePipelineState(function: f)
+            return try registry.makeComputePipeline(function: f)
         }
         transmittance = try compute("airTransmittance"); manyScatter = try compute("airManyScatter"); skyView = try compute("airSkyView"); haze = try compute("airHaze")
         noiseMaker = try compute("cloudNoise"); weatherMaker = try compute("cloudWeather"); march = try compute("cloudMarch"); resolve = try compute("cloudResolve")

@@ -351,7 +351,7 @@ final class CockpitRenderer {
     let screens: MTLTexture
     private var shaded: simd_float4x4?, painted: CockpitState?
 
-    init(device: MTLDevice, library: MTLLibrary) throws {
+    init(device: MTLDevice, library: MTLLibrary, registry: PipelineRegistry) throws {
         let m = CockpitMesh.build(), g = CockpitMesh.glass()
         guard let a = device.makeBuffer(bytes: m, length: m.count * MemoryLayout<HullVertex>.stride), let b = device.makeBuffer(bytes: g, length: g.count * MemoryLayout<HullVertex>.stride) else { throw RendererError.render("no buffer memory") }
         mesh = a; glass = b; count = m.count; panes = g.count; letters = try ScreenPainter.atlas(device: device)
@@ -365,10 +365,10 @@ final class CockpitRenderer {
         p.vertexFunction = library.makeFunction(name: "strokeVertex"); p.fragmentFunction = library.makeFunction(name: "strokeFragment")
         let c = p.colorAttachments[0]!
         c.pixelFormat = .rgba16Float; c.isBlendingEnabled = true; c.sourceRGBBlendFactor = .one; c.sourceAlphaBlendFactor = .one; c.destinationRGBBlendFactor = .oneMinusSourceAlpha; c.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-        painter = try device.makeRenderPipelineState(descriptor: p)
+        painter = try registry.makeRenderPipeline(descriptor: p)
         let z = MTLRenderPipelineDescriptor()
         z.vertexFunction = library.makeFunction(name: "cabinShadowVertex"); z.depthAttachmentPixelFormat = .depth32Float
-        shadowState = try device.makeRenderPipelineState(descriptor: z)
+        shadowState = try registry.makeRenderPipeline(descriptor: z)
     }
 
     /// Paints the screens and the deck's shadow map when they have changed.

@@ -109,11 +109,11 @@ enum Textures {
 
     /// A tiling 64³ volume of gradient noise. rgb holds the slope and a the value.
     /// The Milky Way behind the stars: 1,024 pixels for each quarter turn, more than its finest cloud needs.
-    static func sky(device: MTLDevice, library: MTLLibrary, queue: MTLCommandQueue, noise: MTLTexture) throws -> MTLTexture {
+    static func sky(device: MTLDevice, library: MTLLibrary, queue: MTLCommandQueue, noise: MTLTexture, registry: PipelineRegistry) throws -> MTLTexture {
         let side = 1024, d = MTLTextureDescriptor.textureCubeDescriptor(pixelFormat: .rgba16Float, size: side, mipmapped: false)
         d.usage = [.shaderRead, .shaderWrite]; d.storageMode = .private
         guard let f = library.makeFunction(name: "skyFaces"), let t = device.makeTexture(descriptor: d), let c = queue.makeCommandBuffer(), let e = c.makeComputeCommandEncoder() else { throw RendererError.texture("sky") }
-        e.setComputePipelineState(try device.makeComputePipelineState(function: f)); e.setTextures([t, noise], range: 0..<2)
+        e.setComputePipelineState(try registry.makeComputePipeline(function: f)); e.setTextures([t, noise], range: 0..<2)
         var axes = [SkyFrame.galacticCentre, SkyFrame.galacticEast, SkyFrame.galacticPole].map { SIMD4($0.float, 0) }
         e.setBytes(&axes, length: 48, index: 0)
         e.dispatchThreads(MTLSize(width: side, height: side, depth: 6), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))

@@ -16,6 +16,8 @@ public final class InputHub {
     /// True while a tour or a preset is on.
     public var isInScene: () -> Bool = { false }
     public var onControllerChange: ((String?) -> Void)?
+    /// Gets a key press before flight controls, including while a text field has focus.
+    public var interceptKeyDown: ((NSEvent) -> Bool)?
 
     private var keys: Set<UInt16> = [], shift = false, control = false
     private var monitor: Any?, observers: [NSObjectProtocol] = []
@@ -50,13 +52,14 @@ public final class InputHub {
     /// Lets go of every key, for example when the app loses focus.
     public func release() { keys.removeAll(); shift = false; control = false }
 
-    private func handle(_ event: NSEvent) -> Bool {
+    func handle(_ event: NSEvent) -> Bool {
         if event.type == .flagsChanged {
             shift = event.modifierFlags.contains(.shift); control = event.modifierFlags.contains(.control)
             return false
         }
         let code = event.keyCode
         if event.type == .keyUp { return keys.remove(code) != nil }
+        if event.type == .keyDown, interceptKeyDown?(event) == true { return true }
         guard settings.keyboardEnabled, acceptsKeys(), !event.modifierFlags.contains(.command), !event.modifierFlags.contains(.option) else { return false }
         if map.held[code] != nil { keys.insert(code); return true }
         guard let action = map.pressed[code], !action.isForScenes || isInScene() else { return false }

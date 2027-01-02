@@ -13,6 +13,7 @@ public final class ParticleDesk: @unchecked Sendable {
     public var waits: Bool
     /// Steps run while the picture is drawn, as in the live app, and show one frame later. Unlike there, no step is ever left out. For measurements.
     public var runsAhead = false
+    public var nonBlockingInit = false
     private var version = 0
 
     public init(engine: any ParticleEngine = CPUParticleEngine(), waits: Bool = true) { engineNow = engine; self.waits = waits }
@@ -35,8 +36,9 @@ public final class ParticleDesk: @unchecked Sendable {
     @discardableResult public func advance(_ kind: ParticleKind, _ laws: [ParticleLaw], start: @escaping @Sendable () -> ParticleState) -> ParticleFrame? {
         lock.lock()
         let engine = engineNow, isNew = started.insert(kind).inserted, mine = version
-        if !waits, busy.contains(kind), !isNew { let f = frames[kind]; lock.unlock(); return f }
-        if !waits { busy.insert(kind) }
+        let nonBlocking = !waits || (runsAhead && nonBlockingInit)
+        if nonBlocking, busy.contains(kind), !isNew { let f = frames[kind]; lock.unlock(); return f }
+        if nonBlocking { busy.insert(kind) }
         lock.unlock()
         let work = { [self] in
             let began = DispatchTime.now().uptimeNanoseconds
@@ -48,10 +50,13 @@ public final class ParticleDesk: @unchecked Sendable {
             let ms = Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6 / Double(max(1, laws.count))
             lock.lock()
             if let last, mine == version { frames[kind] = last; count += laws.count; recent[kind] = Date(); if !isNew || waits { loads[kind] = (loads[kind] ?? ms) * 0.9 + ms * 0.1 } }
-            if !waits { busy.remove(kind) }
+            if nonBlocking { busy.remove(kind) }
             lock.unlock()
         }
-        if waits, runsAhead, !isNew { line.sync {}; let f = frame(kind); line.async(execute: work); return f }
+        if waits, runsAhead {
+            if nonBlockingInit { let f = frame(kind); line.async(execute: work); return f }
+            if !isNew { line.sync {}; let f = frame(kind); line.async(execute: work); return f }
+        }
         if waits { line.sync(execute: work) } else { line.async(execute: work) }
         return frame(kind)
     }

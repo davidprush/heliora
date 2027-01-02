@@ -47,7 +47,7 @@ private struct LabelSpace: ViewModifier {
 }
 extension View {
     /// Tells the names in the 3D view behind to keep clear of this panel.
-    func coversLabels() -> some View { background { GeometryReader { g in Color.clear.preference(key: PanelFrames.self, value: [g.frame(in: .named("labels"))]) } } }
+    func coversLabels() -> some View { background { GeometryReader { g in Color.clear.preference(key: PanelFrames.self, value: [g.frame(in: .named("labels"))]) } }.flightLayout("panel") }
     /// A 3D view with its panels. The view must fill it.
     func labelSpace() -> some View { modifier(LabelSpace()) }
 }

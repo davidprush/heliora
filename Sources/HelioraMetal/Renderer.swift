@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import HelioraCore
 import Metal
+import os.signpost
 import simd
 
 /// Draws a RenderScene: HDR scene pass, bloom chain, then tone mapping into the target.
@@ -14,7 +15,7 @@ public final class Renderer {
     private let shadowMap: MTLTexture
     /// Meshes of stations, probes and the docking ring. Each is made when it first comes near.
     private var meshes: [StructureDraw.Mesh: (MTLBuffer, Int)] = [:], noseRing: (MTLBuffer, Int)?
-    private var structureShadow: MTLTexture?, structureShadowPipeline: MTLRenderPipelineState?
+    private var structureShadow: MTLTexture?, structureShadowPipeline: MTLRenderPipelineState?, structureShadowPass: MTLRenderPassDescriptor?
     /// Heights of the measured worlds in km, for shading from orbit, and the named landforms.
     private let reliefMaps: [MTLTexture], landforms: MTLBuffer
     /// Made when a scene first comes near the ground.
@@ -29,6 +30,19 @@ public final class Renderer {
     private let blankLand: MTLTexture
     /// Times of each pass, for the panel. Nil where the graphics chip cannot tell.
     public let passClock: PassClock?
+    public var profiler: FrameProfiler?
+    public let pipelineRegistry: PipelineRegistry
+    public private(set) var activeStreamingBudget: StreamingBudget = .m5
+
+    public func applyQualityProfile(_ profile: RenderQualityProfile) {
+        let b = StreamingBudget(timeBudgetMs: profile.streamingTimeBudgetMs, byteBudget: profile.streamingByteBudget, maxPatchesPerFrame: profile.maxPatchesPerFrame)
+        activeStreamingBudget = b
+        ground?.streamingBudget = b
+    }
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
+    public private(set) var initMilliseconds: Double = 0
+    public internal(set) var framePathPipelineCompiles: Int = 0
+    private var hasEncodedFirstFrame = false
     /// Particles and bodies in the last picture.
     public private(set) var drawn = (particles: 0, bodies: 0)
     /// Ring lumps that were in view in the last finished picture.
@@ -86,11 +100,15 @@ public final class Renderer {
     private struct Targets { let width, height, samples: Int; let color: MTLTexture?, depth: MTLTexture, resolved: MTLTexture; let downs: [MTLTexture]; let eye: MTLBuffer; let scenePass: MTLRenderPassDescriptor; let brightPass: MTLRenderPassDescriptor; let downPasses: [MTLRenderPassDescriptor]; let upPasses: [MTLRenderPassDescriptor]; let finishPass: MTLRenderPassDescriptor }
 
     public init(device wanted: MTLDevice? = nil) throws {
+        let initStart = DispatchTime.now().uptimeNanoseconds
         guard let device = wanted ?? MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw RendererError.noDevice }
         self.device = device
         self.queue = queue
         let library = try Resources.library(device: device)
         self.library = library
+        let metallibData = Bundle.main.url(forResource: "Heliora", withExtension: "metallib").flatMap { try? Data(contentsOf: $0) }
+        let reg = PipelineRegistry(device: device, key: PipelineArchiveKey.current(device: device, shaderBytes: metallibData))
+        self.pipelineRegistry = reg
         noise = try Textures.noise(device: device, queue: queue)
         earthDay = try Textures.map(["Earth/earth_day.jpg"], format: .rgba8Unorm_srgb, device: device, queue: queue)
         earthMask = try Textures.map(["Earth/earth_land.png", "Earth/earth_lines.png"], format: .rg8Unorm, device: device, queue: queue)
@@ -114,12 +132,12 @@ public final class Renderer {
         guard let flat = device.makeTexture(descriptor: land) else { throw RendererError.texture("shadow map") }
         blankLand = flat; passClock = PassClock(device: device)
         guard let m = library.makeFunction(name: "meterExposure") else { throw RendererError.shader("meterExposure is missing") }
-        meter = try device.makeComputePipelineState(function: m)
+        meter = try reg.makeComputePipeline(function: m)
 
         let points = SkyData.points
         guard !points.isEmpty, let kept = device.makeBuffer(bytes: points, length: points.count * MemoryLayout<StarData>.stride) else { throw RendererError.missingResource("Sky/stars.bin") }
         starStore = kept; starCount = points.count
-        skyMap = try Textures.sky(device: device, library: library, queue: queue, noise: noise)
+        skyMap = try Textures.sky(device: device, library: library, queue: queue, noise: noise, registry: reg)
 
         let mesh = MeridianMesh.build(), rock = MeridianMesh.rock(seed: 2.4)
         hullCount = mesh.count
@@ -152,14 +170,14 @@ public final class Renderer {
             d.vertexFunction = library.makeFunction(name: vertex)
             d.fragmentFunction = library.makeFunction(name: name)
             d.colorAttachments[0].pixelFormat = format
-            return try device.makeRenderPipelineState(descriptor: d)
+            return try reg.makeRenderPipeline(descriptor: d)
         }
         bright = try post("brightFragment", Renderer.hdr); down = try post("downFragment", Renderer.hdr)
         finish = try post("finishFragment", .bgra8Unorm, vertex: "finishVertex")
         let d = MTLRenderPipelineDescriptor()
         d.vertexFunction = library.makeFunction(name: "hullShadowVertex")
         d.depthAttachmentPixelFormat = Renderer.depthFormat
-        shadowPipeline = try device.makeRenderPipelineState(descriptor: d)
+        shadowPipeline = try reg.makeRenderPipeline(descriptor: d)
         grow = try {
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = library.makeFunction(name: "screenVertex")
@@ -167,11 +185,71 @@ public final class Renderer {
             d.colorAttachments[0].pixelFormat = Renderer.hdr
             d.colorAttachments[0].isBlendingEnabled = true
             d.colorAttachments[0].destinationRGBBlendFactor = .one
-            return try device.makeRenderPipelineState(descriptor: d)
+            return try reg.makeRenderPipeline(descriptor: d)
         }()
+        let mp = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        mp.setEventHandler { [weak self] in self?.handleMemoryPressure() }
+        mp.resume()
+        memoryPressureSource = mp
+        initMilliseconds = Double(DispatchTime.now().uptimeNanoseconds - initStart) / 1e6
     }
 
     /// Surface programs built for one kind of body, by kind and samples. They are made in the background, and the general one stands in until then.
+
+    /// Prewarms common pipelines and subsystems off the frame path so the first interactive frame never stalls on shader compilation.
+    public func prewarm(samples: [Int] = [4], includeSubsystems: Bool = true) throws {
+        let supported = samples.filter { device.supportsTextureSampleCount($0) }
+        let list = supported.isEmpty ? [1] : supported
+        for s in list {
+            _ = try pipelines(samples: s)
+            if let v = library.makeFunction(name: "surfaceVertex") {
+                for kind in 0..<8 {
+                    if let f = try? surfaceFunction(kind: Int32(kind)),
+                       let p = try? pipelineRegistry.makeRenderPipeline(descriptor: sceneDescriptor(v, f, samples: s)) {
+                        kindPrograms.store(kind * 16 + s, state: p)
+                    }
+                }
+            }
+        }
+        if includeSubsystems {
+            _ = try makeAir()
+            let g = try makeGround()
+            try g.prewarm(samples: list)
+            if grains == nil { grains = try GrainRenderer(device: device, library: library, registry: pipelineRegistry) }
+            if cockpit == nil { cockpit = try CockpitRenderer(device: device, library: library, registry: pipelineRegistry) }
+            if structureShadow == nil {
+                let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Renderer.depthFormat, width: 2048, height: 2048, mipmapped: false)
+                t.usage = [.renderTarget, .shaderRead]; t.storageMode = .private
+                structureShadow = device.makeTexture(descriptor: t)
+                let d = MTLRenderPipelineDescriptor()
+                d.vertexFunction = library.makeFunction(name: "structureShadowVertex"); d.depthAttachmentPixelFormat = Renderer.depthFormat
+                structureShadowPipeline = try pipelineRegistry.makeRenderPipeline(descriptor: d)
+            }
+            for s in list {
+                _ = try pipeline("cabinVertex", "cabinFragment", samples: s, blend: false)
+                _ = try pipeline("deckScreenVertex", "deckScreenFragment", samples: s, blend: false)
+                _ = try pipeline("cabinVertex", "canopyFragment", samples: s)
+                _ = try pipeline("screenVertex", "airSkyFragment", samples: s, twoSources: true)
+                _ = try pipeline("structureVertex", "structureFragment", samples: s, blend: false)
+                _ = try pipeline("grainIceVertex", "grainIceFragment", samples: s, blend: false)
+                _ = try pipeline("iceVertex", "iceFragment", samples: s, blend: false)
+                _ = try pipeline("iceCardVertex", "iceCardFragment", samples: s, blend: false)
+                _ = try pipeline("screenVertex", "cloudFragment", samples: s)
+                _ = try pipeline("handleVertex", "handleFragment", samples: s, blend: false)
+                _ = try pipeline("plasmaVertex", "plasmaFragment", samples: s)
+                _ = try pipeline("sparkVertex", "sparkFragment", samples: s)
+                _ = try pipeline("dustGrainVertex", "dustGrainFragment", samples: s)
+            }
+        }
+        pipelineRegistry.saveIfNeeded()
+        framePathPipelineCompiles = 0
+    }
+
+    public func handleMemoryPressure() {
+        ground?.trimCache()
+        if targets.count > 2 { targets.removeFirst(targets.count - 2) }
+    }
+
     private final class KindPrograms: @unchecked Sendable {
         private let lock = NSLock(); private var ready: [Int: MTLRenderPipelineState] = [:], asked: Set<Int> = []
         func state(_ key: Int, make: (@escaping @Sendable (MTLRenderPipelineState?) -> Void) -> Void) -> MTLRenderPipelineState? {
@@ -179,6 +257,7 @@ public final class Renderer {
             if first { make { made in if let made { self.lock.lock(); self.ready[key] = made; self.lock.unlock() } } }
             return p
         }
+        func store(_ key: Int, state: MTLRenderPipelineState) { lock.lock(); ready[key] = state; asked.insert(key); lock.unlock() }
     }
     private let kindPrograms = KindPrograms()
     private func surfaceFunction(kind: Int32? = nil) throws -> MTLFunction {
@@ -189,7 +268,7 @@ public final class Renderer {
     private func surface(kind: Int, samples: Int) -> MTLRenderPipelineState? {
         kindPrograms.state(kind * 16 + samples) { done in
             guard let v = library.makeFunction(name: "surfaceVertex"), let f = try? surfaceFunction(kind: Int32(kind)) else { return }
-            device.makeRenderPipelineState(descriptor: sceneDescriptor(v, f, samples: samples)) { state, _ in done(state) }
+            pipelineRegistry.makeRenderPipelineAsync(descriptor: sceneDescriptor(v, f, samples: samples), completion: done)
         }
     }
 
@@ -209,9 +288,10 @@ public final class Renderer {
 
     private func pipelines(samples: Int) throws -> ScenePipelines {
         if let p = scenePipelines[samples] { return p }
+        if hasEncodedFirstFrame { framePathPipelineCompiles += 16 }
         func make(_ vertex: String, _ fragment: String, blend: Bool = true) throws -> MTLRenderPipelineState {
             guard let v = library.makeFunction(name: vertex), let f = fragment == "surfaceFragment" ? try surfaceFunction() : library.makeFunction(name: fragment) else { throw RendererError.shader("\(vertex) or \(fragment) is missing") }
-            return try device.makeRenderPipelineState(descriptor: sceneDescriptor(v, f, samples: samples, blend: blend))
+            return try pipelineRegistry.makeRenderPipeline(descriptor: sceneDescriptor(v, f, samples: samples, blend: blend))
         }
         let p = ScenePipelines(sky: try make("screenVertex", "skyFragment", blend: false), star: try make("starVertex", "starFragment"), deepSky: try make("deepSkyVertex", "deepSkyFragment"),
                                surface: try make("surfaceVertex", "surfaceFragment"), corona: try make("coronaVertex", "coronaFragment"),
@@ -304,13 +384,14 @@ public final class Renderer {
         c.pixelFormat = Renderer.hdr; c.isBlendingEnabled = blend; c.sourceRGBBlendFactor = .one; c.sourceAlphaBlendFactor = .one
         // The sky tints what shines through it, so red, green and blue fade by different amounts.
         c.destinationRGBBlendFactor = twoSources ? .source1Color : .oneMinusSourceAlpha; c.destinationAlphaBlendFactor = twoSources ? .one : .oneMinusSourceAlpha
-        let p = try device.makeRenderPipelineState(descriptor: d)
+        if hasEncodedFirstFrame { framePathPipelineCompiles += 1 }
+        let p = try pipelineRegistry.makeRenderPipeline(descriptor: d)
         special[key] = p
         return p
     }
     private func makeAir() throws -> AirRenderer {
         if let airs { return airs }
-        let a = try AirRenderer(device: device, library: library)
+        let a = try AirRenderer(device: device, library: library, registry: pipelineRegistry)
         airs = a
         return a
     }
@@ -324,7 +405,8 @@ public final class Renderer {
 
     func makeGround() throws -> TerrainRenderer {
         if let ground { return ground }
-        let g = try TerrainRenderer(device: device, library: library, rockMesh: rocks, rockCount: rockCount)
+        let g = try TerrainRenderer(device: device, library: library, registry: pipelineRegistry, rockMesh: rocks, rockCount: rockCount)
+        g.streamingBudget = activeStreamingBudget
         ground = g
         return g
     }
@@ -374,11 +456,19 @@ public final class Renderer {
             structureShadow = device.makeTexture(descriptor: t)
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = library.makeFunction(name: "structureShadowVertex"); d.depthAttachmentPixelFormat = Renderer.depthFormat
-            structureShadowPipeline = try device.makeRenderPipelineState(descriptor: d)
+            if hasEncodedFirstFrame { framePathPipelineCompiles += 1 }
+            structureShadowPipeline = try pipelineRegistry.makeRenderPipeline(descriptor: d)
         }
-        let d = MTLRenderPassDescriptor(), m = try mesh(s.mesh, dynamicMeshes: dynamicMeshes)
+        let d = structureShadowPass ?? {
+            let desc = MTLRenderPassDescriptor()
+            desc.depthAttachment.clearDepth = 1; desc.depthAttachment.loadAction = .clear; desc.depthAttachment.storeAction = .store
+            structureShadowPass = desc
+            return desc
+        }()
+        let m = try mesh(s.mesh, dynamicMeshes: dynamicMeshes)
         var u = s.uniforms
-        d.depthAttachment.texture = structureShadow; d.depthAttachment.clearDepth = 1; d.depthAttachment.loadAction = .clear; d.depthAttachment.storeAction = .store
+        d.depthAttachment.texture = structureShadow
+        d.sampleBufferAttachments[0]?.sampleBuffer = nil
         guard let e = PassClock.render(passClock, .shadows, d, commands), let p = structureShadowPipeline else { throw RendererError.render("no encoder") }
         e.setRenderPipelineState(p); e.setDepthStencilState(shadowDepth); e.setDepthBias(1.2, slopeScale: 1.8, clamp: 0.01)
         e.setVertexBuffer(m.0, offset: 0, index: 1); e.setVertexBytes(&u, length: MemoryLayout<StructureUniforms>.stride, index: 2)
@@ -408,6 +498,7 @@ public final class Renderer {
         arenaIndex = (arenaIndex + 1) % arenas.count
         arenaOffset = 0
         let samples = device.supportsTextureSampleCount(scene.options.samples) ? scene.options.samples : 1
+        let scale = scale * min(1, max(0.5, scene.detailScale))
         let w = max(16, Int(Double(target.width) * scale)), h = max(16, Int(Double(target.height) * scale))
         let t = try targets(width: w, height: h, samples: samples), p = try pipelines(samples: samples)
         var frame = scene.frame
@@ -421,11 +512,11 @@ public final class Renderer {
         var airFrame = scene.air?.frame ?? AirFrameData()
         let sky = try scene.air.map { _ in try makeAir() }, clouds = try scene.air.flatMap { try sky?.prepare(&airFrame, scene: $0, frame: &frame, noise: noise, width: w, height: h, settles: settles, clock: passClock, commands: commands) }
         let groundPass = try prepareGround(scene, frame: frame, commands: commands), legs = store(scene.gear)
-        if grains == nil, !scene.grains.isEmpty { grains = try GrainRenderer(device: device, library: library) }
+        if grains == nil, !scene.grains.isEmpty { grains = try GrainRenderer(device: device, library: library, registry: pipelineRegistry) }
         let ready = try grains?.prepare(scene.grains, ice: scene.ice, frame: &frame, clock: passClock, commands: commands, copy: copy) ?? []
         drawn = (ready.reduce(0) { $0 + $1.scene.frame.count }, scene.spheres.count + scene.suns.count + scene.underlay.count + scene.comets.count / 3)
         var deck = scene.cockpit
-        if deck != nil { if cockpit == nil { cockpit = try CockpitRenderer(device: device, library: library) }; cockpit!.prepare(&deck!, shadowDepth: shadowDepth, clock: passClock, commands: commands) { store($0) } }
+        if deck != nil { if cockpit == nil { cockpit = try CockpitRenderer(device: device, library: library, registry: pipelineRegistry) }; cockpit!.prepare(&deck!, shadowDepth: shadowDepth, clock: passClock, commands: commands) { store($0) } }
         // The ship's shadow map is good until the light, the panels or the legs move.
         let shade = HullShade(matrix: frame.shadowMatrix, panels: frame.panelsPort.w, legs: scene.gearExtension)
         if scene.showsShip, hullShade.map({ !$0.isClose(to: shade) }) ?? true {
@@ -729,22 +820,53 @@ public final class Renderer {
     }
 
     /// Draws frames back to back and measures each one, from scene building to the end of GPU work.
-    public func benchmark(name: String, width: Int, height: Int, frames: Int, warmup: Int = 30, inset: (size: SIMD2<Int>, scene: (Int) -> RenderScene)? = nil, scene: (Int) -> RenderScene) throws -> FrameStatistics {
+    public func benchmark(name: String, width: Int, height: Int, frames: Int, warmup: Int = 30, scale: Double = 1.0, inset: (size: SIMD2<Int>, scene: (Int) -> RenderScene)? = nil, scene: (Int) -> RenderScene) throws -> FrameStatistics {
+        if scenePipelines[4] == nil { try prewarm(samples: [4], includeSubsystems: true) }
         let target = try offscreenTarget(width, height), small = try inset.map { try offscreenTarget($0.size.x, $0.size.y) }
         var total: [Double] = [], gpu: [Double] = []
         for i in 0..<(frames + warmup) {
             let start = DispatchTime.now().uptimeNanoseconds
+            let compilesBefore = framePathPipelineCompiles
+            var sceneBuildMs = 0.0
+            var encodeMs = 0.0
+            var gpuMs = 0.0
             try autoreleasepool {
+                let spID = OSSignpostID(log: FrameProfiler.signpostLog)
+                os_signpost(.begin, log: FrameProfiler.signpostLog, name: "Frame", signpostID: spID, "%{public}s", name)
                 guard let c = queue.makeCommandBuffer() else { throw RendererError.render("no command buffer") }
-                try encode(scene(i), into: target, commands: c)
+                let tScene0 = DispatchTime.now().uptimeNanoseconds
+                let built = scene(i)
+                let tScene1 = DispatchTime.now().uptimeNanoseconds
+                sceneBuildMs = Double(tScene1 - tScene0) / 1e6
+                try encode(built, into: target, commands: c, scale: scale)
                 // The inset refreshes at half the rate of the main view, as it does on the Flight Deck.
                 if let inset, let small, i % 2 == 0 { try encode(inset.scene(i), into: small, commands: c) }
+                let tEnc1 = DispatchTime.now().uptimeNanoseconds
+                encodeMs = Double(tEnc1 - tScene1) / 1e6
                 c.commit()
                 c.waitUntilCompleted()
+                os_signpost(.end, log: FrameProfiler.signpostLog, name: "Frame", signpostID: spID)
                 if let e = c.error { throw RendererError.render(e.localizedDescription) }
-                if i >= warmup { gpu.append((c.gpuEndTime - c.gpuStartTime) * 1000) }
+                gpuMs = (c.gpuEndTime - c.gpuStartTime) * 1000
+                if i >= warmup { gpu.append(gpuMs) }
             }
-            if i >= warmup { total.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6) }
+            hasEncodedFirstFrame = true
+            let totalMs = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
+            if i >= warmup { total.append(totalMs) }
+            if let profiler {
+                profiler.record(FrameTraceSample(
+                    scene: name,
+                    frameIndex: i,
+                    isWarmup: i < warmup,
+                    totalMs: totalMs,
+                    sceneBuildMs: sceneBuildMs,
+                    encodeMs: encodeMs,
+                    gpuMs: gpuMs,
+                    pipelineCompiles: framePathPipelineCompiles - compilesBefore,
+                    terrainCacheBytes: terrainCacheBytes,
+                    ramBytes: PerformanceBudget.processFootprintBytes()
+                ))
+            }
         }
         return FrameStatistics(name: name, device: device.name, width: width, height: height, samples: total, gpu: gpu)
     }

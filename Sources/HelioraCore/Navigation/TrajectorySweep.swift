@@ -234,18 +234,71 @@ public final class CPUTrajectorySweeper: TrajectorySweeper {
             }
         } else {
             let first = legs(t.departures, t.departureSpeeds, t.passes, t.passSpeeds), second = legs(t.passes, t.passSpeeds, t.arrivals, t.arrivalSpeeds), m = t.passes.count
+            let mu = t.pass.x, low = t.pass.y, maxR = t.pass.z, maxNear = maxR * 0.8
+            // Precompute per-(i,k) and per-(j,k) departure/arrival and flyby trig terms once, and sort firstByI by burn for exact branch-and-bound pruning.
+            struct FirstLeg { var k: Int32; var c3: Float; var burn: Float; var i2: Float; var vi: Float; var asinIn: Float; var vInUnit: SIMD3<Float> }
+            struct SecondLeg { var valid: Bool; var baseBurn: Float; var eSqrt: Float; var o2: Float; var vo: Float; var asinOut: Float; var vOutUnit: SIMD3<Float> }
+            let firstByI: [[FirstLeg]] = (0..<n).map { i in
+                var list: [FirstLeg] = []
+                list.reserveCapacity(m)
+                for k in 0..<m {
+                    guard let a = first[k * n + i] else { continue }
+                    let c3 = simd_length_squared(a.0)
+                    let i2 = max(simd_length_squared(a.1), 1e-6), vi = i2.squareRoot()
+                    list.append(FirstLeg(k: Int32(k), c3: c3, burn: SweepRules.burn(c3, t.ends.x), i2: i2, vi: vi, asinIn: asin(1 / (1 + low * i2 / mu)), vInUnit: a.1 / vi))
+                }
+                list.sort { $0.burn != $1.burn ? $0.burn < $1.burn : $0.k < $1.k }
+                return list
+            }
+            let emptySecond = SecondLeg(valid: false, baseBurn: .infinity, eSqrt: 0, o2: 1, vo: 1, asinOut: 0, vOutUnit: .zero)
+            var minSecondBurn = [Float](repeating: .infinity, count: rows)
+            let secondPre = [SecondLeg](unsafeUninitializedCapacity: rows * m) { buf, count in
+                for j in 0..<rows {
+                    let tArr = t.arrivals[j].w
+                    var rowMin: Float = .infinity
+                    for k in 0..<m {
+                        if let b = second[j * m + k] {
+                            let e = simd_length_squared(b.1)
+                            let o2 = max(simd_length_squared(b.0), 1e-6), vo = o2.squareRoot()
+                            let after = (tArr - t.passes[k].w) * T
+                            let baseBurn = SweepRules.burn(e, t.ends.y) + max(0, maxR / vo / after - 0.05) * 40
+                            if baseBurn < rowMin { rowMin = baseBurn }
+                            (buf.baseAddress! + j * m + k).initialize(to: SecondLeg(valid: true, baseBurn: baseBurn, eSqrt: e.squareRoot(), o2: o2, vo: vo, asinOut: asin(1 / (1 + low * o2 / mu)), vOutUnit: b.0 / vo))
+                        } else {
+                            (buf.baseAddress! + j * m + k).initialize(to: emptySecond)
+                        }
+                    }
+                    minSecondBurn[j] = rowMin
+                }
+                count = rows * m
+            }
             cells.withUnsafeMutableBufferPointer { p in
                 nonisolated(unsafe) let out = p
-                DispatchQueue.concurrentPerform(iterations: rows) { j in for i in 0..<n {
-                    var best = nothing
-                    for k in 0..<m {
-                        guard let a = first[k * n + i], let b = second[j * m + k] else { continue }
-                        let c3 = simd_length_squared(a.0), e = simd_length_squared(b.1), after = (t.arrivals[j].w - t.passes[k].w) * T
-                        let total = SweepRules.burn(c3, t.ends.x) + SweepRules.burn(e, t.ends.y) + SweepRules.pass(a.1, b.0, t.pass, after)
-                        if total < best.x { best = SIMD4(total, c3, e.squareRoot(), Float(k)) }
+                DispatchQueue.concurrentPerform(iterations: rows) { j in
+                    let minRow = minSecondBurn[j]
+                    guard minRow.isFinite else { return }
+                    let rowBase = j * m
+                    for i in 0..<n {
+                        let aList = firstByI[i]
+                        guard !aList.isEmpty else { continue }
+                        var best = nothing
+                        for a in aList {
+                            if a.burn + minRow >= best.x { break }
+                            let b = secondPre[rowBase + Int(a.k)]
+                            guard b.valid else { continue }
+                            let base = a.burn + b.baseBurn
+                            if base >= best.x { continue }
+                            let need = acos(min(1, max(-1, simd_dot(a.vInUnit, b.vOutUnit))))
+                            let short = max(0, need - (a.asinIn + b.asinOut))
+                            let near = min(max(mu / (a.vi * b.vo) * (1 / max(sin(need * 0.5), 1e-4) - 1), low), maxNear)
+                            let twoMuOverNear = 2 * mu / near
+                            let even = abs((a.i2 + twoMuOverNear).squareRoot() - (b.o2 + twoMuOverNear).squareRoot()) + 2 * min(a.vi, b.vo) * sin(min(short, .pi) * 0.5)
+                            let total = base + even * (short < 0.002 ? 1 : 1.6)
+                            if total < best.x { best = SIMD4(total, a.c3, b.eSqrt, Float(a.k)) }
+                        }
+                        out[j * n + i] = best
                     }
-                    out[j * n + i] = best
-                } }
+                }
             }
         }
         return SweepResult(request: r, cells: cells, milliseconds: Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6, solver: name, usesGPU: false)

@@ -7,13 +7,26 @@ import simd
 private final class Found: @unchecked Sendable { var rocks: [GroundRockData] = [] }
 
 /// Keeps the tiles around the camera, makes missing ones on the GPU and draws them.
+public struct StreamingBudget: Equatable, Sendable {
+    public var timeBudgetMs: Double
+    public var byteBudget: Int
+    public var maxPatchesPerFrame: Int
+    public init(timeBudgetMs: Double = 1.0, byteBudget: Int = 8 * 1024 * 1024, maxPatchesPerFrame: Int = 6) {
+        self.timeBudgetMs = timeBudgetMs; self.byteBudget = byteBudget; self.maxPatchesPerFrame = maxPatchesPerFrame
+    }
+    public static let m5 = StreamingBudget(timeBudgetMs: 1.0, byteBudget: 8 * 1024 * 1024, maxPatchesPerFrame: 6)
+    public static let m1 = StreamingBudget(timeBudgetMs: 0.75, byteBudget: 4 * 1024 * 1024, maxPatchesPerFrame: 4)
+}
+
 final class TerrainRenderer {
+    var streamingBudget: StreamingBudget = .m5
     static let slots = 1200, batch = 8, meshSide = 33, mapSide = 264, colorSide = 132, shadowSide = 1536
     /// Tiles split when the camera is closer than this many tile widths.
     static let splitDistance = 2.6
     private let device: MTLDevice, meshPipeline, heightPipeline, normalPipeline, colorPipeline: MTLComputePipelineState
     private let shadowPipeline: MTLRenderPipelineState, rockShadowPipeline: MTLRenderPipelineState
     private let library: MTLLibrary
+    private let registry: PipelineRegistry
     private var pipelines: [Int: (ground: MTLRenderPipelineState, rocks: MTLRenderPipelineState)] = [:]
     private let mesh, frames, indices, shaper: MTLBuffer, indexCount: Int
     private let normals, colors, heights: MTLTexture
@@ -40,11 +53,12 @@ final class TerrainRenderer {
     private let pits: MTLTexture
     /// Set while frames take long. New ground then arrives one square at a time.
     var isBusy = false
-    init(device: MTLDevice, library: MTLLibrary, rockMesh: MTLBuffer, rockCount: Int) throws {
+    init(device: MTLDevice, library: MTLLibrary, registry: PipelineRegistry, rockMesh: MTLBuffer, rockCount: Int) throws {
+        self.registry = registry
         self.device = device; self.library = library; self.rockMesh = rockMesh; self.rockCount = rockCount
         func compute(_ n: String) throws -> MTLComputePipelineState {
             guard let f = library.makeFunction(name: n) else { throw RendererError.shader("\(n) is missing") }
-            return try device.makeComputePipelineState(function: f)
+            return try registry.makeComputePipeline(function: f)
         }
         meshPipeline = try compute("terrainMesh"); heightPipeline = try compute("terrainHeights"); normalPipeline = try compute("terrainNormals"); colorPipeline = try compute("terrainColors")
         func texture(_ format: MTLPixelFormat, _ side: Int, _ count: Int, _ usage: MTLTextureUsage) throws -> MTLTexture {
@@ -90,9 +104,22 @@ final class TerrainRenderer {
         func shadow(_ name: String) throws -> MTLRenderPipelineState {
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = library.makeFunction(name: name); d.depthAttachmentPixelFormat = .depth32Float; d.inputPrimitiveTopology = .triangle
-            return try device.makeRenderPipelineState(descriptor: d)
+            return try registry.makeRenderPipeline(descriptor: d)
         }
         shadowPipeline = try shadow("terrainShadowVertex"); rockShadowPipeline = try shadow("groundRockShadowVertex")
+    }
+
+    func prewarm(samples: [Int]) throws {
+        for s in samples {
+            _ = try pipeline(samples: s, solid: true)
+            _ = try pipeline(samples: s, solid: false)
+        }
+    }
+
+    func trimCache() {
+        index = [:]
+        pool = [Slot](repeating: Slot(), count: TerrainRenderer.slots)
+        fields = RockField()
     }
 
     private func pipeline(samples: Int, solid: Bool) throws -> (ground: MTLRenderPipelineState, rocks: MTLRenderPipelineState) {
@@ -104,7 +131,7 @@ final class TerrainRenderer {
             let c = d.colorAttachments[0]!
             c.pixelFormat = .rgba16Float; c.isBlendingEnabled = !solid        // the GPU can drop hidden ground before shading it
             c.sourceRGBBlendFactor = .one; c.sourceAlphaBlendFactor = .one; c.destinationRGBBlendFactor = .oneMinusSourceAlpha; c.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-            return try device.makeRenderPipelineState(descriptor: d)
+            return try registry.makeRenderPipeline(descriptor: d)
         }
         let p = (try make("terrainVertex", "terrainFragment"), try make("groundRockVertex", "groundRockFragment"))
         pipelines[key] = p
@@ -124,11 +151,15 @@ final class TerrainRenderer {
 
     // MARK: Choosing tiles
 
-    struct Plan { var draws: [TileDrawData] = [], casters: [TileDrawData] = []; var made: [(tile: CubeTile, slot: Int, height: Double)] = []; var rocks: [GroundRockData] = [] }
+    struct Plan { var draws: [TileDrawData] = [], casters: [TileDrawData] = []; var made: [(tile: CubeTile, slot: Int, height: Double)] = []; var rocks: [GroundRockData] = []; var startedAt: UInt64 = DispatchTime.now().uptimeNanoseconds; var isComplete: Bool = false }
 
     private func claim(_ tile: CubeTile, _ field: HeightField, into plan: inout Plan, limit: Int) -> Int? {
         if let i = index[tile] { pool[i].used = frameNumber; return i }
         guard plan.made.count < limit else { return nil }
+        if !plan.isComplete && !plan.made.isEmpty {
+            let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - plan.startedAt) / 1_000_000.0
+            if elapsedMs >= streamingBudget.timeBudgetMs { return nil }
+        }
         // The slot that has waited longest is used again. Slots of this frame are never taken.
         var best = -1, oldest = frameNumber
         pool.withUnsafeBufferPointer { p in for i in p.indices where p[i].used < oldest { oldest = p[i].used; best = i; if oldest <= 0 { break } } }
@@ -155,7 +186,10 @@ final class TerrainRenderer {
         let r = field.body.radius, camera = scene.anchor.camera, q = scene.anchor.orientation.inverse, forward = q.act(pose.forward), right = q.act(pose.right), up = q.act(pose.up)
         let ty = tan(pose.fieldOfView.radians / 2), tx = ty * aspect, sx = sqrt(1 + tx * tx), sy = sqrt(1 + ty * ty)
         let low = r + field.range.lowerBound, away = camera.length, horizon = sqrt(max(away * away - low * low, 0)) + sqrt(max(pow(r + field.range.upperBound, 2) - low * low, 0))
-        let limit = scene.isComplete ? 1150 : scene.anchor.clearance > 25 || isBusy ? 1 : 2
+        plan.isComplete = scene.isComplete
+        let byteCap = max(1, streamingBudget.byteBudget / 380_000)
+        let budgetCap = max(1, min(streamingBudget.maxPatchesPerFrame, byteCap))
+        let limit = scene.isComplete ? 1150 : scene.anchor.clearance > 25 || isBusy ? 1 : min(2, budgetCap)
 
         func visible(_ p: Vec3, _ radius: Double) -> Bool {
             let z = p.dot(forward)

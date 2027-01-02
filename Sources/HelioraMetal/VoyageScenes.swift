@@ -182,10 +182,27 @@ extension SceneBuilder {
 
     /// Trips that cost nearly as little as the best one, as a faint corridor around it.
     func addNearby(_ plans: [VoyagePlan], camera: Vec3, scale: Float, to scene: inout RenderScene) {
-        for p in plans { for i in 0..<(p.bodies.count - 1) {
-            guard let l = p.leg(i) else { continue }
-            polyline(l.path(72).map { SceneBuilder.orreryPoint($0) - camera }, alpha: { _ in 0.17 }, color: i % 2 == 0 ? SceneBuilder.voyageColor : [1.15, 0.80, 0.30], width: 1.2, scale: scale, to: &scene)
-        } }
+        guard !plans.isEmpty else { return }
+        var key: [Double] = [Double(plans.count)]
+        key.reserveCapacity(plans.count * 2 + 1)
+        for p in plans {
+            key.append(p.times.first?.seconds ?? 0)
+            key.append(p.times.last?.seconds ?? 0)
+        }
+        if key != nearbyCacheKey {
+            var legs: [(legIndex: Int, points: [Vec3])] = []
+            for p in plans {
+                for i in 0..<(p.bodies.count - 1) {
+                    guard let l = p.leg(i) else { continue }
+                    legs.append((i, l.path(72).map { SceneBuilder.orreryPoint($0) }))
+                }
+            }
+            nearbyCacheKey = key
+            nearbyCacheLegs = legs
+        }
+        for entry in nearbyCacheLegs {
+            polyline(entry.points.map { $0 - camera }, alpha: { _ in 0.17 }, color: entry.legIndex % 2 == 0 ? SceneBuilder.voyageColor : [1.15, 0.80, 0.30], width: 1.2, scale: scale, to: &scene)
+        }
     }
 
     /// The arcs of a trip in the orrery, with the date at each body on the way.

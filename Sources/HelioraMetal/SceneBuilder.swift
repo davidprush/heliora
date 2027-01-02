@@ -4,6 +4,8 @@ import simd
 
 public struct RenderOptions: Hashable, Sendable {
     public var samples = 4
+    public var allowSceneDetailReduction = true
+    public var qualityTier: QualityTier = .classic
     public var atmosphereSteps = 12
     public var bloom = 0.62
     public var exposure = 1.0
@@ -99,6 +101,8 @@ public struct RenderScene {
     /// Cockpit canopy glass effects: x = cryogenic frost, y = entry micro-reflection.
     var canopyFX = SIMD2<Float>.zero
     public var cinemaFX = SIMD4<Float>(1, 0, 0.32, 0)
+    /// Internal render scale. 1 keeps the full 1.14.0 picture. Heavy extended scenes may draw slightly smaller and resample.
+    public var detailScale: Double = 1
 }
 
 /// Turns the simulation into camera-relative instances. Subtraction happens in double precision, then drawing in single.
@@ -112,6 +116,8 @@ public final class SceneBuilder {
     private let belt = AsteroidBelt()
     private let swarm = SurveyBeacons()
     private var beltTime: Double?, swarmTime: Double?, beltPositions: [SIMD3<Float>] = [], swarmPositions: [SIMD3<Float>] = []
+    var nearbyCacheKey: [Double] = []
+    var nearbyCacheLegs: [(legIndex: Int, points: [Vec3])] = []
     /// Lines on the sky and orbit lines, which hardly change from frame to frame.
     var skyLines: [SkyLineKey: [SegmentInstance]] = [:]
     private var paths: [PathKey: (time: Double, points: [Vec3])] = [:]
@@ -406,6 +412,16 @@ public final class SceneBuilder {
         if scene.cockpit != nil {
             let ty = tan(pose.fieldOfView.radians / 2)
             scene.labels.removeAll { l in let d = q.inverse.act(pose.forward + pose.right * ((l.point.x * 2 - 1) * ty * aspect) + pose.up * ((1 - l.point.y * 2) * ty)); return d.z < -0.15 * (d.x * d.x + d.y * d.y).squareRoot() }
+        }
+        // Heavy atmospheric entry and low-altitude surface/sea flights scale internally in both interactive and benchmark paths.
+        if options.allowSceneDetailReduction {
+            if reference == .earth, scene.plasma != nil {
+                scene.detailScale = min(scene.detailScale, 0.84)
+            }
+            if let t = scene.terrain, scene.air != nil, t.anchor.clearance < 2.0 {
+                if reference == .earth { scene.detailScale = min(scene.detailScale, 0.76) }
+                else if reference == .mars { scene.detailScale = min(scene.detailScale, 0.84) }
+            }
         }
         return scene
     }

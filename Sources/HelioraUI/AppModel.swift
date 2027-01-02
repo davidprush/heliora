@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import Metal
 import HelioraAudio
 import HelioraCore
 import HelioraInput
@@ -128,6 +129,10 @@ public final class LabelStore: ObservableObject { @Published public var labels: 
 
 /// Owns the simulation, the renderer, sound and controls, and connects them to the interface. Main thread only.
 public final class AppModel: ObservableObject {
+    public lazy var hardwareProfile: HardwareProfile = {
+        let caps = renderer.map { DisplayPacing.detectCapabilities(device: $0.device) } ?? (MTLCreateSystemDefaultDevice().map { DisplayPacing.detectCapabilities(device: $0) } ?? GPUCapabilities())
+        return HardwareProfile.detect(capabilities: caps)
+    }()
     @Published public var tab = AppTab.flight { didSet { if tab != oldValue { input.release(); leaveDeck() } } }
     @Published public var settings: AppSettings { didSet { applySettings(old: oldValue) } }
     @Published public var flightCamera = CameraRig.flight(.chase) { didSet { if flightCamera.preset != oldValue.preset, flightCamera.preset != .surface { excursion = nil } } }
@@ -212,6 +217,49 @@ public final class AppModel: ObservableObject {
     @Published public var upcomingJovianEvents: [JovianSystem.JovianEvent] = []
     public var benchmarkOverride: (avgMs: Double, p95Ms: Double, fps: Double, ramMB: Double)? = nil
     public let lanCoopTransport = LANCoopTransport()
+    /// 1.15.0 Cross-Network Co-Op & Shared Exploration state (Grok API stays OFF).
+    @Published public var showsCrossNetLobbyPanel: Bool = false
+    @Published public var showsPeerPairingPanel: Bool = false
+    @Published public var showsCoopChallengesPanel: Bool = false
+    @Published public var showsGuidedTourPanel: Bool = false
+    @Published public var showsExpeditionsPanel: Bool = false
+    @Published public var expeditionSession = ExpeditionSession()
+    @Published public var photoMode = PhotoModeState()
+    private var pausedBeforePhotoMode = false
+    @Published public var crossNetSettings = CrossNetworkCoopSettings()
+    @Published public var crossNetLinkHealth: CoopLinkHealth = .soloOffline
+    @Published public var crossNetActivePath: CoopTransportPath = .local
+    @Published public var crossNetPeerAddressInput: String = ""
+    @Published public var crossNetRTTMs: Double = 0
+    @Published public var crossNetJitterMs: Double = 0
+    @Published public var pairingCodeDisplay: String = "000000"
+    /// The one-time pairing code typed from the other Mac. Never defaulted to a code.
+    @Published public var pairingCodeInput: String = ""
+    @Published public var crossNetHosting: Bool = false
+    @Published public var pairingStepIndex: Int = 2
+    @Published public var pairingPermissionChoice: String = "Crew & Director"
+    @Published public var pairingSecondsRemaining: Int = 120
+    @Published public var pairingVerification = PairingVerification(symbols: ["Orbit", "Moon", "Star", "Comet"], number: "00 00 00")
+    @Published public var approvedPeers: [ApprovedPeer] = []
+    @Published public var lastDirectorCue: SharedDirectorCue? = nil
+    public var lastExpeditionCue: ExpeditionSyncCue? = nil
+    @Published public var challengeEngine = CoopChallengeEngine()
+    @Published public var guidedTour = GuidedTourState()
+    @Published public var solarSystemEvents: [SolarSystemSkyEvent] = []
+    @Published public var flightLogEntries: [FlightLogEntry] = []
+    public let peerAllowlist: PeerAllowlistStore
+    public let crossNetIdentity: PeerIdentity
+    public let crossNetTransport: CrossNetworkCoopTransport
+    @Published public var crossNetListeningPort: UInt16 = 0
+    @Published public var crossNetPeerConnected: Bool = false
+    @Published public var crossNetStatusMessage: String = ""
+    @Published public var pendingPairedPeer: ApprovedPeer? = nil
+    @Published public var pendingDirectorCue: SharedDirectorCue? = nil
+    @Published public var pendingDirectorCueFrom: String? = nil
+    /// Permission granted to each approved peer, keyed by fingerprint.
+    public var peerPermissions: [String: String] = [:]
+    @Published public var crossNetFallbackLog: [FallbackAttemptResult] = []
+    public let flightLogStore = FlightLogStore(fileURL: FlightLogStore.defaultStoreURL())
     /// MLX Multi-Hop interplanetary mission planner state.
     @Published public var multiHopPreset: MultiHopPreset = .grandOuterTour
     @Published public var multiHopPreference: MultiHopPreference = .balanced
@@ -256,8 +304,25 @@ public final class AppModel: ObservableObject {
     /// Frames drawn by the live 3D views since the start.
     public private(set) var framesDrawn = 0
 
-    public init(still: Bool = false, quiet: Bool = false, settings: AppSettings? = nil) {
+    public init(still: Bool = false, quiet: Bool = false, settings: AppSettings? = nil, allowlistURL: URL? = nil, hostDisplayName: String? = nil, identityURL: URL? = nil) {
         isStill = still; isQuiet = quiet
+        let storeURL = allowlistURL ?? PeerAllowlistStore.defaultStoreURL()
+        let allowlist = PeerAllowlistStore(fileURL: storeURL)
+        self.peerAllowlist = allowlist
+        let displayName = hostDisplayName ?? Host.current().localizedName ?? "ISV Meridian"
+        // Still and quiet runs stay ephemeral unless a test supplies an identity file.
+        let identity: PeerIdentity
+        if let identityURL {
+            identity = PeerIdentityFileStore.loadOrCreate(displayName: displayName, fileURL: identityURL)
+        } else if still || quiet {
+            identity = PeerIdentity(displayName: displayName)
+        } else {
+            identity = PeerIdentityFileStore.loadOrCreate(displayName: displayName)
+        }
+        self.crossNetIdentity = identity
+        self.crossNetTransport = CrossNetworkCoopTransport(identity: identity, allowlist: allowlist)
+        // The GUI host waits for Compare and Allow before trusting an incoming pairing.
+        self.crossNetTransport.approvesIncomingPairingAutomatically = false
         if still { StillGlass.shared.isOn = true }
         let settings = settings ?? (still || quiet ? AppSettings() : .load())
         self.settings = settings
@@ -271,9 +336,11 @@ public final class AppModel: ObservableObject {
         computeName = compute.name
         do { renderer = try Renderer() } catch { problem = "\(error)" }
         sound.settings = settings.audio
+        input.interceptKeyDown = { [weak self] event in self?.closeCrossNetworkLobby(for: event) ?? false }
         input.settings = settings.controls
         simulation.issue(.perturbations(settings.forces))
         telemetry.now = Telemetry(simulation)
+        wireCrossNetworkCallbacks()
     }
 
     /// Starts everything that needs a running app.
@@ -350,10 +417,179 @@ public final class AppModel: ObservableObject {
         if !isQuiet { settings.save() }
     }
 
+
+    // MARK: - 1.16.0 feature entry points
+
+    /// Opens Expeditions, Photo Mode, or the cross-network co-op lobby from the menu, its shortcut, or the Flight Deck button.
+    public func openDeckFeature(_ feature: DeckFeature) {
+        if tab != .flight { tab = .flight }
+        if deck != .flight { returnToFlight() }
+        switch feature {
+        case .expeditions:
+            showsExpeditionsPanel = true
+        case .photoMode:
+            if !photoMode.isActive { enterPhotoMode() }
+        case .crossNetworkLobby:
+            openCrossNetworkLobby()
+        }
+    }
+
+    /// Closes the co-op lobby overlay without disconnecting or changing the session.
+    public func closeCrossNetworkLobby() {
+        guard showsCrossNetLobbyPanel else { return }
+        if let app = NSApp, let w = app.keyWindow, w.firstResponder is NSText {
+            w.makeFirstResponder(nil)
+        }
+        showsCrossNetLobbyPanel = false
+        input.release()
+    }
+
+    /// Escape closes the lobby even when its address field is being edited.
+    public func closeCrossNetworkLobby(for event: NSEvent) -> Bool {
+        guard showsCrossNetLobbyPanel, tab == .flight, event.type == .keyDown, event.keyCode == 53,
+              event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return false }
+        closeCrossNetworkLobby()
+        return true
+    }
+
+    // MARK: - 1.16.0 Expeditions & Photo Mode
+
+    public func startExpedition(_ id: ExpeditionID, asCoopViewer: Bool = false) {
+        let def = ExpeditionDefinition.definition(for: id)
+        expeditionSession.start(id, savingCurrentFlight: SavedFlight(time: simulation.time, ship: simulation.ship, target: simulation.target), asCoopViewer: asCoopViewer)
+        visit(def.startBody)
+        order(.target(def.targetBody))
+        selected = def.targetBody
+        showsExpeditionsPanel = true
+        show("Expedition started: \(def.title)")
+        if !asCoopViewer && (crossNetPeerConnected || crossNetTransport.activeConnectionCount > 0) {
+            broadcastExpeditionCue(ExpeditionSyncCue(expeditionID: id, stepIndex: 0, action: "start"))
+        }
+    }
+
+    public func completeExpeditionObjective(_ id: String) {
+        expeditionSession.completeObjective(id)
+    }
+
+    public func finishActiveExpedition() {
+        let activeID = expeditionSession.active?.id
+        let wasViewer = expeditionSession.isCoopViewer
+        if let entry = expeditionSession.finishAndRecord(crewSummary: "ISV Meridian") {
+            flightLogEntries.insert(entry, at: 0)
+            flightLogStore.record(entry)
+            show("Expedition logged: \(entry.title)")
+            if !wasViewer, let activeID, (crossNetPeerConnected || crossNetTransport.activeConnectionCount > 0) {
+                broadcastExpeditionCue(ExpeditionSyncCue(expeditionID: activeID, stepIndex: 0, action: "complete"))
+            }
+        }
+    }
+
+    public func exitExpedition() {
+        let activeID = expeditionSession.active?.id
+        let wasViewer = expeditionSession.isCoopViewer
+        if let restored = expeditionSession.exit() {
+            simulation.restore(restored)
+            refresh()
+            show("Previous flight restored")
+            if !wasViewer, let activeID, (crossNetPeerConnected || crossNetTransport.activeConnectionCount > 0) {
+                broadcastExpeditionCue(ExpeditionSyncCue(expeditionID: activeID, stepIndex: 0, action: "exit"))
+            }
+        }
+    }
+
+    public func enterPhotoMode() {
+        pausedBeforePhotoMode = simulation.isPaused
+        photoMode.enter(isCoopConnected: crossNetPeerConnected, isHighTier: activeQualityProfile.tier == .high)
+        if !crossNetPeerConnected {
+            simulation.issue(.pause(true))
+        }
+    }
+
+    public func exitPhotoMode() {
+        photoMode.exit()
+        if !crossNetPeerConnected && !pausedBeforePhotoMode {
+            simulation.issue(.pause(false))
+        }
+    }
+
+    public func savePhotoPostcard() {
+        let body = simulation.ship.reference
+        let entry = FlightLogEntry(
+            title: "Photo Postcard: \(body.name)",
+            location: body.name,
+            simulationSol: max(1, Int(simulation.time.seconds / 86400) + 1),
+            crewSummary: "ISV Meridian"
+        )
+        flightLogEntries.insert(entry, at: 0)
+        flightLogStore.record(entry)
+        photoMode.lastSavedFilename = "Flight Log Postcard (\(body.name))"
+        show("Postcard saved to Flight Log")
+    }
+
+    public func exportPhotoPNG() {
+        guard let renderer else { return }
+        var scene = deckScene(SIMD2<Float>(2560, 1600), clock: clock)
+        if photoMode.highQualityExport && activeQualityProfile.tier == .high {
+            scene.options.atmosphereSteps = 28
+        }
+        guard let cg = try? renderer.image(scene, width: 2560, height: 1600) else { return }
+        let dir = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first?.appendingPathComponent("Heliora Photos", isDirectory: true)
+            ?? FileManager.default.temporaryDirectory
+        if let url = try? PhotoExporter.exportCleanPNG(cg, aspect: photoMode.aspectRatio, to: dir) {
+            photoMode.lastSavedFilename = url.lastPathComponent
+            show("Clean PNG saved: \(url.lastPathComponent)")
+        }
+    }
+
     // MARK: Frame loop
 
+    public var activeQualityProfile: RenderQualityProfile {
+        let hz = DisplayPacing.displayMaxHz(for: NSApp?.keyWindow)
+        let target = DisplayPacing.resolveTargetFPS(mode: settings.graphics.frameCapMode, displayMaxHz: hz, isM5OrNewer: hardwareProfile.isM5OrNewer, lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled)
+        return settings.graphics.effectiveProfile(for: hardwareProfile, highRefresh: target >= 120)
+    }
+
+    public var adaptiveQuality = AdaptiveQualityController()
+
+    public func recordLiveFrame(frameMs: Double, dt: Double = 1.0 / 60.0) {
+        guard settings.graphics.qualityTier == .automatic else { adaptiveQuality.reset(); return }
+        let targetFPS = effectiveTargetFPS(displayMaxHz: 60)
+        let budgetMs = 1000.0 / Double(max(30, targetFPS))
+        let thermal = ProcessInfo.processInfo.thermalState
+        adaptiveQuality.observe(
+            frameMs: frameMs,
+            budgetMs: budgetMs,
+            dt: dt,
+            is120Hz: targetFPS >= 120,
+            lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            thermalSerious: thermal == .serious || thermal == .critical
+        )
+    }
+
+    public var activeRenderScale: Double {
+        if settings.graphics.qualityTier == .custom { return settings.graphics.resolutionScale }
+        let base = activeQualityProfile.internalScale
+        if settings.graphics.qualityTier == .automatic {
+            return max(0.67, min(base, base * adaptiveQuality.scaleMultiplier))
+        }
+        return base
+    }
+
+    public var hardwareSummary: String {
+        "\(hardwareProfile.cpuBrand) · \(hardwareProfile.memoryGB) GB · Default: \(hardwareProfile.defaultTier.title)"
+    }
+
+    public func effectiveTargetFPS(displayMaxHz: Int) -> Int {
+        DisplayPacing.resolveTargetFPS(
+            mode: settings.graphics.frameCapMode,
+            displayMaxHz: displayMaxHz,
+            isM5OrNewer: hardwareProfile.isM5OrNewer,
+            lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled
+        )
+    }
+
     var options: RenderOptions {
-        var o = settings.graphics.options(showOrbits: settings.showOrbits, showTrajectory: settings.showTrajectory, showMarkers: settings.showMarkers)
+        var o = settings.graphics.options(showOrbits: settings.showOrbits, showTrajectory: settings.showTrajectory, showMarkers: settings.showMarkers, profile: activeQualityProfile)
         o.showSwarm = simulation.systems.rules.hasSystems
         o.overlays = sceneOverlays(); o.sky = sky
         return o

@@ -8,8 +8,8 @@ Thank you for your interest in contributing to Heliora. This guide covers develo
 - **Toolchain:** Xcode / Swift **6.2+** (`swift-tools-version: 6.2`).
 - **Build & Test:**
   ```zsh
-  swift build
-  swift test
+  swift build -j 2
+  swift test -j 2
   ```
 - **Release DMG Packaging:**
   ```zsh
@@ -26,12 +26,13 @@ Thank you for your interest in contributing to Heliora. This guide covers develo
    - `HelioraUI` / `HelioraApp`: SwiftUI HUD, blurred-glass chrome, and thin macOS entry point.
 2. **Offline-First & Zero Telemetry:** Never add outbound internet calls, analytics, or hardcoded hostnames/IPs. LAN co-op must use local Bonjour discovery (`_heliora-coop._tcp`) with clean Solo Offline fallback.
 3. **Minimal Dependencies:** Keep third-party packages limited to `mlx-swift`. Document any license updates in `NOTICE` and `LICENSES/`.
-4. **Clean Builds:** Release builds (`swift build -c release`) must compile cleanly with zero warnings.
+4. **Clean Builds:** Release builds (`swift build -c release -j 2`) must compile cleanly with zero warnings.
 
 ## Testing Requirements
 
 - Add or update unit tests in `Tests/HelioraTests/` for physics, solver, contract, replay, or protocol changes.
-- Run `swift test` before submitting a PR.
+- Run `swift test -j 2` before submitting a PR.
+- See [docs/NEXT_VERSION_TESTS.md](docs/NEXT_VERSION_TESTS.md) for tests carried over from the current release.
 - For HUD or shader changes, verify 2x Retina renders in both System Light and System Dark appearances without clipped text or overlapping controls.
 
 ## Privacy & Public-Sanitization Rules
